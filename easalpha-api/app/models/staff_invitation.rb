@@ -54,7 +54,13 @@ class StaffInvitation < ApplicationRecord
 
   def deliver!
     if phone.present?
-      Whatsapp::Sender.deliver(phone: phone, template: "staff_invite", variables: { business: business.name, role: role.name })
+      # A linked phone sends plain text, so it carries the link to accept (2 Dec 2026: the message said "Open the app"
+      # and gave the invitee nothing to open). A Meta template has its fixed variables.
+      variables = { business: business.name, role: role.name }
+      if Whatsapp::Provider.mode(business) == "web"
+        variables = { text: "#{business.name} invited you to join EasAlpha as #{role.name}. Open this link to accept: #{url}" }
+      end
+      Whatsapp::Sender.deliver(phone: phone, template: "staff_invite", variables: variables)
     elsif ApplicationMailer.enabled?
       AccountMailer.invitation(self).deliver_later
     end

@@ -64,7 +64,7 @@ module Api
         _record, code = OtpCode.issue!(phone: phone, purpose: purpose)
         # A staff invitation waiting for the phone counts as an account: its holder signs in with the code to join.
         reachable = User.exists?(phone: phone) || StaffInvitation.waiting_for(:phone, phone).exists?
-        Whatsapp::Sender.send_otp(phone: phone, code: code) unless purpose == "login" && !reachable
+        Whatsapp::Sender.send_otp(phone: phone, code: code, businesses: Whatsapp::Sender.businesses_for(phone)) unless purpose == "login" && !reachable
         body = { sent: true, phone: phone, expires_in: OtpCode::TTL.to_i }
         body[:dev_code] = code unless Rails.env.production?
         render json: body

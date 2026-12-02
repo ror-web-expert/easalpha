@@ -14,7 +14,7 @@ module Api
           # As the hourly cap on email codes: five WhatsApp codes an hour for one invited phone.
           raise Api::Errors::Conflict.new("code.too_many", "Too many codes for this number. Try again in an hour.") if OtpCode.where(phone: inv.phone, purpose: "invite").where("created_at > ?", 1.hour.ago).count >= EmailCode::HOURLY_LIMIT
           _record, code = OtpCode.issue!(phone: inv.phone, purpose: "invite")
-          Whatsapp::Sender.send_otp(phone: inv.phone, code: code)
+          Whatsapp::Sender.send_otp(phone: inv.phone, code: code, businesses: [ inv.business ])
         else
           _record, code = EmailCode.issue!(email: inv.email, purpose: "invite")
           raise Api::Errors::Conflict.new("code.too_many", "Too many codes for this email. Try again in an hour.") unless code
