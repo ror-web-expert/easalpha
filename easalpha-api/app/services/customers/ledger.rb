@@ -65,7 +65,8 @@ module Customers
     # Each kind of row comes back as [customer id, entry].
     def charges(ids, from, to, items)
       dated(khata_payments(ids), :business_day, from, to).preload(items ? { order: :items } : :order).map do |p|
-        [ p.customer_id, { at: p.received_at, date: p.business_day, kind: "charge", amount_minor: p.amount_minor, order_id: p.order_id, order_label: p.order.label,
+        # order_total_minor: a part-paid order (Rs 700 cash, Rs 300 on account) charges only the account part.
+        [ p.customer_id, { at: p.received_at, date: p.business_day, kind: "charge", amount_minor: p.amount_minor, order_id: p.order_id, order_label: p.order.label, order_total_minor: p.order.total_minor,
                            items: items ? item_list(p.order) : nil, business_day: p.business_day, ref: p.id } ]
       end
     end

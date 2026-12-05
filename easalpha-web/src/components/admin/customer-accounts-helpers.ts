@@ -265,8 +265,13 @@ export function closingMessage(b: { closing_balance_minor: number; due_on: strin
   return /thank/i.test(footer ?? "") ? "Nothing to pay." : "Nothing to pay. Thank you.";
 }
 
-export function billFileName(khataNo: string | number | null | undefined, to: string): string {
-  return `bill-${khataNo ?? "customer"}-${(to || day(new Date())).slice(0, 7)}.pdf`;
+/** The API's file name: a calendar month is bill-12-2026-09.pdf; any other period carries both days, so two bills in
+ *  one month do not share a name. */
+export function billFileName(khataNo: string | number | null | undefined, to: string, from?: string): string {
+  const end = to || day(new Date());
+  const f = from ? parse(from) : null;
+  const fullMonth = !f || (f.getDate() === 1 && day(endOfMonth(f)) === end);
+  return fullMonth ? `bill-${khataNo ?? "customer"}-${end.slice(0, 7)}.pdf` : `bill-${khataNo ?? "customer"}-${from}-to-${end}.pdf`;
 }
 
 /** Phones that get account messages: the customer's own, and the guardian's when asked for or when there is no own phone. Same rule as the API. */

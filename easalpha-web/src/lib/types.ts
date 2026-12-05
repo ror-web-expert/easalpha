@@ -473,7 +473,7 @@ export interface BillRun {
 export interface CustomerBillsResponse { from: string; to: string; due_on: string | null; rows: CustomerBillsRow[]; totals: { customers: number; due_minor: number; charges_minor: number; payments_minor: number }; last_run: BillRun | null }
 export interface CustomerGroup { id: ID; name: string; discount_percent: number; customer_count: number | null; archived_at: string | null }
 export interface LedgerEntry {
-  at: string; kind: string; amount_minor: number; order_id?: ID; order_label?: string; business_day: string; ref: ID; number?: string | number; method?: string | null; reference?: string | null; balance_minor: number;
+  at: string; kind: string; amount_minor: number; order_id?: ID; order_label?: string; /** charge: the whole order, when part of it was paid another way */ order_total_minor?: number; business_day: string; ref: ID; number?: string | number; method?: string | null; reference?: string | null; balance_minor: number;
   /** The date the entry counts on (adjustments: their effective date). */
   date?: string;
   /** charge: "2x Chai, 1x Samosa"; adjustments: label, reason and reversal links; payments: method name. */

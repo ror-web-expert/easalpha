@@ -16,6 +16,29 @@ module Customers
 
     def self.render(bills) = new(Array(bills)).render
 
+    # The summary tiles, one per kind as the web bill's billLines has them: refunds and money paid to the customer were
+    # folded into Adjustments. Each is shown when it has an amount; the last tile is the amount due.
+    def self.summary_tiles(b)
+      t = b[:totals]
+      opening = b[:entries].any? { |e| e[:kind] == "opening" }
+      tiles = [ [ "Previous balance", b[:brought_forward_minor] ], [ "Purchases", t[:charges_minor] ], [ "Payments", t[:payments_minor] ] ]
+      tiles << [ "Refunds", t[:refunds_minor] ] if t[:refunds_minor].to_i.nonzero?
+      tiles << [ "Paid to you", t[:paid_out_minor] ] if t[:paid_out_minor].to_i.nonzero?
+      tiles << [ opening ? "Opening & adjustments" : "Adjustments", t[:adjustments_minor] ] if t[:adjustments_minor].to_i.nonzero? || tiles.size == 3
+      tiles << [ "Amount due", [ b[:closing_balance_minor], 0 ].max ]
+    end
+
+    # A purchase line charges only what went on the account; when the order was part paid another way, it says so
+    # (it listed the whole order beside a smaller charge).
+    def self.charge_details(e)
+      total = e[:order_total_minor].to_i
+      other = total - e[:amount_minor].to_i
+      note = other.positive? && total.positive? ? "(order #{money(total)}, #{money(other)} paid at the till)" : nil
+      [ [ "Order #{e[:order_label]}", note ].compact.join(" "), e[:items].presence ].compact.join(": ")
+    end
+
+    def self.money(minor) = "#{'-' if minor.to_i.negative?}Rs #{ActiveSupport::NumberHelper.number_to_delimited(format('%.2f', minor.to_i.abs / 100.0))}"
+
     def initialize(bills)
       @bills = bills
     end
@@ -45,27 +68,34 @@ module Customers
 
     private
 
-    def money(minor) = "#{'-' if minor.to_i.negative?}Rs #{ActiveSupport::NumberHelper.number_to_delimited(format('%.2f', minor.to_i.abs / 100.0))}"
+    def money(minor) = self.class.money(minor)
     def date(d) = d ? d.strftime("%-d %b %Y") : "-"
 
     def draw(pdf, b)
       biz = b[:business]
       cust = b[:customer]
-      # Header band
+      # Header band: at least 58pt, taller when a long name or address wraps, so no white text runs past the navy
+      # band onto the white page. The address is held to three lines.
+      left_w = pdf.bounds.width * 0.6 - 12
+      contact = [ biz[:address], biz[:phone] ].compact_blank.join("  ·  ")
+      contact = clip(pdf, contact, left_w, 8, 3)
+      left_h = pdf.height_of(biz[:name].to_s, size: 16, style: :bold, width: left_w) + (contact.present? ? pdf.height_of(contact, size: 8, width: left_w) : 0)
+      right_h = pdf.height_of("ACCOUNT BILL", size: 12, style: :bold) + pdf.height_of(b[:number].to_s, size: 8, width: pdf.bounds.width * 0.4 - 12) + pdf.height_of(b[:period_label].to_s, size: 8, width: pdf.bounds.width * 0.4 - 12)
+      band = [ 58, [ left_h, right_h ].max + 20 ].max
       pdf.fill_color NAVY
-      pdf.fill_rectangle [ 0, pdf.cursor ], pdf.bounds.width, 58
+      pdf.fill_rectangle [ 0, pdf.cursor ], pdf.bounds.width, band
       pdf.fill_color "FFFFFF"
       top = pdf.cursor
-      pdf.bounding_box([ 12, top - 10 ], width: pdf.bounds.width * 0.6) do
+      pdf.bounding_box([ 12, top - 10 ], width: left_w) do
         pdf.text biz[:name].to_s, size: 16, style: :bold
-        pdf.text [ biz[:address], biz[:phone] ].compact_blank.join("  ·  "), size: 8
+        pdf.text contact, size: 8 if contact.present?
       end
       pdf.bounding_box([ pdf.bounds.width * 0.6, top - 10 ], width: pdf.bounds.width * 0.4 - 12) do
         pdf.text "ACCOUNT BILL", size: 12, style: :bold, align: :right
         pdf.text b[:number].to_s, size: 8, align: :right
         pdf.text b[:period_label].to_s, size: 8, align: :right
       end
-      pdf.move_cursor_to top - 58
+      pdf.move_cursor_to top - band
       pdf.fill_color "000000"
       pdf.move_down 14
 
@@ -82,20 +112,18 @@ module Customers
       pdf.move_down 12
 
       # Summary tiles
-      t = b[:totals]
-      opening = b[:entries].any? { |e| e[:kind] == "opening" }
-      tiles = [ [ "Previous balance", b[:brought_forward_minor] ], [ "Purchases", t[:charges_minor] ], [ "Payments", t[:payments_minor] ],
-                [ opening ? "Opening & adjustments" : "Adjustments", t[:adjustments_minor] - t[:refunds_minor] + t[:paid_out_minor] ], [ "Amount due", [ b[:closing_balance_minor], 0 ].max ] ]
+      tiles = self.class.summary_tiles(b)
       w = pdf.bounds.width / tiles.size
+      figure = tiles.size > 5 ? 9 : 11
       y = pdf.cursor
       tiles.each_with_index do |(label, v), i|
         last = i == tiles.size - 1
         pdf.fill_color(last ? ORANGE : "F3F5F8")
         pdf.fill_rounded_rectangle [ i * w + 2, y ], w - 4, 40, 4
         pdf.fill_color(last ? "FFFFFF" : MUTED)
-        pdf.text_box label, at: [ i * w + 8, y - 6 ], width: w - 16, size: 7
+        pdf.text_box label, at: [ i * w + 8, y - 6 ], width: w - 16, height: 10, size: 7, overflow: :shrink_to_fit, single_line: true
         pdf.fill_color(last ? "FFFFFF" : NAVY)
-        pdf.text_box money(v), at: [ i * w + 8, y - 19 ], width: w - 16, size: 11, style: :bold
+        pdf.text_box money(v), at: [ i * w + 8, y - 19 ], width: w - 16, size: figure, style: :bold, overflow: :shrink_to_fit
       end
       pdf.fill_color "000000"
       pdf.move_cursor_to y - 52
@@ -139,12 +167,20 @@ module Customers
 
     def details(e)
       case e[:kind]
-      when "charge" then [ "Order #{e[:order_label]}", e[:items].presence ].compact.join(": ")
+      when "charge" then self.class.charge_details(e)
       when "payment" then [ "Payment", e[:method_name], e[:reference].presence ].compact.join(", ")
       when "refund" then [ "Refund #{e[:order_label]}", e[:reason].presence ].compact.join(": ")
       when "reversal" then [ "Reversal of #{e[:reverses_label]}", e[:reason].presence ].compact.join(": ")
       else [ KIND_LABEL.fetch(e[:kind], e[:kind].to_s.humanize), e[:reason].presence ].compact.join(": ")
       end
+    end
+
+    # Text cut to `lines` lines at this size and width, ending in "..." when it was longer.
+    def clip(pdf, text, width, size, lines)
+      return text if text.blank? || pdf.height_of(text, size: size, width: width) <= lines * pdf.font.height_at(size) + 0.5
+      cut = text
+      cut = cut[0...-1] while cut.length > 1 && pdf.height_of("#{cut}...", size: size, width: width) > lines * pdf.font.height_at(size) + 0.5
+      "#{cut.rstrip}..."
     end
 
     def kv(pdf, pairs)
