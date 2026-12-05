@@ -56,7 +56,7 @@ describe("totals footer", () => {
   });
   it("builds a PDF row with the category split and the void state", () => {
     const row = pdfRow(expense(12345, true));
-    expect(row).toMatchObject({ label: "EXP-1", category: "Utilities", subcategory: "Gas", method: "Cash", source: "Till", paid_to: "SSGC", status: "Voided" });
+    expect(row).toMatchObject({ label: "EXP-1", category: "Utilities", subcategory: "Gas", method: "Cash", source: "Till", paid_to: "SSGC", status: "Voided", spent_on: "10 Oct 2026" });
     expect(String(row.amount)).toBe(formatMoney(12345));
   });
 });

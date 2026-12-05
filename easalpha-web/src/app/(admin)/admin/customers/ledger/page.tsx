@@ -9,7 +9,7 @@ import type { Customer, Ledger, LedgerEntry } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
 import { downloadCsv } from "@/lib/csv";
-import { exportTablePdf } from "@/lib/pdf";
+import { exportTablePdf, slugify } from "@/lib/pdf";
 import { cn } from "@/lib/utils";
 import { Cards, PageHeader } from "@/components/admin/page";
 import { CustomerPicker } from "@/components/admin/customers-picker";
@@ -72,7 +72,7 @@ function LedgerScreen() {
   const hasPeriod = !isAllTime(period);
   // The bill covers the chosen period; for all time, from the first entry to today.
   const billPeriod: Period | null = hasPeriod ? period : entries.length ? { from: entryDay(entries[0]), to: isoDay() } : null;
-  const fileBase = `ledger-${c?.khata_no ?? c?.name ?? "customer"}${hasPeriod ? `-${period.from}-${period.to}` : ""}`.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const fileBase = `ledger-${c?.khata_no ?? slugify(c?.name, "customer")}${hasPeriod ? `-${period.from}-${period.to}` : ""}`;
   const totalsLine = q.data?.totals && hasPeriod ? billLines({ brought_forward_minor: q.data.brought_forward_minor ?? 0, totals: q.data.totals }).map((l) => `${l.label} ${formatMoney(l.amount_minor)}`).join(", ") : null;
   const exportPdf = () => c && exportTablePdf({
     title: `Customer ledger: ${c.name}`, filename: `${fileBase}.pdf`, landscape: true, columns, rows: exportRows,

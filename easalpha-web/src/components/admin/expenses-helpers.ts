@@ -2,6 +2,7 @@
 // subcategory, method and source with a date range; totals; PDF and CSV export).
 import type { Expense, ExpenseCategory } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
+import { formatDate } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 
 /** Children of the chosen top-level category; empty when no category is chosen or it has none. */
@@ -53,7 +54,7 @@ export function totalsFooter(rows: Pick<Expense, "amount_minor" | "voided_at">[]
 export function pdfRow(e: Expense, currency?: string): Record<string, unknown> {
   const { category, subcategory } = splitCategory(e.category);
   return {
-    label: e.label, spent_on: e.spent_on, category, subcategory: subcategory ?? "", method: e.method_code ? titleCase(e.method_code) : "-",
+    label: e.label, spent_on: formatDate(e.spent_on), category, subcategory: subcategory ?? "", method: e.method_code ? titleCase(e.method_code) : "-",
     source: sourceLabel(e.source), paid_to: e.paid_to ?? "", note: e.note ?? "", amount: formatMoney(e.amount_minor, currency), status: e.voided_at ? "Voided" : "",
   };
 }

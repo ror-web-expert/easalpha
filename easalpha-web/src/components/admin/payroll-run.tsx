@@ -7,8 +7,9 @@ import { ChevronDown, ChevronRight, FileText, Banknote, Ban } from "lucide-react
 import { api, ApiError, errorMessage } from "@/lib/api";
 import type { AttendanceCharges, ChargeableStatus, PayrollRunDetail, PayslipRow } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
+import { titleCase } from "@/lib/utils";
 import { formatDateTime } from "@/lib/dates";
-import { exportTablePdf } from "@/lib/pdf";
+import { exportTablePdf, slugify } from "@/lib/pdf";
 import { useApproval } from "@/components/approval";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, ConfirmDialog, Dialog, EmptyRow, Field, KeyValue, Loading, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { toast } from "@/store/toast";
@@ -133,9 +134,9 @@ export function RunDetailPanel({ runId, onChanged }: { runId: string; onChanged?
   const slips = r.payslips ?? [];
   const t = payslipTotals(slips);
   const exportPdf = () => exportTablePdf({
-    title: `Payroll ${r.label}`, subtitle: `${monthLabel(r.month)}  |  ${r.status}  |  ${r.employees_count} employees`, columns: PAYSLIP_PDF_COLUMNS, rows: slips.map((p) => payslipPdfRow(p)),
+    title: `Payroll ${r.label}`, subtitle: `${monthLabel(r.month)}  |  ${titleCase(r.status)}  |  ${r.employees_count} employees`, columns: PAYSLIP_PDF_COLUMNS, rows: slips.map((p) => payslipPdfRow(p)),
     footer: [`Base ${formatMoney(t.base)}  |  Earnings ${formatMoney(t.earnings)}  |  Deductions ${formatMoney(t.deductions)}  |  Absence ${formatMoney(t.absence)}  |  Fines ${formatMoney(t.fines)}  |  Advances ${formatMoney(t.advances)}`, `Net payable ${formatMoney(t.net)}`],
-    filename: `${r.label.toLowerCase()}.pdf`, landscape: true,
+    filename: `${slugify(r.label, "payroll")}.pdf`, landscape: true,
   });
   const payable = r.status === "generated" || r.status === "approved";
   return (

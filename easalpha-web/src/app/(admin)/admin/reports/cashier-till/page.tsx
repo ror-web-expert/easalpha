@@ -6,7 +6,7 @@ import { api, errorCode, errorMessage } from "@/lib/api";
 import type { CashierTillReport, DayEndSettlement } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
-import { exportTablePdf } from "@/lib/pdf";
+import { exportTablePdf, rangeLabel } from "@/lib/pdf";
 import { useCan } from "@/store/auth";
 import { Cards, DateRangePicker, FilterBar, PageHeader, type DateRange } from "@/components/admin/page";
 import { RIDER_PERMS, dayEndNeedsForce, methodChips, tillNeedsSettlement, tillShiftsText } from "@/components/admin/riders-helpers";
@@ -42,7 +42,7 @@ export default function CashierTillPage() {
   const exportPdf = () => {
     if (!r) return;
     exportTablePdf({
-      title: "Cashier Till", subtitle: `${range.from} to ${range.to}`, landscape: true, filename: `cashier-till-${range.from}-${range.to}.pdf`,
+      title: "Cashier Till", subtitle: rangeLabel(range.from, range.to), landscape: true, filename: `cashier-till-${range.from}-${range.to}.pdf`,
       columns: [{ header: "Cashier", key: "name" }, { header: "Orders taken", key: "orders", align: "right" }, { header: "Taken", key: "taken", align: "right" }, { header: "Payments", key: "payments", align: "right" }, { header: "Collected", key: "collected", align: "right" }, { header: "By method", key: "methods" }, { header: "In tills now", key: "tills", align: "right" }, { header: "Shifts", key: "shifts" }],
       rows: rows.map((x) => ({ name: x.name, orders: x.orders_taken, taken: formatMoney(x.taken_minor), payments: x.payments, collected: formatMoney(x.collected_minor), methods: methodChips(x.collected_by_method).map((m) => `${m.label} ${formatMoney(m.minor)}`).join(", "), tills: formatMoney(x.in_tills_now_minor), shifts: tillShiftsText(x) })),
       footer: [`Orders taken ${r.totals.orders_taken} (${formatMoney(r.totals.taken_minor)})  |  Collected ${formatMoney(r.totals.collected_minor)}  |  In tills now ${formatMoney(r.totals.in_tills_now_minor)}  |  Unsettled shifts ${r.totals.shifts_unsettled}`, r.note],
