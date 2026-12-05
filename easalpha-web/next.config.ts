@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { GUIDES } from "./src/components/site/guides";
 
 const API_ORIGIN = (() => { try { return new URL(process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").origin; } catch { return "http://localhost:3001"; } })();
 // Cloudflare, in front of easalpha.com, injects its Web Analytics beacon into every page; the policy allows that one
@@ -51,7 +52,9 @@ const APP_HEADERS = [
 ];
 
 /** The marketing pages and the sign-up page; app screens are everything else. */
-const PUBLIC_PAGES = "/(features|pricing|download|contact|privacy|terms|signup|guides|restaurant-pos-pakistan|fbr-pos-integration|offline-pos-system|kitchen-display-system|restaurant-inventory-software)";
+// The guide and restaurant-type pages come from the same list as the sitemap and footer, so a new page gets the
+// public policy without being added here too.
+const PUBLIC_PAGES = `/(features|pricing|download|contact|privacy|terms|signup|guides|${GUIDES.map((g) => g.slug).join("|")})`;
 const PUBLIC_HEADERS = [
   { key: "Content-Security-Policy", value: CSP },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },

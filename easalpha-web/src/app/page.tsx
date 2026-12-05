@@ -10,7 +10,7 @@ import { LangBox, Txt } from "@/components/site/txt";
 import { PricingTable } from "@/components/site/pricing-table";
 import { TRIAL_DAYS } from "@/components/site/site-helpers";
 import { HOME_FAQ } from "@/components/site/faq";
-import { GUIDES } from "@/components/site/guides";
+import { TOPIC_GUIDES, TYPE_GUIDES } from "@/components/site/guides";
 import { JsonLd } from "@/components/site/json-ld";
 import { faqPage, softwareApplication } from "@/lib/schema";
 import { trackAttrs } from "@/lib/analytics";
@@ -212,12 +212,28 @@ export default function HomePage() {
         <SectionHeading eyebrow="In depth" title="The questions restaurants ask before they switch" text="Five short guides on the things that decide a POS purchase: tax filing, power cuts, the kitchen, stock and local payments." />
         <p className="mt-6 text-center"><Link href="/guides" className={`py-3 font-semibold text-[#0B1F3A] underline decoration-[#FF7A1A] decoration-2 underline-offset-4 hover:text-[#C2410C]`}>All guides on one page</Link></p>
         <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {GUIDES.map((g, i) => (
+          {TOPIC_GUIDES.map((g, i) => (
             <Reveal as="li" key={g.slug} delay={(i % 3) * 70} className={`flex ${CARD}`}>
               <Link href={`/${g.slug}`} className="flex flex-1 flex-col p-6">
                 <span className="text-lg font-bold text-[#0B1F3A]">{g.title}</span>
                 <span className="mt-2 flex-1 text-[15px] leading-relaxed text-slate-600">{g.short}</span>
                 <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#0B1F3A]">Read the guide<ArrowRight className="h-4 w-4 text-[#FF7A1A]" /></span>
+              </Link>
+            </Reveal>
+          ))}
+        </ul>
+      </Section>
+
+      {/* Restaurant types */}
+      <Section id="restaurant-types" tone="tint">
+        <SectionHeading eyebrow="Your kind of restaurant" title="One system, set up for the way you serve" text="Cafes, fast food counters, bakeries and factory canteens each use the same account differently. Each page shows the screens and settings that matter for that business, in Pakistan or anywhere else." />
+        <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {TYPE_GUIDES.map((g, i) => (
+            <Reveal as="li" key={g.slug} delay={(i % 4) * 70} className={`flex ${CARD}`}>
+              <Link href={`/${g.slug}`} className="flex flex-1 flex-col p-6">
+                <span className="text-lg font-bold text-[#0B1F3A]">{g.title}</span>
+                <span className="mt-2 flex-1 text-[15px] leading-relaxed text-slate-600">{g.short}</span>
+                <span className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-[#0B1F3A]">See how it works<ArrowRight className="h-4 w-4 text-[#FF7A1A]" /></span>
               </Link>
             </Reveal>
           ))}
