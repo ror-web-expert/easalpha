@@ -42,7 +42,7 @@ RSpec.describe "Refunds and what an order still owes", type: :request do
 
       get "/api/v1/orders/#{o[:id]}/receipt", headers: headers
       expect(json[:totals]).to include(total_minor: 52_200, paid_minor: 52_200, due_minor: 0)
-      expect(json[:refunds]).to eq([ { method: "cash", amount_minor: 10_000, reason: "Cold fries" } ])
+      expect(json[:refunds]).to eq([ { method: "cash", method_name: "Cash", amount_minor: 10_000, reason: "Cold fries" } ])
 
       api_post "/api/v1/orders/#{o[:id]}/reopen", {}, headers: headers
       expect(json).to include(status: "served", payment_status: "paid", due_minor: 0)
