@@ -24,6 +24,12 @@ export function voucherTotals(lines: Pick<VoucherLine, "debit_minor" | "credit_m
   return { debit_minor, credit_minor, difference_minor, balanced: difference_minor === 0 && debit_minor > 0 };
 }
 
+/** Debits and credits of every line printed for these vouchers (the Combined Ledger PDF footer), so the two totals
+ *  sit side by side and show the printed postings balance. */
+export function journalLineTotals(entries: { lines: Pick<VoucherLine, "debit_minor" | "credit_minor">[] }[]): VoucherTotals {
+  return voucherTotals(entries.flatMap((e) => e.lines));
+}
+
 /** Lines that carry an account and an amount; blank rows are ignored when posting. */
 export function filledLines<T extends Pick<VoucherLine, "gl_account_id" | "debit_minor" | "credit_minor">>(lines: T[]): T[] {
   return lines.filter((l) => l.gl_account_id && ((l.debit_minor || 0) > 0 || (l.credit_minor || 0) > 0));

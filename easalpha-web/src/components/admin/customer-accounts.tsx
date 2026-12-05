@@ -358,7 +358,7 @@ export function useBillCommands(customer: BillCustomer, period: Period, onResult
   });
   const download = async () => {
     setDownloading(true);
-    try { await downloadPdf(`/customers/${customer.id}/bill.pdf`, periodQuery(period), billFileName(customer.khata_no, period.to)); }
+    try { await downloadPdf(`/customers/${customer.id}/bill.pdf`, periodQuery(period), billFileName(customer.khata_no, period.to, period.from)); }
     catch (e) { toast.error("Could not download the bill", errorMessage(e)); }
     finally { setDownloading(false); }
   };

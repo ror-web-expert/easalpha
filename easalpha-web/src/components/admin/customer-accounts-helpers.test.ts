@@ -174,6 +174,8 @@ describe("bill summary", () => {
   it("names the PDF after the khata no and month", () => {
     expect(billFileName(12, "2026-09-30")).toBe("bill-12-2026-09.pdf");
     expect(billFileName(null, "2026-09-30")).toBe("bill-customer-2026-09.pdf");
+    expect(billFileName(12, "2026-09-30", "2026-09-01")).toBe("bill-12-2026-09.pdf");
+    expect(billFileName(12, "2026-09-15", "2026-09-01")).toBe("bill-12-2026-09-01-to-2026-09-15.pdf");
   });
   it("sends to the guardian only when asked or when the customer has no phone", () => {
     expect(accountPhones({ phone: "+923001234567", guardian_phone: "+923211234567", notify_guardian: false })).toEqual(["+923001234567"]);

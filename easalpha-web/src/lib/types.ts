@@ -482,7 +482,7 @@ export interface BillRun {
 export interface CustomerBillsResponse { from: string; to: string; due_on: string | null; rows: CustomerBillsRow[]; totals: { customers: number; due_minor: number; charges_minor: number; payments_minor: number }; last_run: BillRun | null }
 export interface CustomerGroup { id: ID; name: string; discount_percent: number; customer_count: number | null; archived_at: string | null }
 export interface LedgerEntry {
-  at: string; kind: string; amount_minor: number; order_id?: ID; order_label?: string; business_day: string; ref: ID; number?: string | number; method?: string | null; reference?: string | null; balance_minor: number;
+  at: string; kind: string; amount_minor: number; order_id?: ID; order_label?: string; /** charge: the whole order, when part of it was paid another way */ order_total_minor?: number; business_day: string; ref: ID; number?: string | number; method?: string | null; reference?: string | null; balance_minor: number;
   /** The date the entry counts on (adjustments: their effective date). */
   date?: string;
   /** charge: "2x Chai, 1x Samosa"; adjustments: label, reason and reversal links; payments: method name. */
@@ -748,7 +748,8 @@ export interface Delivery {
 }
 export type RiderMovementKind = "issue" | "return" | "spend" | "adjust" | "settle";
 export interface RiderMovement { id: ID; rider_id?: ID; kind: RiderMovementKind; amount_minor: number; reason: string | null; expense_id: ID | null; settlement_id: ID | null; business_day: string; occurred_at: string; by_membership_id: ID | null; balance_minor?: number }
-export interface RiderStatement { rider: Rider; float_minor: number; rows: RiderMovement[] }
+/** opening_minor is what the rider held before `from` (0 without a range); closing_minor the last running balance. */
+export interface RiderStatement { rider: Rider; float_minor: number; opening_minor?: number; closing_minor?: number; rows: RiderMovement[] }
 export interface RiderSettlement {
   id: ID; number: number; label: string; rider_id: ID; rider_name: string; shift_id: ID | null; deliveries_count: number; cash_collected_minor: number; float_held_minor: number; spent_minor: number;
   expected_minor: number; handed_in_minor: number; difference_minor: number; note: string | null; settled_by_membership_id: ID | null; settled_at: string;
@@ -882,7 +883,8 @@ export interface EmployeeStatementEntry { date: string; at: string; kind: "salar
 export interface EmployeeStatement {
   employee: { id: ID; name: string; phone: string | null; designation: string | null; pay_frequency: PayFrequency; rate_minor: number };
   from: string; to: string; brought_forward_minor: number; closing_balance_minor: number; entries: EmployeeStatementEntry[];
-  totals: { earned_minor: number; paid_minor: number; advances_minor: number; recovered_minor: number }; advances_outstanding_minor: number;
+  /** advances_outstanding_minor is as of `to`; advances_outstanding_now_minor today's figure. */
+  totals: { earned_minor: number; paid_minor: number; advances_minor: number; recovered_minor: number }; advances_outstanding_minor: number; advances_outstanding_now_minor?: number;
 }
 export type AbsentRule = "calendar_days" | "fixed_26";
 export interface AttendanceRule {
@@ -1033,7 +1035,7 @@ export type SupplierBalanceLabel = "to_pay" | "to_receive" | "settled";
 export interface SupplierRow extends Supplier { balance_label: SupplierBalanceLabel; items_count: number; purchases_count: number }
 export type PoPaymentStatus = "unpaid" | "partial" | "paid";
 export interface PurchaseOrderRow extends PurchaseOrder { paid_minor: number; payment_status: PoPaymentStatus }
-export interface PurchaseOrdersSummary { total: number; drafts: number; open: number; received: number; cancelled: number; total_value_minor: number; paid_minor: number; by_status: Record<string, number> }
+export interface PurchaseOrdersSummary { total: number; drafts: number; open: number; received: number; cancelled: number; total_value_minor: number; paid_minor: number; cancelled_paid_minor?: number; by_status: Record<string, number> }
 export type SupplierRankingSort = "purchased" | "paid" | "outstanding" | "name";
 export interface SupplierRankingRow { supplier: SupplierRow; purchased_minor: number; paid_minor: number; outstanding_minor: number; po_count: number; last_purchase_on: string | null }
 export interface SupplierRanking { sort: SupplierRankingSort; from: string | null; to: string | null; rows: SupplierRankingRow[]; totals: { purchased_minor: number; paid_minor: number; outstanding_minor: number } }
@@ -1090,7 +1092,12 @@ export interface PayslipRow extends Omit<Payslip, "detail"> { detail: PayslipDet
 export interface PayrollSettingsSnapshot { salary_method?: AbsentRule; fixed_divisor?: number; rules_enabled?: boolean; defaults?: Partial<AttendanceRuleSet> }
 export interface PayrollRunDetail extends Omit<PayrollRun, "payslips"> { payslips: PayslipRow[]; settings_snapshot?: PayrollSettingsSnapshot | null }
 export interface PayrollLedgerRow extends PayslipRow { month: string; run_label: string; run_status: PayrollRunStatus }
-export interface PayrollLedger { data: PayrollLedgerRow[]; totals: { gross_minor: number; deductions_minor: number; net_minor: number } }
+/** count and the totals cover every payslip in the range; data is the latest `limit` of them (truncated when cut). deductions_minor
+ *  is every deduction; component_deductions_minor the Deductions column (salary components) alone. */
+export interface PayrollLedger {
+  data: PayrollLedgerRow[]; count?: number; limit?: number; truncated?: boolean;
+  totals: { gross_minor: number; deductions_minor: number; net_minor: number; base_minor?: number; earnings_minor?: number; component_deductions_minor?: number; absence_minor?: number; fines_minor?: number; advances_minor?: number };
+}
 export interface PayrollReportMonth { month: string; label: string; status: PayrollRunStatus; employees: number; gross_minor: number; deductions_minor: number; net_minor: number }
 export interface PayrollReportDepartment { department: string; employees: number; net_minor: number; fines_minor: number; absence_minor: number }
 export interface PayrollReport { from: string; to: string; by_month: PayrollReportMonth[]; by_department: PayrollReportDepartment[]; totals: { net_minor: number; gross_minor: number; fines_minor: number; absence_minor: number; advances_recovered_minor: number } }

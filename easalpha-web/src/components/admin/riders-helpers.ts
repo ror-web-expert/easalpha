@@ -2,7 +2,7 @@
 // SPEC Riders: permanent riders carry contact details, vehicle, a per-delivery charge and assigned-versus-completed
 // counts; temporary riders are throwaway records with a lifetime (one order, N orders, the rest of today or N hours),
 // each with its own permissions. SPEC Cashier Till: orders taken and money collected do not reconcile.
-import type { CashierTillRow, DeliveryStatus, Rider, RiderLifetimeKind, StaffInvitation } from "@/lib/types";
+import type { CashierTillRow, DeliveryStatus, Rider, RiderLifetimeKind, RiderMovement, RiderMovementKind, RiderStatement, StaffInvitation } from "@/lib/types";
 import type { Outcome } from "./staff-helpers";
 
 // ---- Rider logins (L2, 7 Nov 2026) ----
@@ -174,4 +174,20 @@ export function tillNeedsSettlement(r: Pick<CashierTillRow, "in_tills_now_minor"
 export const DAY_END_OPEN_SHIFTS = "day_end.open_shifts";
 export function dayEndNeedsForce(code: string | null | undefined): boolean {
   return code === DAY_END_OPEN_SHIFTS;
+}
+
+// ---- Rider Vault statement PDF ----
+/** A movement's signed effect on the float: settle rows carry the float taken back as a positive amount. */
+export const movementDelta = (m: Pick<RiderMovement, "kind" | "amount_minor">) => (m.kind === "settle" ? -m.amount_minor : m.amount_minor);
+
+/** The statement's PDF rows: with a date range a Brought forward row first (what the rider held before the range),
+ *  then each movement and its running balance; closing is the last balance (a ranged statement used to start from 0,
+ *  so it ended on the range's net movement rather than on what the rider held). */
+export function vaultStatementPdf(s: Pick<RiderStatement, "rows" | "opening_minor" | "closing_minor">, opts: { ranged: boolean; fromLabel?: string; label: (kind: RiderMovementKind) => string; when: (iso: string) => string; money: (minor: number) => string }) {
+  const opening = s.opening_minor ?? 0;
+  const closing = s.closing_minor ?? (s.rows.length ? s.rows[s.rows.length - 1].balance_minor ?? opening : opening);
+  const rows: Record<string, string>[] = [];
+  if (opts.ranged) rows.push({ when: opts.fromLabel ?? "", kind: "Brought forward", reason: "Held before this range", amount: "", balance: opts.money(opening) });
+  for (const m of s.rows) rows.push({ when: opts.when(m.occurred_at), kind: opts.label(m.kind), reason: m.reason ?? "", amount: opts.money(movementDelta(m)), balance: opts.money(m.balance_minor ?? 0) });
+  return { rows, opening, closing, moved: s.rows.reduce((a, m) => a + movementDelta(m), 0) };
 }

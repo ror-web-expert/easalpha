@@ -18,7 +18,14 @@ module Payroll
                   paid_minor: inside.select { |e| e[:kind].in?(%w[salary_paid wage_paid]) }.sum { |e| e[:debit_minor] },
                   advances_minor: inside.select { |e| e[:kind] == "advance" }.sum { |e| e[:debit_minor] },
                   recovered_minor: inside.sum { |e| e[:recovered_minor].to_i } },
-        advances_outstanding_minor: Advance.where(employee_id: employee.id, status: "paid").sum(:outstanding_minor) }
+        advances_outstanding_minor: outstanding_on(all, to), advances_outstanding_now_minor: Advance.where(employee_id: employee.id, status: "paid").sum(:outstanding_minor) }
+    end
+
+    # Advances still owed at the end of `to`: given on or before it, less what pay recovered on or before it. It sat
+    # beside "Balance on <to>" as today's figure, so a past month's statement mixed two dates.
+    def outstanding_on(entries, to)
+      upto = entries.select { |e| e[:date] <= to }
+      [ upto.select { |e| e[:kind] == "advance" }.sum { |e| e[:debit_minor] } - upto.sum { |e| e[:recovered_minor].to_i }, 0 ].max
     end
 
     def entries(employee)

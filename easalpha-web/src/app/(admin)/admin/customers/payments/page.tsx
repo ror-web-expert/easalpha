@@ -4,13 +4,15 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Coins, Download, FileText, HandCoins } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { Customer, CustomerPaymentRow, CustomerPaymentsPage, PaymentMethod } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { daysAgo, formatDate, formatDateTime, isoDay } from "@/lib/dates";
 import { usePagedList } from "@/lib/hooks";
 import { downloadCsv } from "@/lib/csv";
-import { exportTablePdf } from "@/lib/pdf";
+import { exportTablePdf, rangeLabel } from "@/lib/pdf";
+import { fetchAllPages, truncatedNote } from "@/lib/paging";
+import { toast } from "@/store/toast";
 import { Cards, DateRangePicker, FilterBar, LoadMore, PageHeader } from "@/components/admin/page";
 import { useList, useSave } from "@/components/admin/crud";
 import { CustomerPicker } from "@/components/admin/customers-picker";
@@ -50,13 +52,28 @@ function PaymentsScreen() {
   // The canteen's internal methods (company subsidy, salary deduction) are never offered: the API refuses them here.
   useEffect(() => { if (pay && !pay.method_code && methods.data?.length) setPay({ ...pay, method_code: defaultCollectionMethod(methods.data) }); }, [methods.data, pay]);
   const methodName = (code: string | null) => methods.data?.find((m) => m.code === code)?.name ?? code ?? "-";
-  const rows = list.rows.map((p) => ({ number: p.number, at: formatDateTime(p.received_at), day: formatDate(p.business_day), customer: p.customer_name, khata: p.khata_no ?? "", direction: p.direction === "paid" ? "Paid out" : "Received", method: methodName(p.method_code), reference: p.reference ?? "", amount: formatMoney(p.amount_minor) }));
-  const subtitle = `${formatDate(range.from)} to ${formatDate(range.to)}${customer ? ` · ${customer.name}` : ""}`;
+  const toRow = (p: CustomerPaymentRow) => ({ number: p.number, at: formatDateTime(p.received_at), day: formatDate(p.business_day), customer: p.customer_name, khata: p.khata_no ?? "", direction: p.direction === "paid" ? "Paid out" : "Received", method: methodName(p.method_code), reference: p.reference ?? "", amount: p.direction === "paid" ? `-${formatMoney(p.amount_minor)}` : formatMoney(p.amount_minor) });
+  const rows = list.rows.map(toRow);
+  const subtitle = [rangeLabel(range.from, range.to), method ? `Method: ${methodName(method)}` : null, direction ? (direction === "paid" ? "Paid out only" : "Received only") : null, customer ? `Customer: ${customer.name}` : null].filter(Boolean).join(" · ");
+  const [exporting, setExporting] = useState<"csv" | "pdf" | null>(null);
+  // The list shows a page at a time; an export prints every payment the filters match, so its rows add up to the totals.
+  const exportAll = async (kind: "csv" | "pdf") => {
+    setExporting(kind);
+    try {
+      const all = await fetchAllPages<CustomerPaymentRow, CustomerPaymentsPage>("/customer_payments", { from: range.from, to: range.to, method_code: method, direction, customer_id: customer?.id });
+      const out = all.rows.map(toRow);
+      if (kind === "csv") { downloadCsv(`customer-payments-${range.from}-${range.to}`, columns, out); return; }
+      const t = all.first?.totals;
+      await exportTablePdf({ title: "Customer payments", subtitle, columns, rows: out, landscape: true, filename: `customer-payments-${range.from}-${range.to}.pdf`,
+        footer: [...(t ? [`Received ${formatMoney(t.received_minor)} · Paid out ${formatMoney(t.paid_minor)} · Net ${formatMoney(t.received_minor - t.paid_minor)} · ${t.count} payments`] : []), ...(all.truncated ? [truncatedNote(out.length)] : [])] });
+    } catch (e) { toast.error("Could not export", errorMessage(e)); }
+    finally { setExporting(null); }
+  };
   return (
     <>
       <PageHeader icon={Coins} title="Customer Payments" description="Khata payments received and paid out across every customer. Recording one here posts it to the customer's ledger." actions={<>
-        <Button variant="secondary" disabled={!rows.length} onClick={() => downloadCsv(`customer-payments-${range.from}-${range.to}`, columns, rows)}><Download className="h-4 w-4" /> CSV</Button>
-        <Button variant="secondary" disabled={!rows.length} onClick={() => exportTablePdf({ title: "Customer payments", subtitle, columns, rows, landscape: true, footer: totals ? [`Received ${formatMoney(totals.received_minor)} · Paid out ${formatMoney(totals.paid_minor)} · ${totals.count} payments`] : undefined })}><FileText className="h-4 w-4" /> PDF</Button>
+        <Button variant="secondary" disabled={!rows.length} loading={exporting === "csv"} onClick={() => exportAll("csv")}><Download className="h-4 w-4" /> CSV</Button>
+        <Button variant="secondary" disabled={!rows.length} loading={exporting === "pdf"} onClick={() => exportAll("pdf")}><FileText className="h-4 w-4" /> PDF</Button>
         <Button onClick={() => setPay({ customer, amount_minor: 0, method_code: "", reference: "", direction: "received", received_on: "" })}><HandCoins className="h-4 w-4" /> Record payment</Button>
       </>} />
       <Cards>

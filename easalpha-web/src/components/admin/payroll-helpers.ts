@@ -1,7 +1,7 @@
 // Pure helpers for the Payroll group (SPEC "Staff, attendance and payroll"): status labels and tones, the Today counters,
 // the rules form (validation, weekly offs to working_days and back), month keys and the per-day salary example.
 import type { BadgeVariant } from "@/components/ui/badge";
-import type { AdvanceStatus, AttendanceDay, AttendanceDayStatus, AttendanceRuleSet, AttendanceTodayCounters, LeaveStatus, PaymentMethod, PayrollRunStatus, PayslipRow, PenaltyKind, ScanResult } from "@/lib/types";
+import type { AdvanceStatus, AttendanceDay, AttendanceDayStatus, AttendanceRuleSet, AttendanceTodayCounters, LeaveStatus, PaymentMethod, PayrollLedger, PayrollRunStatus, PayslipRow, PenaltyKind, ScanResult } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 
 // ---- Attendance statuses ----
@@ -249,7 +249,7 @@ export function minutesLabel(m: number | null | undefined): string {
 // ---- Payslip PDF ----
 export const PAYSLIP_PDF_COLUMNS = [
   { header: "Employee", key: "employee" }, { header: "Designation", key: "designation" }, { header: "Base", key: "base", align: "right" as const }, { header: "Earnings", key: "earnings", align: "right" as const },
-  { header: "Deductions", key: "deductions", align: "right" as const }, { header: "Absence", key: "absence", align: "right" as const }, { header: "Fines", key: "fines", align: "right" as const },
+  { header: "Deductions (components)", key: "deductions", align: "right" as const }, { header: "Absence", key: "absence", align: "right" as const }, { header: "Fines", key: "fines", align: "right" as const },
   { header: "Advances", key: "advances", align: "right" as const }, { header: "Net", key: "net", align: "right" as const },
 ];
 export function payslipPdfRow(p: PayslipRow, extra: Record<string, unknown> = {}): Record<string, unknown> {
@@ -263,6 +263,19 @@ export function payslipTotals(rows: PayslipRow[]) {
     base: t.base + p.base_minor, earnings: t.earnings + p.earnings_minor, deductions: t.deductions + p.deductions_minor, absence: t.absence + p.absence_minor,
     fines: t.fines + p.late_fines_minor, advances: t.advances + p.advances_recovered_minor, net: t.net + p.net_minor,
   }), { base: 0, earnings: 0, deductions: 0, absence: 0, fines: 0, advances: 0, net: 0 });
+}
+
+/** Payroll ledger PDF footer. The Deductions column is salary components only, while the old footer's "Deductions"
+ *  also held absence, fines and advances; each now has its own figure and the sum is called All deductions. When the
+ *  API listed only the latest payslips it says so, since the totals still cover every payslip in the range. */
+export function payrollLedgerFooter(l: Pick<PayrollLedger, "totals" | "count" | "limit" | "truncated">, shown: number): string[] {
+  const t = l.totals;
+  const lines = [
+    `Gross ${formatMoney(t.gross_minor)}  |  Deductions (components) ${formatMoney(t.component_deductions_minor ?? 0)}  |  Absence ${formatMoney(t.absence_minor ?? 0)}  |  Fines ${formatMoney(t.fines_minor ?? 0)}  |  Advances ${formatMoney(t.advances_minor ?? 0)}`,
+    `All deductions ${formatMoney(t.deductions_minor)}  |  Net ${formatMoney(t.net_minor)}  |  ${l.count ?? shown} payslips`,
+  ];
+  if (l.truncated) lines.push(`Only the latest ${shown} of ${l.count} payslips are listed; the totals cover all ${l.count}. Narrow the months or pick an employee to list the rest.`);
+  return lines;
 }
 
 // ---- Paying from an account ----

@@ -10,19 +10,25 @@ module Customers
       st = statement || Customers::Ledger.statement(customer, from: from, to: to, items: items)
       business = customer.business
       branch = Branch.active.order(is_main: :desc).first
-      period_label = from.beginning_of_month == from && to == from.end_of_month ? from.strftime("%B %Y") : "#{from.strftime('%-d %b %Y')} to #{to.strftime('%-d %b %Y')}"
+      period_label = full_month?(from, to) ? from.strftime("%B %Y") : "#{from.strftime('%-d %b %Y')} to #{to.strftime('%-d %b %Y')}"
       st.merge(
-        number: "BILL-#{customer.khata_no}-#{to.strftime('%Y%m')}",
+        number: number(customer.khata_no, from, to),
         period_label: period_label,
         bill_date: issued_on || [ to, Date.current ].max,
         due_on: due_on,
-        filename: "bill-#{customer.khata_no}-#{to.strftime('%Y-%m')}.pdf",
+        filename: filename(customer.khata_no, from, to),
         customer: { id: customer.id, name: customer.name, khata_no: customer.khata_no, member_no: customer.member_no, room: customer.room, phone: customer.phone,
                     guardian_name: customer.guardian_name, guardian_phone: customer.guardian_phone, company: customer.company, credit_limit_minor: customer.credit_limit_minor },
         business: { name: business.name, phone: business.phone, currency: business.currency, address: branch&.respond_to?(:address) ? branch&.address : nil,
                     footer: business.setting("pos.receipt.footer").presence }
       )
     end
+
+    # A calendar month's bill keeps BILL-<khata>-<YYYYMM>; any other period carries both its days, so two bills in one
+    # month (1 to 15 and 16 to 30) no longer share BILL-<khata>-<month of to>.
+    def full_month?(from, to) = from == from.beginning_of_month && to == from.end_of_month
+    def number(khata_no, from, to) = full_month?(from, to) ? "BILL-#{khata_no}-#{to.strftime('%Y%m')}" : "BILL-#{khata_no}-#{from.strftime('%Y%m%d')}-#{to.strftime('%Y%m%d')}"
+    def filename(khata_no, from, to) = full_month?(from, to) ? "bill-#{khata_no}-#{to.strftime('%Y-%m')}.pdf" : "bill-#{khata_no}-#{from.iso8601}-to-#{to.iso8601}.pdf"
 
     # Default period: last calendar month, as of a business day.
     def last_month(today) = [ today.prev_month.beginning_of_month, today.prev_month.end_of_month ]

@@ -12,14 +12,14 @@ import { api, errorCode, errorMessage } from "@/lib/api";
 import type { EmployeeStatement } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { downloadCsv } from "@/lib/csv";
-import { exportTablePdf } from "@/lib/pdf";
+import { exportTablePdf, slugify } from "@/lib/pdf";
 import { businessDayFor } from "@/lib/business-day";
 import { useAuthStore } from "@/store/auth";
 import { toast } from "@/store/toast";
 import { Cards, FilterBar, PageHeader } from "@/components/admin/page";
 import { PayrollGuard, useWageEmployees } from "@/components/admin/payroll-shared";
 import {
-  balanceNote, balanceWording, dateText, payTypeLabel, periodLabel, rateLabel, STATEMENT_COLUMNS, STATEMENT_PRESETS, statementExportRows, statementKindLabel, statementKindVariant,
+  advancesOutstandingText, balanceNote, balanceWording, dateText, payTypeLabel, periodLabel, rateLabel, STATEMENT_COLUMNS, STATEMENT_PRESETS, statementExportRows, statementKindLabel, statementKindVariant,
   type StatementPreset, statementRange,
 } from "@/components/admin/wages-helpers";
 import { Badge, Button, EmptyState, ErrorState, Input, Loading, Select, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
@@ -86,7 +86,7 @@ function StatementView() {
   // Keep the open employee in the list even when the picker's source does not include them (archived, or partial list).
   const list = s && !options.some((o) => o.id === s.employee.id) ? [...options, { id: s.employee.id, name: s.employee.name, detail: payTypeLabel(s.employee.pay_frequency) }] : options;
 
-  const fileBase = s ? `statement-${s.employee.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${s.from}-${s.to}` : "statement";
+  const fileBase = s ? `statement-${slugify(s.employee.name, "employee")}-${s.from}-${s.to}` : "statement";
   const exportCsv = () => s && downloadCsv(fileBase, STATEMENT_COLUMNS, statementExportRows(s));
   const exportPdf = () => s && exportTablePdf({
     title: `Employee statement: ${s.employee.name}`,
@@ -94,7 +94,7 @@ function StatementView() {
     columns: STATEMENT_COLUMNS, rows: statementExportRows(s), filename: `${fileBase}.pdf`,
     footer: [
       `Earned ${formatMoney(s.totals.earned_minor)}  |  Paid ${formatMoney(s.totals.paid_minor)}  |  Advances given ${formatMoney(s.totals.advances_minor)}  |  Advance recovered ${formatMoney(s.totals.recovered_minor)}`,
-      `Balance on ${dateText(s.to)}: ${balanceWording(s.closing_balance_minor).text}  |  Advances outstanding ${formatMoney(s.advances_outstanding_minor)}`,
+      `Balance on ${dateText(s.to)}: ${balanceWording(s.closing_balance_minor).text}  |  ${advancesOutstandingText(s)}`,
     ],
   });
   const bw = balanceWording(s?.closing_balance_minor);
@@ -147,7 +147,7 @@ function StatementView() {
             <SummaryCard label="Advances given" value={formatMoney(s.totals.advances_minor)} sub="paid out in this period" tone="warning" />
             <SummaryCard label="Advance recovered" value={formatMoney(s.totals.recovered_minor)} sub="taken back from pay" tone="info" />
             <SummaryCard label="Balance" value={formatMoney(bw.amount_minor)} sub={`${bw.label} on ${dateText(s.to)}`} tone={bw.tone} />
-            <SummaryCard label="Advances outstanding" value={formatMoney(s.advances_outstanding_minor)} sub="not yet recovered, all dates" tone={s.advances_outstanding_minor ? "danger" : "neutral"} />
+            <SummaryCard label="Advances outstanding" value={formatMoney(s.advances_outstanding_minor)} sub={`not yet recovered on ${dateText(s.to)}${s.advances_outstanding_now_minor !== undefined && s.advances_outstanding_now_minor !== s.advances_outstanding_minor ? `; ${formatMoney(s.advances_outstanding_now_minor)} now` : ""}`} tone={s.advances_outstanding_minor ? "danger" : "neutral"} />
           </Cards>
           <Table>
             <THead><tr><TH>Date</TH><TH>Entry</TH><TH>Detail</TH><TH>Ref</TH><TH right>Earned</TH><TH right>Paid / given</TH><TH right>Balance</TH></tr></THead>

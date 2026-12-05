@@ -11,9 +11,10 @@ import { titleCase } from "@/lib/utils";
 import { useDebounced } from "@/lib/hooks";
 import { Cards, SearchInput } from "@/components/admin/page";
 import { ReportShell } from "@/components/admin/report-shell";
+import { balanceWords, billLines, entryDay, entryKindLabel, entryKindVariant, entryRef, ledgerTotalsFrom } from "@/components/admin/customer-accounts-helpers";
+import { slugify } from "@/lib/pdf";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyRow, EmptyState, ErrorState, Loading, Stat, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 
-const KIND_TONE: Record<string, "danger" | "success" | "warning" | "neutral"> = { charge: "danger", payment: "success", refund: "warning", paid_out: "neutral" };
 
 export default function CustomerLedgerReportPage() {
   const [search, setSearch] = useState("");
@@ -27,8 +28,12 @@ export default function CustomerLedgerReportPage() {
   });
   const ledger = useQuery({ queryKey: ["customer_ledger", picked?.id], queryFn: () => api<Ledger>(`/customers/${picked!.id}/ledger`), enabled: !!picked });
   const entries = ledger.data?.entries ?? [];
-  const charges = entries.filter((e) => e.kind === "charge").reduce((a, e) => a + e.amount_minor, 0);
-  const received = entries.filter((e) => e.kind === "payment").reduce((a, e) => a - e.amount_minor, 0);
+  // Each kind on its own line: opening balances, adjustments and money paid out were counted as charges and refunds and
+  // reversals as payments by the sign of the amount, so Charged - Received did not come to the balance.
+  const totals = ledgerTotalsFrom(entries);
+  const lines = billLines({ brought_forward_minor: 0, totals, entries }).filter((l) => l.key !== "previous");
+  const debits = entries.reduce((a, e) => a + Math.max(0, e.amount_minor), 0);
+  const credits = entries.reduce((a, e) => a + Math.max(0, -e.amount_minor), 0);
   const s = summary.data;
   return (
     <ReportShell icon={BookOpen} title="Customer Ledger" description="Credit account movements: every charge to a customer's account, every payment received against it, and the running balance."
@@ -36,10 +41,14 @@ export default function CustomerLedgerReportPage() {
         <div className="flex items-center gap-2 text-sm"><span className="text-fg-secondary">Customer</span><Badge variant="primary">{picked.name}{picked.phone ? ` · ${picked.phone}` : ""}</Badge><Button variant="ghost" size="sm" onClick={() => { setPicked(null); setSearch(""); }}><X className="h-4 w-4" /> Change</Button></div>
       ) : <SearchInput value={search} onChange={setSearch} placeholder="Find a customer by name, phone or khata number" />}
       exportData={{
-        name: picked ? `customer-ledger-${picked.khata_no ?? picked.id}` : "customer-ledger", subtitle: picked ? `${picked.name}${picked.phone ? ` · ${picked.phone}` : ""}` : undefined,
-        columns: [{ header: "When", key: "at" }, { header: "Business day", key: "day" }, { header: "Entry", key: "kind" }, { header: "Reference", key: "ref" }, { header: "Charge", key: "debit", align: "right" }, { header: "Payment", key: "credit", align: "right" }, { header: "Balance", key: "balance", align: "right" }],
-        rows: entries.map((e) => ({ at: formatDateTime(e.at), day: formatDate(e.business_day), kind: titleCase(e.kind), ref: e.order_label ?? e.number ?? "", debit: e.amount_minor > 0 ? formatMoney(e.amount_minor) : "", credit: e.amount_minor < 0 ? formatMoney(-e.amount_minor) : "", balance: formatMoney(e.balance_minor) })),
-        footer: ledger.data ? [`Charged ${formatMoney(charges)}  |  Received ${formatMoney(received)}  |  Balance ${formatMoney(ledger.data.balance_minor)}  |  Over 90 days ${formatMoney(ledger.data.aging.over_90)}`] : undefined,
+        name: picked ? `customer-ledger-${picked.khata_no ?? slugify(picked.name, picked.id.slice(0, 8))}` : "customer-ledger", subtitle: picked ? [picked.name, picked.phone, picked.khata_no ? `Khata ${picked.khata_no}` : null, "All entries"].filter(Boolean).join(" · ") : undefined,
+        columns: [{ header: "When", key: "at" }, { header: "Business day", key: "day" }, { header: "Entry", key: "kind" }, { header: "Reference", key: "ref" }, { header: "Debit", key: "debit", align: "right" }, { header: "Credit", key: "credit", align: "right" }, { header: "Balance", key: "balance", align: "right" }],
+        rows: entries.map((e) => ({ at: formatDateTime(e.at), day: formatDate(entryDay(e)), kind: entryKindLabel(e.kind), ref: entryRef(e), debit: e.amount_minor > 0 ? formatMoney(e.amount_minor) : "", credit: e.amount_minor < 0 ? formatMoney(-e.amount_minor) : "", balance: formatMoney(e.balance_minor) })),
+        footer: ledger.data ? [
+          lines.map((l) => `${l.label} ${formatMoney(l.amount_minor)}`).join(" · "),
+          `Debits ${formatMoney(debits)} · Credits ${formatMoney(credits)} · Balance ${balanceWords(ledger.data.balance_minor)}`,
+          `Aging: current ${formatMoney(ledger.data.aging.current)}, 31-60 ${formatMoney(ledger.data.aging["31_60"])}, 61-90 ${formatMoney(ledger.data.aging["61_90"])}, over 90 ${formatMoney(ledger.data.aging.over_90)}`,
+        ] : undefined,
       }}>
       {!picked ? (
         <>
@@ -67,19 +76,19 @@ export default function CustomerLedgerReportPage() {
       ) : ledger.error ? <ErrorState message={errorMessage(ledger.error)} onRetry={() => ledger.refetch()} /> : ledger.isLoading || !ledger.data ? <Loading /> : (
         <>
           <Cards>
-            <SummaryCard label="Balance" value={formatMoney(ledger.data.balance_minor)} sub={ledger.data.balance_minor > 0 ? "Owed to you" : ledger.data.balance_minor < 0 ? "In credit" : "Settled"} tone={ledger.data.balance_minor > 0 ? "danger" : "success"} />
-            <SummaryCard label="Charged" value={formatMoney(charges)} sub={`${entries.filter((e) => e.kind === "charge").length} orders on account`} tone="warning" />
-            <SummaryCard label="Received" value={formatMoney(received)} sub={`${entries.filter((e) => e.kind === "payment").length} payments`} tone="success" />
+            <SummaryCard label="Balance" value={formatMoney(Math.abs(ledger.data.balance_minor))} sub={ledger.data.balance_minor > 0 ? "To receive" : ledger.data.balance_minor < 0 ? "In credit" : "Settled"} tone={ledger.data.balance_minor > 0 ? "danger" : "success"} />
+            <SummaryCard label="Charged" value={formatMoney(totals.charges_minor)} sub={`${entries.filter((e) => e.kind === "charge").length} orders on account`} tone="warning" />
+            <SummaryCard label="Received" value={formatMoney(totals.payments_minor)} sub={[`${entries.filter((e) => e.kind === "payment").length} payments`, ...lines.slice(2).map((l) => `${l.label} ${formatMoney(l.amount_minor)}`)].join(" · ")} tone="success" />
             <SummaryCard label="Credit limit" value={picked.credit_limit_minor !== null ? formatMoney(picked.credit_limit_minor) : "None"} sub={picked.khata_no ? `Khata ${picked.khata_no}` : ""} tone="neutral" />
           </Cards>
           <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
             {entries.length ? (
               <Table>
-                <THead><tr><TH>When</TH><TH>Entry</TH><TH>Reference</TH><TH right>Charge</TH><TH right>Payment</TH><TH right>Balance</TH></tr></THead>
+                <THead><tr><TH>When</TH><TH>Entry</TH><TH>Reference</TH><TH right>Debit</TH><TH right>Credit</TH><TH right>Balance</TH></tr></THead>
                 <TBody>{entries.map((e, i) => (
                   <TR key={`${e.ref}-${i}`}>
                     <TD className="text-fg-secondary">{formatDateTime(e.at)}</TD>
-                    <TD><Badge variant={KIND_TONE[e.kind] ?? "neutral"}>{titleCase(e.kind)}</Badge>{e.method ? <span className="ml-2 text-xs text-fg-muted">{titleCase(e.method)}</span> : null}</TD>
+                    <TD><Badge variant={entryKindVariant(e.kind)}>{entryKindLabel(e.kind)}</Badge>{e.method ? <span className="ml-2 text-xs text-fg-muted">{titleCase(e.method)}</span> : null}</TD>
                     <TD className="font-mono text-fg-secondary">{e.order_label ?? e.number ?? "-"}{e.reference ? <span className="ml-1 font-sans text-xs text-fg-muted">{e.reference}</span> : null}</TD>
                     <TD right className={e.amount_minor > 0 ? "text-danger" : "text-fg-muted"}>{e.amount_minor > 0 ? formatMoney(e.amount_minor) : "-"}</TD>
                     <TD right className={e.amount_minor < 0 ? "text-success" : "text-fg-muted"}>{e.amount_minor < 0 ? formatMoney(-e.amount_minor) : "-"}</TD>

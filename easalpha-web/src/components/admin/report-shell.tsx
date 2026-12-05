@@ -6,7 +6,7 @@ import type { LucideIcon } from "lucide-react";
 import { FileDown, FileSpreadsheet } from "lucide-react";
 import { api } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
-import { exportTablePdf, type PdfColumn } from "@/lib/pdf";
+import { exportTablePdf, rangeLabel, type PdfColumn } from "@/lib/pdf";
 import { DateRangePicker, FilterBar, PageHeader, type DateRange } from "@/components/admin/page";
 import { Button, ErrorState, Loading } from "@/components/ui";
 
@@ -34,7 +34,7 @@ export function ReportShell({ icon, title, description, range, onRange, filters,
   loading?: boolean; error?: boolean; onRetry?: () => void;
   children: React.ReactNode;
 }) {
-  const stamp = exportData?.subtitle ?? (range ? `${range.from} to ${range.to}` : undefined);
+  const stamp = exportData?.subtitle ?? (range ? rangeLabel(range.from, range.to) : undefined);
   const stem = exportData ? `${exportData.name}${range ? `-${range.from}-${range.to}` : ""}` : "";
   const canExport = !!exportData?.rows.length;
   const exportCsv = () => { if (exportData) downloadCsv(`${stem}.csv`, exportData.columns, exportData.rows); };

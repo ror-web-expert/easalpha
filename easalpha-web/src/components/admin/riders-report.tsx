@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import type { RiderReport } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { isoDay } from "@/lib/dates";
-import { exportTablePdf } from "@/lib/pdf";
+import { exportTablePdf, rangeLabel } from "@/lib/pdf";
 import { Cards, DateRangePicker, FilterBar, PageHeader, type DateRange } from "@/components/admin/page";
 import { lifetimeLabel } from "@/components/admin/riders-helpers";
 import { Badge, Button, EmptyRow, ErrorState, Loading, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
@@ -27,7 +27,7 @@ export function RidersReport({ icon, title, description }: { icon: LucideIcon; t
   const exportPdf = () => {
     if (!r) return;
     exportTablePdf({
-      title, subtitle: `${range.from} to ${range.to}`, columns: PDF_COLUMNS, landscape: true, filename: `delivery-riders-${range.from}-${range.to}.pdf`,
+      title, subtitle: rangeLabel(range.from, range.to), columns: PDF_COLUMNS, landscape: true, filename: `delivery-riders-${range.from}-${range.to}.pdf`,
       rows: rows.map((x) => ({ rider: x.rider.name + (x.temporary ? " (temporary)" : ""), assigned: x.assigned, completed: x.completed, failed: x.failed, open: x.open, charges: formatMoney(x.charges_minor), pay: formatMoney(x.rider_pay_minor), cash: formatMoney(x.cash_collected_minor), value: formatMoney(x.order_value_minor), avg: x.avg_minutes ?? "", float: formatMoney(x.float_minor) })),
       footer: [`Riders ${r.totals.riders} (${r.totals.temporary_riders} temporary)  |  Assigned ${r.totals.assigned}  |  Completed ${r.totals.completed}  |  Failed ${r.totals.failed}`, `Charges ${formatMoney(r.totals.charges_minor)}  |  Rider pay ${formatMoney(r.totals.rider_pay_minor)}  |  Cash collected ${formatMoney(r.totals.cash_collected_minor)}`],
     });

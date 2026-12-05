@@ -5,10 +5,13 @@ import type { JournalEntry } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate, isoDay } from "@/lib/dates";
 import { useDebounced, usePagedList } from "@/lib/hooks";
-import { exportTablePdf } from "@/lib/pdf";
+import { exportTablePdf, rangeLabel } from "@/lib/pdf";
+import { errorMessage } from "@/lib/api";
+import { fetchAllPages, truncatedNote } from "@/lib/paging";
+import { toast } from "@/store/toast";
 import { DateRangePicker, FilterBar, LoadMore, PageHeader, SearchInput, type DateRange } from "@/components/admin/page";
 import { Badge, Button, EmptyRow, Select, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
-import { accountLabel, accountOptionGroups, journalKindLabel, journalKindVariant } from "@/components/admin/finance-helpers";
+import { accountLabel, accountOptionGroups, journalKindLabel, journalKindVariant, journalLineTotals } from "@/components/admin/finance-helpers";
 import { AccountCode, AccountLedgerPanel, useGlAccounts } from "@/components/admin/finance-widgets";
 
 // SPEC Combined Ledger: every journal posting (automatic from orders, expenses, purchases and payments, manual
@@ -31,16 +34,32 @@ export default function CombinedLedgerPage() {
     if (id) setLedgerFor(id);
   }, []);
   const toggle = (id: string) => setOpen((o) => ({ ...o, [id]: !o[id] }));
-  const exportPdf = () => exportTablePdf({
-    title: "Combined Ledger", subtitle: `${formatDate(range.from)} to ${formatDate(range.to)}${kind ? ` · ${journalKindLabel(kind)}` : ""}`, landscape: true,
-    columns: [{ header: "Day", key: "day" }, { header: "Voucher", key: "voucher" }, { header: "Kind", key: "kind" }, { header: "Account", key: "account" }, { header: "Description", key: "description" }, { header: "Debit", key: "debit", align: "right" }, { header: "Credit", key: "credit", align: "right" }],
-    rows: list.rows.flatMap((e) => e.lines.map((l) => ({ day: formatDate(e.business_day), voucher: e.label, kind: journalKindLabel(e.kind), account: `${l.code} ${l.account}`, description: l.description ?? e.description ?? "", debit: l.debit_minor ? formatMoney(l.debit_minor) : "", credit: l.credit_minor ? formatMoney(l.credit_minor) : "" }))),
-    footer: [`${list.rows.length} vouchers · total debits ${formatMoney(list.rows.reduce((s, e) => s + e.debit_minor, 0))}`],
-    filename: `combined-ledger-${range.from}-${range.to}.pdf`,
-  });
+  const [exporting, setExporting] = useState(false);
+  // The register shows a page at a time; the PDF prints every voucher the filters match, debits and credits both.
+  const exportPdf = async () => {
+    setExporting(true);
+    try {
+      const all = await fetchAllPages<JournalEntry>("/finance/journal", { from: range.from, to: range.to, kind, account_id: accountId, q });
+      const account = accountId ? accounts.data?.find((a) => a.id === accountId) : null;
+      const t = journalLineTotals(all.rows);
+      await exportTablePdf({
+        title: "Combined Ledger", landscape: true,
+        subtitle: [rangeLabel(range.from, range.to), kind ? journalKindLabel(kind) : null, account ? `Account: ${accountLabel(account)}` : null, q ? `Description contains "${q}"` : null].filter(Boolean).join(" · "),
+        columns: [{ header: "Day", key: "day" }, { header: "Voucher", key: "voucher" }, { header: "Kind", key: "kind" }, { header: "Account", key: "account" }, { header: "Description", key: "description" }, { header: "Debit", key: "debit", align: "right" }, { header: "Credit", key: "credit", align: "right" }],
+        rows: all.rows.flatMap((e) => e.lines.map((l) => ({ day: formatDate(e.business_day), voucher: e.label, kind: journalKindLabel(e.kind), account: `${l.code} ${l.account}`, description: l.description ?? e.description ?? "", debit: l.debit_minor ? formatMoney(l.debit_minor) : "", credit: l.credit_minor ? formatMoney(l.credit_minor) : "" }))),
+        footer: [
+          `${all.rows.length} vouchers · Total debits ${formatMoney(t.debit_minor)} · Total credits ${formatMoney(t.credit_minor)}${t.difference_minor ? ` · Difference ${formatMoney(t.difference_minor)}` : ""}`,
+          ...(accountId ? ["Each voucher touching the account is printed whole, every line of it."] : []),
+          ...(all.truncated ? [truncatedNote(all.rows.length)] : []),
+        ],
+        filename: `combined-ledger-${range.from}-${range.to}.pdf`,
+      });
+    } catch (e) { toast.error("Could not export", errorMessage(e)); }
+    finally { setExporting(false); }
+  };
   return (
     <>
-      <PageHeader icon={BookOpen} title="Combined Ledger" description="Every posting in the books: automatic entries from sales, purchases and payments, manual vouchers and reversals." actions={<Button variant="secondary" onClick={exportPdf} disabled={!list.rows.length}><FileDown className="h-4 w-4" /> Export PDF</Button>} />
+      <PageHeader icon={BookOpen} title="Combined Ledger" description="Every posting in the books: automatic entries from sales, purchases and payments, manual vouchers and reversals." actions={<Button variant="secondary" onClick={exportPdf} loading={exporting} disabled={!list.rows.length}><FileDown className="h-4 w-4" /> Export PDF</Button>} />
       <FilterBar>
         <DateRangePicker value={range} onChange={setRange} />
         <Select className="w-auto" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Kind"><option value="">All kinds</option><option value="auto">Auto</option><option value="manual">Manual</option><option value="reversal">Reversal</option></Select>
