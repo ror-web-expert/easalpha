@@ -34,6 +34,26 @@ export function outstandingOnOrder(totalMinor: number, paidMinor: number | null 
   return Math.max(0, totalMinor - (paidMinor ?? 0));
 }
 
+/** Totals for a list of orders, cancelled ones left out of both Total and Paid (the PDF footer added cancelled
+ *  orders' payments to Paid but not their value to Total, so Paid could exceed Total). Money paid against a
+ *  cancelled order is reported on its own. */
+export function poListTotals(rows: { status: string; total_minor: number; paid_minor: number }[]): { count: number; cancelled: number; total_minor: number; paid_minor: number; due_minor: number; cancelled_paid_minor: number } {
+  const live = rows.filter((r) => r.status !== "cancelled");
+  const cancelled = rows.filter((r) => r.status === "cancelled");
+  const total_minor = live.reduce((a, r) => a + r.total_minor, 0);
+  const paid_minor = live.reduce((a, r) => a + r.paid_minor, 0);
+  return { count: rows.length, cancelled: cancelled.length, total_minor, paid_minor, due_minor: live.reduce((a, r) => a + outstandingOnOrder(r.total_minor, r.paid_minor), 0), cancelled_paid_minor: cancelled.reduce((a, r) => a + r.paid_minor, 0) };
+}
+
+/** The PDF footer lines for poListTotals. */
+export function poListFooter(t: ReturnType<typeof poListTotals>): string[] {
+  return [
+    `${t.count} orders${t.cancelled ? ` (${t.cancelled} cancelled, left out of the totals)` : ""}`,
+    `Total ${formatMoney(t.total_minor)} · Paid ${formatMoney(t.paid_minor)} · Still to pay ${formatMoney(t.due_minor)}`,
+    ...(t.cancelled_paid_minor ? [`Paid against cancelled orders: ${formatMoney(t.cancelled_paid_minor)}`] : []),
+  ];
+}
+
 // ---- Price history verdicts ----
 export function verdictVariant(verdict: PriceVerdict | string | null | undefined): BadgeVariant {
   switch (verdict) {

@@ -32,7 +32,8 @@ module Api
         scope = scope.where(created_at: ..Date.parse(params[:to]).end_of_day) if params[:to].present?
         by_status = scope.group(:status).count
         render json: { total: scope.count, drafts: by_status["draft"] || 0, open: (by_status["sent"] || 0) + (by_status["partial"] || 0), received: by_status["received"] || 0, cancelled: by_status["cancelled"] || 0,
-                       total_value_minor: scope.where.not(status: "cancelled").sum(:total_minor), paid_minor: scope.sum(:paid_minor), by_status: by_status }
+                       total_value_minor: scope.where.not(status: "cancelled").sum(:total_minor), paid_minor: scope.where.not(status: "cancelled").sum(:paid_minor),
+                       cancelled_paid_minor: scope.where(status: "cancelled").sum(:paid_minor), by_status: by_status }
       end
 
       # POST /purchase_orders/:id/pay { amount_minor, method_code, reference?, note? }  (SPEC: create -> receive -> pay)

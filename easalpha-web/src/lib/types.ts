@@ -1021,7 +1021,7 @@ export type SupplierBalanceLabel = "to_pay" | "to_receive" | "settled";
 export interface SupplierRow extends Supplier { balance_label: SupplierBalanceLabel; items_count: number; purchases_count: number }
 export type PoPaymentStatus = "unpaid" | "partial" | "paid";
 export interface PurchaseOrderRow extends PurchaseOrder { paid_minor: number; payment_status: PoPaymentStatus }
-export interface PurchaseOrdersSummary { total: number; drafts: number; open: number; received: number; cancelled: number; total_value_minor: number; paid_minor: number; by_status: Record<string, number> }
+export interface PurchaseOrdersSummary { total: number; drafts: number; open: number; received: number; cancelled: number; total_value_minor: number; paid_minor: number; cancelled_paid_minor?: number; by_status: Record<string, number> }
 export type SupplierRankingSort = "purchased" | "paid" | "outstanding" | "name";
 export interface SupplierRankingRow { supplier: SupplierRow; purchased_minor: number; paid_minor: number; outstanding_minor: number; po_count: number; last_purchase_on: string | null }
 export interface SupplierRanking { sort: SupplierRankingSort; from: string | null; to: string | null; rows: SupplierRankingRow[]; totals: { purchased_minor: number; paid_minor: number; outstanding_minor: number } }
