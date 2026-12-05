@@ -8,9 +8,13 @@ module Tax
       reg["authority"].present? && reg["authority"] != "none" && (reg["ntn"].present? || reg["pos_id"].present?)
     end
 
+    # An order that carries no tax (the Charge tax switch off, or nothing taxable on it) is not a tax sale: it is not
+    # reported to the authority and gets no invoice number, and its receipt says RECEIPT without the registration.
+    def taxed?(order) = order.tax_minor.to_i.positive?
+
     def enqueue_for(order)
       branch = order.branch
-      return nil unless registered?(branch)
+      return nil unless registered?(branch) && taxed?(order)
       return TaxInvoice.find_by(order_id: order.id) if TaxInvoice.exists?(order_id: order.id)
       reg = branch.tax_registration
       invoice = TaxInvoice.create!(order: order, branch: branch, authority: reg["authority"], request_payload: payload_for(order, reg), status: "queued")
@@ -35,6 +39,8 @@ module Tax
     end
 
     def submit!(invoice)
+      # Queued before the order lost its tax (or before untaxed orders stopped being queued): never sent.
+      return invoice.tap { |i| i.update!(status: "skipped", last_error: "The order carries no tax", next_attempt_at: nil) } unless taxed?(invoice.order)
       adapter = Tax::Adapter.for(invoice.branch)
       result = adapter.submit(invoice)
       invoice.update!(status: "accepted", invoice_number: result.number, qr_payload: result.qr, response_payload: result.raw, sent_at: Time.current, last_error: nil, attempts: invoice.attempts + 1)

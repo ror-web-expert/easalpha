@@ -18,6 +18,8 @@ module Reports
         open_orders: today[:open], open_minor: today[:open_minor],
         shifts_open: Shift.open.where(branch_id: branch.id).count,
         day_locked: DayClose.locked?(branch.id, day),
+        # With tax switched off there is no tax invoice queue to watch; the admin hides the card.
+        tax_enabled: TaxRate.enabled?(branch.business),
         tax_queue: Tax::Invoicer.queue_summary(branch_id: branch.id).slice(:queued, :failed),
         needs_attention: SyncRejection.open.where(branch_id: branch.id).count,
         khata_outstanding_minor: Customer.active.where("balance_minor > 0").sum(:balance_minor),
@@ -28,7 +30,7 @@ module Reports
         top_items: Sales.new(branch: branch, from: day - 6, to: day).items(limit: 5),
         recent_orders: Order.where(branch_id: branch.id).order(created_at: :desc).limit(8).map { |o| OrderSerializers.summary(o) },
         trend_7_days: Sales.new(branch: branch, from: day - 6, to: day).by_day,
-        checklist: SetupChecklistItem.order(:sort_order).map { |i| { key: i.key, done: i.done_at.present? } },
+        checklist: SetupChecklistItem.order(:sort_order).map { |i| { key: i.key, done: i.done? } },
         low_stock: nil
       }
     end

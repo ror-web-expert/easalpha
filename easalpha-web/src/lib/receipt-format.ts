@@ -2,13 +2,38 @@
 // so both read the same: the title, the tax registration lines, the tax row labels, the item count and the savings.
 import type { BusinessSettings, Receipt, TaxRegistration } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
+import { titleCase } from "@/lib/utils";
+
+/**
+ * A receipt is a tax document only when its order carries tax. With the Charge tax switch off (or nothing taxable on
+ * the order) it prints no NTN / STRN / POS ID, no fiscal invoice number or QR and is titled RECEIPT, whatever an
+ * older server or a cached receipt still sends (owner's report, 5 Dec 2026).
+ */
+export const receiptTaxed = (r: Pick<Receipt, "totals">): boolean => (r.totals?.tax_minor ?? 0) > 0;
 
 /** "BILL" before any money is taken, "RECEIPT" once paid, "TAX INVOICE" when the authority numbered it, "DUPLICATE RECEIPT" on a reprint. */
-export function receiptTitle(r: Pick<Receipt, "duplicate" | "receipt_number" | "payments" | "tax_invoice">): string {
+export function receiptTitle(r: Pick<Receipt, "duplicate" | "receipt_number" | "payments" | "tax_invoice" | "totals">): string {
   if (r.duplicate) return "DUPLICATE RECEIPT";
   if (!r.receipt_number && !r.payments?.length) return "BILL";
-  return r.tax_invoice?.number ? "TAX INVOICE" : "RECEIPT";
+  return r.tax_invoice?.number && receiptTaxed(r) ? "TAX INVOICE" : "RECEIPT";
 }
+
+/** The registration lines a receipt prints: none on a receipt without tax. */
+export const receiptRegistrationLines = (r: Pick<Receipt, "totals" | "branch">): string[] => (receiptTaxed(r) ? registrationLines(r.branch?.tax_registration) : []);
+
+/** The fiscal block under the payments: "PRA invoice PRA-SB-1", or "Tax invoice pending", and the authority's QR; all null without tax. */
+export function taxInvoiceBlock(r: Pick<Receipt, "totals" | "tax_invoice">): { text: string | null; qr: string | null } {
+  const inv = r.tax_invoice;
+  if (!receiptTaxed(r) || !inv) return { text: null, qr: null };
+  const text = inv.number ? `${(inv.authority ?? "FBR").toUpperCase()} invoice ${inv.number}` : inv.status === "pending" ? "Tax invoice pending" : null;
+  return { text, qr: inv.qr || null };
+}
+
+/** What a payment or refund prints: the method's name ("Bank transfer"), else its code made readable for older receipts. */
+export const paymentMethodLabel = (p: { method: string; method_name?: string | null }): string => p.method_name?.trim() || titleCase(p.method);
+
+/** An account balance as a receipt words it: "Rs 1,200" owed, "Rs 500 in credit" for an advance (as the account-payment slip). */
+export const accountBalanceText = (minor: number, money: (minor: number) => string): string => (minor < 0 ? `${money(-minor)} in credit` : money(minor));
 
 /** The parts of a branch's tax registration anything outside the server may hold: the authority and the public numbers.
  *  The API token the branch also keeps printed on every receipt until 6 Nov 2026 (S1); it is an allow-list now. */

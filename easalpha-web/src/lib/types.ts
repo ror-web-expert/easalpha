@@ -382,8 +382,10 @@ export interface Receipt {
   lines: { name: string; quantity: string; unit?: string | null; unit_price_minor: number; label_price_minor?: number | null; modifiers: { name: string; price_minor: number }[]; line_subtotal_minor?: number; line_total_minor: number; discount_minor: number; notes: string | null }[];
   totals: { subtotal_minor: number; discount_minor: number; service_charge_minor: number; tax_minor: number; tax_lines: { rate: number; inclusive: boolean; taxable_minor: number; tax_minor: number }[];
     delivery_charge_minor: number; rounding_minor: number; tip_minor: number; total_minor: number; paid_minor: number; due_minor: number };
-  payments: { method: string; amount_minor: number; tendered_minor: number | null; change_minor: number; reference: string | null }[];
-  refunds: { method: string; amount_minor: number; reason: string }[];
+  /** method is the method's code; method_name what prints ("Bank transfer"), absent on receipts from before 5 Dec 2026. */
+  payments: { method: string; method_name?: string | null; amount_minor: number; tendered_minor: number | null; change_minor: number; reference: string | null }[];
+  refunds: { method: string; method_name?: string | null; amount_minor: number; reason: string }[];
+  /** The account balance as of this sale (negative: in credit). */
   khata: { balance_minor: number } | null;
   tax_invoice: { number: string | null; qr: string | null; status: string; authority?: string | null };
   feedback_whatsapp: string | null;
@@ -411,9 +413,16 @@ export interface ZReportCash {
 }
 export interface ZReport {
   shift_id: ID; business_day: string; opened_at: string; closed_at: string; cashier: string | null;
+  /** Whose report it is; absent on Z reports stored before 5 Dec 2026. */
+  business_name?: string | null; branch_name?: string | null; till?: string | null; shift_number?: number | null;
   orders: { total: number; paid: number; voided: number; open: number; staff_meals: number };
-  sales: { gross_minor: number; discount_minor: number; service_charge_minor: number; tax_minor: number; rounding_minor: number; tips_minor: number; net_minor: number };
+  /** tax_minor is all tax; tax_exclusive_minor the part added on top (a row of the sum) and tax_inclusive_minor the part
+   *  already inside Gross. delivery_minor and the split are absent on Z reports stored before 5 Dec 2026. */
+  sales: { gross_minor: number; discount_minor: number; service_charge_minor: number; delivery_minor?: number; tax_minor: number; tax_exclusive_minor?: number; tax_inclusive_minor?: number;
+    rounding_minor: number; tips_minor: number; net_minor: number };
   by_payment_method: Record<string, number>; by_order_type: Record<string, number>;
+  /** The name of each method code in by_payment_method ("Bank" -> "Bank transfer"). */
+  payment_method_names?: Record<string, string>;
   refunds: { count: number; amount_minor: number }; voids: { count: number; amount_minor: number }; discounts: { count: number; amount_minor: number };
   cash: ZReportCash;
   khata: { collected_minor: number; on_account_minor: number };
@@ -519,7 +528,7 @@ export interface TaxInvoice {
   id: ID; order_id: ID; order_label: string; authority: string; status: string; invoice_number: string | null; qr_payload: string | null; attempts: number;
   last_error: string | null; next_attempt_at: string | null; sent_at: string | null; total_minor: number | null; created_at: string;
 }
-export interface TaxQueueSummary { queued: number; failed: number; accepted: number; oldest_pending_at: string | null; last_accepted_at: string | null; registered: boolean; registration: Record<string, string> }
+export interface TaxQueueSummary { tax_enabled?: boolean; queued: number; failed: number; accepted: number; oldest_pending_at: string | null; last_accepted_at: string | null; registered: boolean; registration: Record<string, string> }
 
 // ---- Reports ----
 export interface ReportOverview {
@@ -541,7 +550,8 @@ export interface Dashboard {
   business_day: string; today: ReportOverview; yesterday: { orders: number; revenue_minor: number }; same_day_last_week: { orders: number; revenue_minor: number };
   month_to_date: { orders: number; revenue_minor: number; discount_minor: number }; same_period_last_month: { orders: number; revenue_minor: number };
   change_vs_last_week_percent: number | null; change_vs_yesterday_percent: number | null; open_orders: number; open_minor: number; shifts_open: number; day_locked: boolean;
-  tax_queue: { queued: number; failed: number }; needs_attention: number; khata_outstanding_minor: number; top_items: ItemRow[]; recent_orders: OrderSummary[];
+  /** false while the owner has switched tax off: there is no tax queue to show. */
+  tax_enabled?: boolean; tax_queue: { queued: number; failed: number }; needs_attention: number; khata_outstanding_minor: number; top_items: ItemRow[]; recent_orders: OrderSummary[];
   trend_7_days: ByDayRow[]; checklist: { key: string; done: boolean }[]; low_stock: unknown;
 }
 

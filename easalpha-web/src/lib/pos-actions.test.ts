@@ -10,6 +10,8 @@ import type { CartLine } from "./pricing";
 const h = vi.hoisted(() => ({
   rows: new Map<string, unknown>(),
   settings: {} as Record<string, unknown>,
+  /** The till's branch (device store); null unless a test sets it. */
+  branch: null as Record<string, unknown> | null,
   online: true,
   /** The sync queue; status "sending" is a record whose push is in flight. */
   queued: [] as { type: string; id: string; payload: Record<string, unknown>; status?: string }[],
@@ -28,7 +30,7 @@ const h = vi.hoisted(() => ({
   /** The timeout each save asked the API for. */
   timeouts: [] as (number | undefined)[],
   /** The till's payment methods (catalog store); empty means only the code "cash" is cash. */
-  methods: [] as { code: string; kind: string }[],
+  methods: [] as { code: string; kind: string; name?: string }[],
   /** db.kv, and the tail of the read-write transactions on it (IndexedDB runs them one after another). */
   kv: new Map<string, unknown>(),
   tx: Promise.resolve() as Promise<unknown>,
@@ -80,7 +82,7 @@ vi.mock("@/lib/sync", () => ({
   },
 }));
 vi.mock("@/store/catalog", () => ({ useCatalogStore: { getState: () => ({ catalog: { business: { name: "Test Cafe", currency: "PKR", settings: h.settings }, regular_discount_tiers: h.tiers, products: [] }, paymentMethods: h.methods }) } }));
-vi.mock("@/store/device", () => ({ useDeviceStore: { getState: () => ({ device: null, branch: null, session: { permissions: h.permissions }, business: null }) } }));
+vi.mock("@/store/device", () => ({ useDeviceStore: { getState: () => ({ device: null, branch: h.branch, session: { permissions: h.permissions }, business: null }) } }));
 vi.mock("@/lib/api", async () => {
   const actual = await vi.importActual<typeof import("@/lib/api")>("@/lib/api");
   return { ...actual, api: async (path: string, opts: { method?: string; body?: unknown } = {}) => h.handler!(path, opts) };
@@ -1010,6 +1012,29 @@ describe("the bill preview and the offline receipt (QA T13)", () => {
     const r = buildLocalReceipt(cartToLocal(cart, "draft"));
     expect(r.totals.tax_lines).toEqual([{ rate: 16, inclusive: false, taxable_minor: 99000, tax_minor: 15840 }]);
     expect(r.totals.tax_minor).toBe(15840);
+  });
+
+  // Owner's report, 5 Dec 2026: with tax switched off the receipt still said TAX INVOICE with the PRA numbers.
+  it("leave the tax registration and the pending tax invoice off an order without tax, and print the method's name", () => {
+    h.branch = { name: "Main", address: null, city: null, phone: null, tax_registration: { authority: "pra", ntn: "1234567-8", pos_id: "POS-9" } };
+    h.methods = [{ code: "Bank", name: "Bank transfer", kind: "bank" }];
+    try {
+      const line = (tax_rate: number): CartLine => ({ key: "k", product_id: "p", name: "Karahi", unit_price_minor: 100000, quantity: 1, modifiers: [], tax_rate, tax_inclusive: false });
+      const cart = (tax_rate: number): Cart => ({
+        id: `bill-${tax_rate}`, saved: false, local_only: false, status: "draft", order_type: "takeaway", lines: [line(tax_rate)], customer: null, table_id: null, table_code: null, guest_name: "", covers: null,
+        notes: "", is_staff_meal: false, staff_meal_reason: "", label: null, client_created_at: "2026-12-05T10:00:00Z",
+      });
+      const untaxed = cartToLocal(cart(0), "draft");
+      const r = buildLocalReceipt({ ...untaxed, payments: [{ id: "p1", method_code: "Bank", amount_minor: 100000 }] as typeof untaxed.payments });
+      expect(r.branch.tax_registration).toBeNull();
+      expect(r.tax_invoice.status).toBe("not_taxed");
+      expect(r.payments[0]).toMatchObject({ method: "Bank", method_name: "Bank transfer" });
+      const taxed = buildLocalReceipt(cartToLocal(cart(16), "draft"));
+      expect(taxed.branch.tax_registration).toEqual({ authority: "pra", ntn: "1234567-8", pos_id: "POS-9" });
+      expect(taxed.tax_invoice.status).toBe("pending");
+    } finally {
+      h.branch = null;
+    }
   });
 });
 

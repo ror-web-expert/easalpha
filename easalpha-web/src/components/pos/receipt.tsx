@@ -7,7 +7,7 @@ import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 import { billRows } from "@/lib/bill";
-import { itemCount, modifierNote, phoneLine, receiptTitle, registrationLines, savingsLine, taxRowLabel, unitPriceNote } from "@/lib/receipt-format";
+import { accountBalanceText, itemCount, modifierNote, paymentMethodLabel, phoneLine, receiptRegistrationLines, receiptTitle, savingsLine, taxInvoiceBlock, taxRowLabel, unitPriceNote } from "@/lib/receipt-format";
 import { loadSymbol, svgDataUrl, symbolSvg } from "@/components/admin/barcode-labels";
 
 export type ReceiptBranding = { secondaryPhone?: string | null; footerQrUrl?: string | null; showLogo?: boolean; paper?: string | null; barcode?: boolean; policy?: string | null };
@@ -52,7 +52,8 @@ export function ReceiptView({ r, branding }: { r: Receipt; branding?: ReceiptBra
   const m = (v: number | null | undefined) => formatMoney(v, c);
   const narrow = String(branding?.paper ?? r.paper ?? "80") === "58";
   const footerQr = useQr(branding?.footerQrUrl, narrow ? 96 : 120);
-  const taxQr = useQr(r.tax_invoice?.qr, narrow ? 96 : 120);
+  const fiscal = taxInvoiceBlock(r); // nothing on a receipt without tax
+  const taxQr = useQr(fiscal.qr, narrow ? 96 : 120);
   const phones = phoneLine(r.branch?.phone ?? r.business?.phone ?? null, branding?.secondaryPhone);
   const due = r.totals?.due_minor ?? 0;
   const saved = savingsLine(r);
@@ -74,7 +75,7 @@ export function ReceiptView({ r, branding }: { r: Receipt; branding?: ReceiptBra
         {r.branch?.address ? <div>{r.branch.address}{r.branch.city ? `, ${r.branch.city}` : ""}</div> : null}
         {phones ? <div>{phones}</div> : null}
         {r.business?.email ? <div>{r.business.email}</div> : null}
-        {registrationLines(r.branch?.tax_registration).map((t) => <div key={t}>{t}</div>)}
+        {receiptRegistrationLines(r).map((t) => <div key={t}>{t}</div>)}
         {r.header ? <div className="mt-1 whitespace-pre-line">{r.header}</div> : null}
       </div>
       <Rule solid />
@@ -122,21 +123,21 @@ export function ReceiptView({ r, branding }: { r: Receipt; branding?: ReceiptBra
       {/* Payments */}
       {r.payments?.map((p, i) => (
         <div key={i}>
-          {row(titleCase(p.method), m(p.amount_minor))}
+          {row(paymentMethodLabel(p), m(p.amount_minor))}
           {/* Only a cash-kind method carries a tendered amount, whatever its code (Cash, cash on delivery). */}
           {p.tendered_minor ? row("Cash tendered", m(p.tendered_minor), { muted: true }) : null}
           {p.tendered_minor ? row("Change", m(p.change_minor ?? 0), { bold: true }) : null}
           {p.reference ? <div className="text-[0.9em]">Ref {p.reference}</div> : null}
         </div>
       ))}
-      {r.refunds?.map((rf, i) => <div key={i}>{row(`Refund ${titleCase(rf.method)}`, `-${m(rf.amount_minor)}`)}</div>)}
+      {r.refunds?.map((rf, i) => <div key={i}>{row(`Refund ${paymentMethodLabel(rf)}`, `-${m(rf.amount_minor)}`)}</div>)}
       {due > 0 ? row("BALANCE DUE", m(due), { bold: true }) : r.payments?.length ? <div className="mt-1 text-center font-bold tracking-widest">PAID</div> : null}
       {saved ? <div className="text-center">{saved}</div> : null}
-      {r.khata ? row("Account balance", m(r.khata.balance_minor)) : null}
+      {r.khata ? row("Account balance", accountBalanceText(r.khata.balance_minor, m)) : null}
 
       {/* Tax invoice */}
-      {r.tax_invoice?.number || r.tax_invoice?.status === "pending" || taxQr ? <Rule /> : null}
-      {r.tax_invoice?.number ? <div className="text-center">{(r.tax_invoice.authority ?? "FBR").toUpperCase()} invoice {r.tax_invoice.number}</div> : r.tax_invoice?.status === "pending" ? <div className="text-center">Tax invoice pending</div> : null}
+      {fiscal.text || taxQr ? <Rule /> : null}
+      {fiscal.text ? <div className="text-center">{fiscal.text}</div> : null}
       {taxQr ? <img src={taxQr} alt="Tax invoice QR" className="mx-auto mt-1" /> : null}
 
       {/* The receipt number as a barcode: a scan at the till opens the order for a reprint, refund or reopen */}

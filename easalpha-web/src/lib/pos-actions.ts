@@ -827,21 +827,25 @@ export function buildLocalReceipt(o: LocalOrder, duplicate = false): Receipt {
   });
   // An account sale says what the customer owes now, as the server's receipt does (QA K11): the till's saved balance,
   // which an offline sale has just added to. Left out when the till has no balance for the customer.
-  const khataCodes = new Set((useCatalogStore.getState().paymentMethods ?? []).filter((m) => m.kind === "khata").map((m) => m.code).concat("khata"));
+  const methods = useCatalogStore.getState().paymentMethods ?? [];
+  const khataCodes = new Set(methods.filter((m) => m.kind === "khata").map((m) => m.code).concat("khata"));
+  // A sale without tax is not a tax document: no registration lines and no fiscal invoice (as Receipts::Builder).
+  const taxed = (o.tax_minor ?? 0) > 0;
+  const registered = !!branch?.tax_registration?.authority && branch.tax_registration.authority !== "none";
   const onAccount = !!o.customer_id && o.payments.some((p) => khataCodes.has(p.method_code));
   const balance = onAccount ? useCustomerStore.getState().byId.get(o.customer_id!)?.balance_minor ?? readRecentCustomers().find((c) => c.id === o.customer_id)?.balance_minor : undefined;
   return {
     receipt_number: o.receipt_number, duplicate, printed_at: new Date().toISOString(),
     business: { name: biz?.name ?? "", legal_name: null, phone: useDeviceStore.getState().business?.phone ?? null, email: null, logo_key: catalogLogo ?? useDeviceStore.getState().business?.logo_key ?? null, currency: biz?.currency ?? "PKR" },
-    branch: { name: branch?.name ?? "", address: branch?.address ?? null, city: branch?.city ?? null, phone: branch?.phone ?? null, tax_registration: publicTaxRegistration(branch?.tax_registration) },
+    branch: { name: branch?.name ?? "", address: branch?.address ?? null, city: branch?.city ?? null, phone: branch?.phone ?? null, tax_registration: taxed ? publicTaxRegistration(branch?.tax_registration) : null },
     header: receipt.header ?? null, footer: receipt.footer ?? null, language: receipt.language ?? "en", paper: receipt.paper ?? "80",
     order: { id: o.id, serial: o.serial, label: o.label, order_type: o.order_type as Receipt["order"]["order_type"], table: o.table_code, business_day: o.business_day, placed_at: o.created_at, paid_at: o.updated_at, cashier: o.cashier_name, till: useDeviceStore.getState().device?.name ?? null, is_staff_meal: o.is_staff_meal, staff_meal_reason: o.staff_meal_reason, customer: o.customer_id ? { name: o.customer_name ?? "", phone: o.customer_phone, khata_no: null } : null, guest_name: o.guest_name, notes: o.notes },
     // A weighed line prints its weight with the unit, and a scale label says it set the amount (as Receipts::Builder).
     lines: active.map((l) => { const t = lineTotals(l); return { name: l.name, quantity: String(l.quantity), unit: weightUnit(catalog, l), unit_price_minor: l.price_override_minor ?? l.unit_price_minor, label_price_minor: labelPrice(l), modifiers: l.modifiers.map((m) => ({ name: m.name, price_minor: m.price_minor })), line_subtotal_minor: t.line_subtotal_minor, line_total_minor: t.line_total_minor, discount_minor: t.line_discount_minor, notes: l.notes ?? null }; }),
     totals: { subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor, tax_minor: o.tax_minor, tax_lines: [...taxGroups.values()].filter((g) => g.rate), delivery_charge_minor: o.delivery_charge_minor ?? 0, rounding_minor: o.rounding_minor, tip_minor: o.tip_minor, total_minor: o.total_minor, paid_minor: o.paid_minor, due_minor: Math.max(0, o.total_minor - o.paid_minor) },
-    payments: o.payments.map((p) => ({ method: p.method_code, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor ?? null, change_minor: p.change_minor ?? 0, reference: p.reference ?? null })),
+    payments: o.payments.map((p) => ({ method: p.method_code, method_name: methods.find((x) => x.code === p.method_code)?.name ?? null, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor ?? null, change_minor: p.change_minor ?? 0, reference: p.reference ?? null })),
     refunds: [], khata: balance == null ? null : { balance_minor: balance },
-    tax_invoice: { number: null, qr: null, status: branch?.tax_registration?.authority && branch.tax_registration.authority !== "none" ? "pending" : "not_registered" },
+    tax_invoice: { number: null, qr: null, status: !taxed ? "not_taxed" : registered ? "pending" : "not_registered" },
     feedback_whatsapp: useDeviceStore.getState().business?.phone ?? null,
   };
 }

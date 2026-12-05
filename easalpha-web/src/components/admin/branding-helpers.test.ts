@@ -108,6 +108,12 @@ describe("sampleReceipt", () => {
     const b = sampleReceipt({ name: "X" }, EMPTY_RECEIPT_DRAFT, { name: "DHA", address: "Y Block", city: "Lahore", phone: "042-999", tax_registration: { authority: "fbr", ntn: "1234567-8" } });
     expect(b.branch).toEqual({ name: "DHA", address: "Y Block", city: "Lahore", phone: "042-999", tax_registration: { authority: "fbr", ntn: "1234567-8" } });
   });
+  it("carries no tax when the business has switched tax off, so the preview matches the till", () => {
+    const off = sampleReceipt({ name: "X" }, EMPTY_RECEIPT_DRAFT, null, { tax: false });
+    expect(off.totals.tax_minor).toBe(0);
+    expect(off.totals.tax_lines).toEqual([]);
+    expect(off.totals.total_minor).toBe(off.totals.subtotal_minor);
+  });
 });
 
 describe("website identity", () => {

@@ -17,6 +17,10 @@ class SetupChecklistItem < ApplicationRecord
     DEFAULTS.each_with_index { |(key, title), i| create!(business: business, key: key, title: title, sort_order: i) }
   end
 
+  # Done when ticked; the tax step is also done while the owner has switched tax off (Settings, Charges & Tax), so the
+  # dashboard does not keep asking for an FBR or PRA registration nobody needs.
+  def done? = done_at.present? || (key == "tax" && !TaxRate.enabled?(business))
+
   def self.complete!(key)
     where(key: key, done_at: nil).update_all(done_at: Time.current)
   end

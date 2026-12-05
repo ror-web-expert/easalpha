@@ -28,7 +28,7 @@ module Api
       def status
         items = SetupChecklistItem.order(:sort_order)
         plan_off = current_business.plan&.features&.select { |_, v| v == false }&.keys || []
-        render json: { done: items.count { |i| i.done_at }, total: items.size, items: items.map { |i| Serializers.checklist_item(i) }, plan_features_off: plan_off, trial_days_left: current_business.trial_days_left }
+        render json: { done: items.count(&:done?), total: items.size, items: items.map { |i| Serializers.checklist_item(i) }, plan_features_off: plan_off, trial_days_left: current_business.trial_days_left }
       end
     end
   end

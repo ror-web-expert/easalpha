@@ -223,7 +223,9 @@ RSpec.describe "A new owner setting up a business", type: :request do
     expect(response).to have_http_status(:ok)
     expect(json).to include(header: "Fresh every morning", footer: "Shukriya, come again", paper: "80")
     expect(json[:business][:currency]).to eq("PKR")
-    expect(json[:branch][:tax_registration]).to eq(authority: "pra", ntn: "1234567-8", pos_id: "POS-9")
+    # The new business has no tax rate, so the sale carries no tax: not a tax document, no registration (5 Dec 2026).
+    expect(json[:branch][:tax_registration]).to be_nil
+    expect(json[:tax_invoice][:status]).to eq("not_taxed")
     expect(json[:lines].map { |l| l[:name] }).to eq([ "Doodh patti" ])
     expect(response.body).not_to include("PRA-LIVE-TOKEN-9999")
   end

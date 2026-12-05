@@ -52,6 +52,8 @@ export default function BrandingPage() {
 
   // ---- Receipt branding (settings store) ----
   const receiptOriginal = useMemo(() => (settings.data ? receiptDraftFrom(flattenSettings(settings.data)) : EMPTY_RECEIPT_DRAFT), [settings.data]);
+  // Settings, Charges & Tax: with tax off the sample receipt carries none, as the till's receipts.
+  const taxOn = useMemo(() => flattenSettings(settings.data).find((k) => k.key === "tax.enabled")?.value !== false, [settings.data]);
   const [receipt, setReceipt] = useState<ReceiptDraft>(EMPTY_RECEIPT_DRAFT);
   const receiptSignature = JSON.stringify(receiptOriginal);
   useEffect(() => { setReceipt(receiptOriginal); }, [receiptSignature]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -74,7 +76,7 @@ export default function BrandingPage() {
   const biz = business.data ?? session?.business ?? null;
   const branch = session?.branch ?? null;
   // The Logo card's current pick (saved or not) is what the receipt shows, so the two cards agree.
-  const sample = useMemo(() => sampleReceipt({ name: biz?.name ?? "Your business", legal_name: biz?.legal_name, phone: biz?.phone, logo_key: logo, currency: biz?.currency }, receipt, branch), [biz, logo, receipt, branch]);
+  const sample = useMemo(() => sampleReceipt({ name: biz?.name ?? "Your business", legal_name: biz?.legal_name, phone: biz?.phone, logo_key: logo, currency: biz?.currency }, receipt, branch, { tax: taxOn }), [biz, logo, receipt, branch, taxOn]);
   const theme = normalizeHex(identity.theme_color) ?? DEFAULT_THEME;
   const onTheme = readableOn(theme);
   const storeLogo = effectiveLogo(identity.logo_key, logo);
