@@ -7,10 +7,12 @@ import { api } from "@/lib/api";
 import type { PayrollLedger } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { exportTablePdf } from "@/lib/pdf";
+import { titleCase } from "@/lib/utils";
+
 import { Cards, FilterBar, PageHeader } from "@/components/admin/page";
 import { EmployeeSelect, MonthPicker, PayrollGuard, RunBadge } from "@/components/admin/payroll-shared";
 import { noAccessFor } from "@/components/admin/no-access";
-import { monthKey, monthLabel, PAYSLIP_PDF_COLUMNS, payslipPdfRow, shiftMonth } from "@/components/admin/payroll-helpers";
+import { monthKey, monthLabel, PAYSLIP_PDF_COLUMNS, payrollLedgerFooter, payslipPdfRow, shiftMonth } from "@/components/admin/payroll-helpers";
 import { PayslipDetailPanel } from "@/components/admin/payroll-run";
 import { Button, Dialog, EmptyRow, Loading, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 
@@ -29,8 +31,8 @@ function Ledger() {
   const exportPdf = () => exportTablePdf({
     title: "Payroll ledger", subtitle: `${monthLabel(from)} to ${monthLabel(to)}${employee ? `  |  ${rows[0]?.employee_name ?? "one employee"}` : "  |  All employees"}`,
     columns: [{ header: "Month", key: "month" }, { header: "Run", key: "run" }, ...PAYSLIP_PDF_COLUMNS],
-    rows: rows.map((p) => payslipPdfRow(p, { month: monthLabel(p.month), run: `${p.run_label} (${p.run_status})` })),
-    footer: t ? [`Gross ${formatMoney(t.gross_minor)}  |  Deductions ${formatMoney(t.deductions_minor)}  |  Net ${formatMoney(t.net_minor)}  |  ${rows.length} payslips`] : undefined,
+    rows: rows.map((p) => payslipPdfRow(p, { month: monthLabel(p.month), run: `${p.run_label} (${titleCase(p.run_status)})` })),
+    footer: q.data ? payrollLedgerFooter(q.data, rows.length) : undefined,
     filename: `payroll-ledger-${from}-${to}.pdf`, landscape: true,
   });
   const selected = rows.find((p) => p.id === open) ?? null;
@@ -45,13 +47,14 @@ function Ledger() {
         <span className="text-xs text-fg-muted">to</span><MonthPicker value={to} onChange={(v) => { setTo(v); if (v < from) setFrom(v); }} />
       </FilterBar>
       <Cards>
-        <SummaryCard label="Gross" value={formatMoney(t?.gross_minor)} sub={`${rows.length} payslips`} tone="primary" />
-        <SummaryCard label="Deductions" value={formatMoney(t?.deductions_minor)} sub="components, absence, fines and advances" tone="warning" />
+        <SummaryCard label="Gross" value={formatMoney(t?.gross_minor)} sub={`${q.data?.count ?? rows.length} payslips`} tone="primary" />
+        <SummaryCard label="All deductions" value={formatMoney(t?.deductions_minor)} sub={t ? `Components ${formatMoney(t.component_deductions_minor ?? 0)}, absence ${formatMoney(t.absence_minor ?? 0)}, fines ${formatMoney(t.fines_minor ?? 0)}, advances ${formatMoney(t.advances_minor ?? 0)}` : "components, absence, fines and advances"} tone="warning" />
         <SummaryCard label="Net" value={formatMoney(t?.net_minor)} tone="success" />
       </Cards>
+      {q.data?.truncated ? <p className="mb-3 text-sm text-warning-ink" role="status">Only the latest {rows.length} of {q.data.count} payslips are listed; the totals cover all {q.data.count}. Narrow the months or pick an employee to list the rest.</p> : null}
       {q.isLoading ? <Loading /> : (
         <Table>
-          <THead><tr><TH>Month</TH><TH>Run</TH><TH>Employee</TH><TH right>Base</TH><TH right>Earnings</TH><TH right>Deductions</TH><TH right>Absence</TH><TH right>Fines</TH><TH right>Advances</TH><TH right>Net</TH></tr></THead>
+          <THead><tr><TH>Month</TH><TH>Run</TH><TH>Employee</TH><TH right>Base</TH><TH right>Earnings</TH><TH right title="Salary components deducted; absence, fines and advances have their own columns">Deductions</TH><TH right>Absence</TH><TH right>Fines</TH><TH right>Advances</TH><TH right>Net</TH></tr></THead>
           <TBody>
             {rows.length ? rows.map((p) => (
               <TR key={p.id} onClick={() => setOpen(p.id)}>
@@ -62,7 +65,13 @@ function Ledger() {
                 <TD right className="font-medium">{formatMoney(p.net_minor)}</TD>
               </TR>
             )) : <EmptyRow colSpan={10}>No payslips for this range.</EmptyRow>}
-            {t && rows.length ? <TR className="font-medium"><TD colSpan={3}>Totals</TD><TD right colSpan={2}>{formatMoney(t.gross_minor)}</TD><TD right colSpan={4}>{formatMoney(t.deductions_minor)}</TD><TD right>{formatMoney(t.net_minor)}</TD></TR> : null}
+            {t && rows.length ? (
+              <TR className="font-medium">
+                <TD colSpan={3}>Totals{q.data?.truncated ? ` (all ${q.data.count})` : ""}</TD>
+                <TD right>{formatMoney(t.base_minor ?? 0)}</TD><TD right>{formatMoney(t.earnings_minor ?? 0)}</TD><TD right>{formatMoney(t.component_deductions_minor ?? 0)}</TD>
+                <TD right>{formatMoney(t.absence_minor ?? 0)}</TD><TD right>{formatMoney(t.fines_minor ?? 0)}</TD><TD right>{formatMoney(t.advances_minor ?? 0)}</TD><TD right>{formatMoney(t.net_minor)}</TD>
+              </TR>
+            ) : null}
           </TBody>
         </Table>
       )}

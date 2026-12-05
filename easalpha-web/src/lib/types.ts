@@ -870,7 +870,8 @@ export interface EmployeeStatementEntry { date: string; at: string; kind: "salar
 export interface EmployeeStatement {
   employee: { id: ID; name: string; phone: string | null; designation: string | null; pay_frequency: PayFrequency; rate_minor: number };
   from: string; to: string; brought_forward_minor: number; closing_balance_minor: number; entries: EmployeeStatementEntry[];
-  totals: { earned_minor: number; paid_minor: number; advances_minor: number; recovered_minor: number }; advances_outstanding_minor: number;
+  /** advances_outstanding_minor is as of `to`; advances_outstanding_now_minor today's figure. */
+  totals: { earned_minor: number; paid_minor: number; advances_minor: number; recovered_minor: number }; advances_outstanding_minor: number; advances_outstanding_now_minor?: number;
 }
 export type AbsentRule = "calendar_days" | "fixed_26";
 export interface AttendanceRule {
@@ -1078,7 +1079,12 @@ export interface PayslipRow extends Omit<Payslip, "detail"> { detail: PayslipDet
 export interface PayrollSettingsSnapshot { salary_method?: AbsentRule; fixed_divisor?: number; rules_enabled?: boolean; defaults?: Partial<AttendanceRuleSet> }
 export interface PayrollRunDetail extends Omit<PayrollRun, "payslips"> { payslips: PayslipRow[]; settings_snapshot?: PayrollSettingsSnapshot | null }
 export interface PayrollLedgerRow extends PayslipRow { month: string; run_label: string; run_status: PayrollRunStatus }
-export interface PayrollLedger { data: PayrollLedgerRow[]; totals: { gross_minor: number; deductions_minor: number; net_minor: number } }
+/** count and the totals cover every payslip in the range; data is the latest `limit` of them (truncated when cut). deductions_minor
+ *  is every deduction; component_deductions_minor the Deductions column (salary components) alone. */
+export interface PayrollLedger {
+  data: PayrollLedgerRow[]; count?: number; limit?: number; truncated?: boolean;
+  totals: { gross_minor: number; deductions_minor: number; net_minor: number; base_minor?: number; earnings_minor?: number; component_deductions_minor?: number; absence_minor?: number; fines_minor?: number; advances_minor?: number };
+}
 export interface PayrollReportMonth { month: string; label: string; status: PayrollRunStatus; employees: number; gross_minor: number; deductions_minor: number; net_minor: number }
 export interface PayrollReportDepartment { department: string; employees: number; net_minor: number; fines_minor: number; absence_minor: number }
 export interface PayrollReport { from: string; to: string; by_month: PayrollReportMonth[]; by_department: PayrollReportDepartment[]; totals: { net_minor: number; gross_minor: number; fines_minor: number; absence_minor: number; advances_recovered_minor: number } }

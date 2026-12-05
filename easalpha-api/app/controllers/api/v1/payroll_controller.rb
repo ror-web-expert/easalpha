@@ -18,14 +18,25 @@ module Api
       end
 
       # GET /payroll/ledger?employee_id=&from=YYYY-MM&to=YYYY-MM  every payslip per employee across runs
+      # Lists the latest LEDGER_LIMIT payslips; count, truncated and the totals cover every payslip in the range, so a
+      # range past the limit says so instead of quietly totalling only the rows listed. deductions_minor is every
+      # deduction; component_deductions_minor is the Deductions column (salary components) on its own.
+      LEDGER_LIMIT = 500
       def ledger
-        scope = Payslip.includes(:employee, :payroll_run).joins(:payroll_run).where.not(payroll_runs: { status: "cancelled" }).order("payroll_runs.month DESC")
-        scope = scope.where(employee_id: params[:employee_id]) if params[:employee_id].present?
-        scope = scope.where(payroll_runs: { month: Date.parse("#{params[:from]}-01").. }) if params[:from].present?
-        scope = scope.where(payroll_runs: { month: ..Date.parse("#{params[:to]}-01").end_of_month }) if params[:to].present?
-        rows = scope.limit(500).to_a
+        base = Payslip.joins(:payroll_run).where.not(payroll_runs: { status: "cancelled" })
+        base = base.where(employee_id: params[:employee_id]) if params[:employee_id].present?
+        base = base.where(payroll_runs: { month: Date.parse("#{params[:from]}-01").. }) if params[:from].present?
+        base = base.where(payroll_runs: { month: ..Date.parse("#{params[:to]}-01").end_of_month }) if params[:to].present?
+        rows = base.includes(:employee, :payroll_run).order("payroll_runs.month DESC").limit(LEDGER_LIMIT).to_a
+        sums = %w[base_minor earnings_minor deductions_minor absence_minor late_fines_minor advances_recovered_minor net_minor].zip(
+          base.pick(*%w[base_minor earnings_minor deductions_minor absence_minor late_fines_minor advances_recovered_minor net_minor].map { |c| Arel.sql("COALESCE(SUM(payslips.#{c}), 0)") })
+        ).to_h.transform_values(&:to_i)
+        count = base.count
         render json: { data: rows.map { |p| PayrollSerializers.payslip(p).merge(month: p.payroll_run.month, run_label: p.payroll_run.label, run_status: p.payroll_run.status) },
-                       totals: { gross_minor: rows.sum { |p| p.base_minor + p.earnings_minor }, deductions_minor: rows.sum { |p| p.deductions_minor + p.absence_minor + p.late_fines_minor + p.advances_recovered_minor }, net_minor: rows.sum(&:net_minor) } }
+                       count: count, limit: LEDGER_LIMIT, truncated: count > rows.size,
+                       totals: { gross_minor: sums["base_minor"] + sums["earnings_minor"], base_minor: sums["base_minor"], earnings_minor: sums["earnings_minor"],
+                                 component_deductions_minor: sums["deductions_minor"], absence_minor: sums["absence_minor"], fines_minor: sums["late_fines_minor"], advances_minor: sums["advances_recovered_minor"],
+                                 deductions_minor: sums["deductions_minor"] + sums["absence_minor"] + sums["late_fines_minor"] + sums["advances_recovered_minor"], net_minor: sums["net_minor"] } }
       end
 
       # GET /payroll/reports?from=YYYY-MM&to=YYYY-MM  payroll cost by month and by department

@@ -236,6 +236,13 @@ export const STATEMENT_COLUMNS = [
   { header: "Date", key: "date" }, { header: "Entry", key: "entry" }, { header: "Detail", key: "detail" }, { header: "Ref", key: "ref" },
   { header: "Earned", key: "earned", align: "right" as const }, { header: "Paid / given", key: "paid", align: "right" as const }, { header: "Balance", key: "balance", align: "right" as const },
 ];
+/** Advances still owed on the statement's last day, with today's figure when it differs (the statement printed today's
+ *  figure beside "Balance on <to>", so a past month mixed two dates). */
+export function advancesOutstandingText(s: Pick<EmployeeStatement, "to" | "advances_outstanding_minor" | "advances_outstanding_now_minor">): string {
+  const now = s.advances_outstanding_now_minor;
+  return `Advances outstanding on ${dateText(s.to)}: ${formatMoney(s.advances_outstanding_minor)}${now !== undefined && now !== s.advances_outstanding_minor ? ` (now ${formatMoney(now)})` : ""}`;
+}
+
 /** Brought forward, every entry, then the closing balance: the rows the PDF and CSV carry. */
 export function statementExportRows(s: Pick<EmployeeStatement, "from" | "to" | "brought_forward_minor" | "closing_balance_minor" | "entries">): Record<string, unknown>[] {
   return [

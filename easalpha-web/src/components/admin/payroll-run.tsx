@@ -135,7 +135,7 @@ export function RunDetailPanel({ runId, onChanged }: { runId: string; onChanged?
   const t = payslipTotals(slips);
   const exportPdf = () => exportTablePdf({
     title: `Payroll ${r.label}`, subtitle: `${monthLabel(r.month)}  |  ${titleCase(r.status)}  |  ${r.employees_count} employees`, columns: PAYSLIP_PDF_COLUMNS, rows: slips.map((p) => payslipPdfRow(p)),
-    footer: [`Base ${formatMoney(t.base)}  |  Earnings ${formatMoney(t.earnings)}  |  Deductions ${formatMoney(t.deductions)}  |  Absence ${formatMoney(t.absence)}  |  Fines ${formatMoney(t.fines)}  |  Advances ${formatMoney(t.advances)}`, `Net payable ${formatMoney(t.net)}`],
+    footer: [`Base ${formatMoney(t.base)}  |  Earnings ${formatMoney(t.earnings)}  |  Deductions (components) ${formatMoney(t.deductions)}  |  Absence ${formatMoney(t.absence)}  |  Fines ${formatMoney(t.fines)}  |  Advances ${formatMoney(t.advances)}`, `Net payable ${formatMoney(t.net)}`],
     filename: `${slugify(r.label, "payroll")}.pdf`, landscape: true,
   });
   const payable = r.status === "generated" || r.status === "approved";
