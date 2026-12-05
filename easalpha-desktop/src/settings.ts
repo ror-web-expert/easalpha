@@ -57,6 +57,7 @@ function sanitizePrinter(p: Partial<PrinterConfig>): PrinterConfig | null {
     if (p.productId !== undefined && p.productId !== null && String(p.productId) !== "") out.productId = Number(p.productId);
   } else if (kind === "system") {
     out.systemName = typeof p.systemName === "string" ? p.systemName.trim() : "";
+    out.systemMode = p.systemMode === "driver" ? "driver" : "raw";
   }
   return out;
 }

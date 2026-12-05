@@ -19,6 +19,9 @@ export type PaperWidth = 58 | 80;
 /** How a { barcode } line reaches the printer: GS k 73 with the "{B" code set prefix (Epson and most makes), the same
  *  without the prefix (clones that print "{B" as part of the number), or the value as a text line (no barcode). */
 export type BarcodeMode = "code128" | "plain" | "off";
+/** How a system printer is sent a job: "raw" passes the ESC/POS bytes through the OS queue (cuts the paper, opens the
+ *  drawer; any receipt printer); "driver" prints a page through the driver (printers that do not take ESC/POS). */
+export type SystemMode = "raw" | "driver";
 
 export type PrintJob = {
   role: PrintRole;
@@ -46,6 +49,8 @@ export type PrinterConfig = {
   productId?: number;
   /** system (OS printer queue name) */
   systemName?: string;
+  /** system: default "raw". */
+  systemMode?: SystemMode;
 };
 
 /** The shape returned to the web POS and the print server. */

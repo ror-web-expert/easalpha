@@ -401,10 +401,9 @@ export async function printDocument(lines: PrintLine[], paper: string | number |
     const cls = ["l", r.bold ? "b" : "", r.size === 2 ? "s2" : ""].filter(Boolean).join(" ");
     body.push(`<div class="${cls}">${escapeHtml(r.text)}</div>`);
   }
-  return `<!doctype html><html><head><meta charset="utf-8"><title>Print</title><style>
-@page { size: ${narrow ? 58 : 80}mm auto; margin: 0; }
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Print</title><style id="page-size">@page { size: ${narrow ? 58 : 80}mm 297mm; margin: 0; }</style><style>
 html, body { margin: 0; padding: 0; background: #fff; color: #000; }
-body { width: ${narrow ? 48 : 72}mm; padding: 2mm 0 0 ${narrow ? 2 : 3}mm; font-family: "Courier New", Consolas, "Liberation Mono", monospace; font-size: 9.5px; line-height: 1.25; }
+body { width: ${narrow ? 48 : 72}mm; padding: 2mm 0 ${CUT_MARGIN_MM}mm ${narrow ? 2 : 3}mm; font-family: "Courier New", Consolas, "Liberation Mono", monospace; font-size: 9.5px; line-height: 1.25; }
 .l { white-space: pre; }
 .b { font-weight: 700; }
 .s2 { font-size: 19px; }
@@ -412,6 +411,21 @@ img { display: block; margin: 2mm auto; }
 .bc { text-align: center; padding: 1mm 0 0; }
 .bc svg { display: inline-block; max-width: 100%; height: auto; }
 </style></head><body>${body.join("")}</body></html>`;
+}
+
+/** Blank paper after the last row, so a driver that cuts at the end of the page does not cut through the text. */
+export const CUT_MARGIN_MM = 12;
+
+/**
+ * The page rule for a receipt `contentPx` tall (96 px an inch): the roll's width and exactly the receipt's length.
+ * Browsers have no "auto" page height: "80mm auto" printed on the driver's default page, so a long receipt was split
+ * over two pages (cut, or half printed, in the middle) and a short one fed out blank paper (5 Dec 2026 report).
+ * Held between 50 mm and 3 m, the range thermal drivers take.
+ */
+export function pageSizeCss(paper: string | number | null | undefined, contentPx: number): string {
+  const rollMm = paperWidth(paper) === 32 ? 58 : 80;
+  const mm = Math.min(3000, Math.max(50, Math.ceil((Math.max(0, contentPx) * 25.4) / 96) + 1));
+  return `@page { size: ${rollMm}mm ${mm}mm; margin: 0; }`;
 }
 
 let hinted = false;
@@ -438,6 +452,9 @@ async function printInBrowser(job: PrintJob, settings: BusinessSettings | undefi
     if (!win || !doc) throw new Error("No print frame");
     doc.open(); doc.write(html); doc.close();
     await Promise.all(Array.from(doc.images).map((img) => (img.complete ? null : new Promise<void>((res) => { img.onload = () => res(); img.onerror = () => res(); }))));
+    // The page as long as the receipt, measured now that the rows and pictures are laid out.
+    const sizeRule = doc.getElementById("page-size");
+    if (sizeRule) sizeRule.textContent = pageSizeCss(receiptSettings(settings).paper, Math.ceil(doc.documentElement.scrollHeight || doc.body?.scrollHeight || 0));
     const done = () => { frame?.remove(); frame = null; };
     win.addEventListener("afterprint", done, { once: true });
     setTimeout(done, 120_000);

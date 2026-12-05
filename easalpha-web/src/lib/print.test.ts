@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BROWSER_PRINT_HINT, hasPrinter, paperWidth, paymentReceiptLines, printDocument, printJob, printServer, receiptLines, row, textRows, withBarcodeBars, zReportLines, type PrintLine, printServerHeaders } from "./print";
+import { BROWSER_PRINT_HINT, CUT_MARGIN_MM, pageSizeCss, hasPrinter, paperWidth, paymentReceiptLines, printDocument, printJob, printServer, receiptLines, row, textRows, withBarcodeBars, zReportLines, type PrintLine, printServerHeaders } from "./print";
 import type { Receipt, ZReport } from "./types";
 
 const receipt: Receipt = {
@@ -261,7 +261,8 @@ describe("textRows and printDocument: the browser prints the printer's own layou
   });
   it("writes one text run per row, sized for the roll, with no opacity and the QR as an image", async () => {
     const doc = await printDocument(lines, "80");
-    expect(doc).toContain("@page { size: 80mm auto; margin: 0; }");
+    expect(doc).toContain("@page { size: 80mm 297mm; margin: 0; }");
+    expect(doc).not.toContain("auto; margin");
     expect(doc).toContain("width: 72mm");
     expect(doc).toContain('<div class="l b s2">     Karachi Grill</div>');
     expect(doc).toContain(`<div class="l">${"Chai".padEnd(43)}Rs 80</div>`);
@@ -269,7 +270,7 @@ describe("textRows and printDocument: the browser prints the printer's own layou
     expect(doc).not.toContain("opacity");
     expect(doc.includes('<img src="data:image/png') || doc.includes("https://g.page/r/abc")).toBe(true);
     const narrow = await printDocument([{ text: "<b>&", align: "center" }], "58");
-    expect(narrow).toContain("@page { size: 58mm auto; margin: 0; }");
+    expect(narrow).toContain("@page { size: 58mm 297mm; margin: 0; }");
     expect(narrow).toContain(`<div class="l">${" ".repeat(14)}&lt;b&gt;&amp;</div>`);
   });
 });
@@ -328,9 +329,22 @@ describe("printJob dispatch", () => {
     const html = frame!.contentDocument!.documentElement.outerHTML;
     expect(html).toContain(`<div class="l b">${" ".repeat(17)}Karachi Grill</div>`);
     expect(html).toContain(`<div class="l">${"Chai".padEnd(43)}Rs 80</div>`);
-    expect(html).toContain("@page { size: 80mm auto; margin: 0; }");
+    // jsdom lays nothing out (height 0), so the page is the 50 mm floor, sized after the frame was written: not 'auto'.
+    expect(html).toContain('<style id="page-size">@page { size: 80mm 50mm; margin: 0; }</style>');
     frame!.contentWindow!.dispatchEvent(new Event("afterprint"));
     expect(document.body.contains(frame!)).toBe(false);
+  });
+});
+
+describe("pageSizeCss: one page exactly as long as the receipt (5 Dec 2026: half receipts, no cut)", () => {
+  it("measures the receipt in mm on the roll's width, held between 50 mm and 3 m", () => {
+    expect(pageSizeCss("80", 1000)).toBe("@page { size: 80mm 266mm; margin: 0; }");
+    expect(pageSizeCss("58", 1000)).toBe("@page { size: 58mm 266mm; margin: 0; }");
+    expect(pageSizeCss(80, 10)).toBe("@page { size: 80mm 50mm; margin: 0; }");
+    expect(pageSizeCss(80, 1e7)).toBe("@page { size: 80mm 3000mm; margin: 0; }");
+  });
+  it("leaves room under the last row for the cutter", async () => {
+    expect(await printDocument([{ text: "x" }], "80")).toContain(`padding: 2mm 0 ${CUT_MARGIN_MM}mm 3mm`);
   });
 });
 

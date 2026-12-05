@@ -45,7 +45,10 @@ export const CMD = {
   sizeDouble: Buffer.from([GS, 0x21, 0x11]), // double width and height
   codepageCP437: Buffer.from([ESC, 0x74, 0x00]), // ESC t 0
   lf: Buffer.from([0x0a]),
-  partialCut: Buffer.from([GS, 0x56, 0x01]), // GS V 1
+  /** GS V 66 0: feed the paper up to the cutter, then a partial cut. The cutter sits a few lines above the print head,
+   *  so a plain GS V 1 cut right after the last line went through the end of the receipt, and that end came out at the
+   *  top of the next one (the "half receipt"). Function B makes the printer feed exactly as far as its own cutter needs. */
+  partialCut: Buffer.from([GS, 0x56, 0x42, 0x00]),
   /** ESC p 0 : kick drawer on pin 2, 50 ms on / 250 ms off. */
   drawerKick: Buffer.from([ESC, 0x70, 0x00, 0x19, 0x7d]),
 };

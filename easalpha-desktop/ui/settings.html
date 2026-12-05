@@ -80,7 +80,7 @@
       <select name="kind">
         <option value="network">Network (ESC/POS over TCP)</option>
         <option value="usb">USB (ESC/POS raw)</option>
-        <option value="system">System printer (OS driver)</option>
+        <option value="system">System printer (installed in Windows / the OS)</option>
       </select>
     </label>
     <label data-kind="network">Host or IP <input name="host" placeholder="192.168.1.50"></label>
@@ -90,6 +90,13 @@
     <label data-kind="system" class="span2">OS printer
       <select name="systemName"><option value="">Default printer</option></select>
     </label>
+    <label data-kind="system" class="span2">Send as
+      <select name="systemMode">
+        <option value="raw">Receipt commands (recommended: cuts the paper, opens the drawer)</option>
+        <option value="driver">Driver page (only for printers that are not receipt printers)</option>
+      </select>
+    </label>
+    <p data-kind="system" class="note span2" style="margin-top:-4px">Receipt commands go to the printer as they are, so the paper is cut after every receipt. If the test print comes out as strange characters, choose Driver page; the cut then depends on the driver's "cut at end of document" option.</p>
     <p class="note span2 hidden" id="usbNote">USB support is not installed in this build. The printer will be saved but printing will report "USB support not installed".</p>
     <label>Paper width
       <select name="width"><option value="80">80 mm (48 characters)</option><option value="58">58 mm (32 characters)</option></select>
@@ -125,7 +132,7 @@
   function addressOf(p) {
     if (p.kind === "network") return (p.host || "?") + ":" + (p.port || 9100);
     if (p.kind === "usb") return "USB " + (p.vendorId != null ? Number(p.vendorId).toString(16) : "?") + ":" + (p.productId != null ? Number(p.productId).toString(16) : "?");
-    return p.systemName || "Default printer";
+    return (p.systemName || "Default printer") + (p.systemMode === "driver" ? " (driver page)" : " (receipt commands)");
   }
 
   function render() {
@@ -201,6 +208,7 @@
     f.width.value = p ? String(p.width) : "80";
     f.role.value = p && p.role ? p.role : "";
     f.barcode.value = p && p.barcode ? p.barcode : "code128";
+    f.systemMode.value = p && p.systemMode === "driver" ? "driver" : "raw";
     api.systemPrinters().then(function (list) {
       var sel = f.systemName; sel.innerHTML = '<option value="">Default printer</option>';
       list.forEach(function (sp) {
@@ -229,7 +237,8 @@
       port: Number(f.port.value) || 9100,
       vendorId: parseId(f.vendorId.value),
       productId: parseId(f.productId.value),
-      systemName: f.systemName.value
+      systemName: f.systemName.value,
+      systemMode: f.systemMode.value
     };
     api.savePrinter(printer).then(function (s) { $("#dlg").close(); apply(s); setMsg("Printer saved.", true); });
   });

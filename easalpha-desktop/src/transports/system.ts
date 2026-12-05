@@ -41,6 +41,20 @@ export function barcodeSvg(bars: string, bodyMm: number, heightMm = 12): string 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}mm" height="${heightMm}mm" viewBox="0 0 ${w} ${heightMm}" shape-rendering="crispEdges">${rects.join("")}</svg>`;
 }
 
+/** Blank paper after the last row, so a driver that cuts at the end of the page does not cut through the text. */
+export const CUT_MARGIN_MM = 12;
+
+/**
+ * The page to print on: the roll's width and exactly as long as the receipt (pixels at 96 a inch, in microns, the
+ * unit Electron takes). Chromium has no "auto" page height: with @page size "80mm auto" it printed on the driver's
+ * default page, so a long receipt was split over two pages (cut, or half printed, in the middle) and a short one
+ * fed out a page of blank paper. Never shorter than 50 mm, never longer than 3 m (the longest most drivers allow).
+ */
+export function pageSizeMicrons(width: PaperWidth, contentPx: number): { width: number; height: number } {
+  const mm = Math.ceil((Math.max(0, contentPx) * 25.4) / 96) + 1;
+  return { width: width * 1000, height: Math.min(3000, Math.max(50, mm)) * 1000 };
+}
+
 export function linesToHtml(lines: PrintLine[], width: PaperWidth, options: EncodeOptions = {}): string {
   const paperMm = printableMm(width);
   // 1.5 mm a character, the printer's own font A, so charsPerLine(width) columns fill the printable area exactly
@@ -68,9 +82,9 @@ export function linesToHtml(lines: PrintLine[], width: PaperWidth, options: Enco
   flush();
   return `<!doctype html><html><head><meta charset="utf-8"><title>Print</title>
 <style>
-  @page { margin: 0; size: ${width}mm auto; }
+  @page { margin: 0; }
   html, body { margin: 0; padding: 0; background: #fff; }
-  body { width: ${paperMm}mm; padding: 2mm 0 0 ${width === 58 ? 2 : 3}mm; }
+  body { width: ${paperMm}mm; padding: 2mm 0 ${CUT_MARGIN_MM}mm ${width === 58 ? 2 : 3}mm; }
   pre { margin: 0; font: ${fontPx}px/1.25 "Courier New", Consolas, monospace; white-space: pre; color: #000; }
   .bc { text-align: center; padding: 1mm 0; }
   .bc svg { display: inline-block; max-width: 100%; height: auto; }
@@ -92,13 +106,21 @@ export function sendToSystemPrinter(systemName: string | undefined, lines: Print
       win.destroy();
       reject(new Error("System print did not finish within 30 s"));
     }, 30000);
-    win.webContents.once("did-finish-load", () => {
+    win.webContents.once("did-finish-load", async () => {
+      let contentPx = 0;
+      try {
+        contentPx = Number(await win.webContents.executeJavaScript("Math.ceil(document.documentElement.scrollHeight)")) || 0;
+      } catch {
+        /* the page size falls back to 50 mm minimum; the driver still prints */
+      }
       win.webContents.print(
         {
           silent: true,
           printBackground: false,
           deviceName: systemName || undefined,
           margins: { marginType: "none" },
+          pageSize: pageSizeMicrons(width, contentPx),
+          scaleFactor: 100,
         },
         (success, failureReason) => {
           clearTimeout(timer);

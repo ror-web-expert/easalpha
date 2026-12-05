@@ -3,6 +3,7 @@
 import { encodeLines } from "./escpos";
 import { loadSettings } from "./settings";
 import { sendToNetworkPrinter } from "./transports/network";
+import { sendRawToSystemPrinter } from "./transports/raw";
 import { sendToSystemPrinter } from "./transports/system";
 import { sendToUsbPrinter } from "./transports/usb";
 import type { PrintJob, PrintLine, PrintResult, PrinterConfig, PrinterInfo } from "./types";
@@ -32,19 +33,59 @@ function validLines(lines: unknown): lines is PrintLine[] {
   return lines.every((l) => l && typeof l === "object");
 }
 
-export async function printToPrinter(printer: PrinterConfig, lines: PrintLine[]): Promise<void> {
+// One job at a time per printer. The till, a second till through the print server and a reprint could send at once;
+// a network printer takes one connection at a time and a queue can interleave two jobs, half of each on the paper.
+const queues = new Map<string, Promise<unknown>>();
+
+export function printerKey(p: PrinterConfig): string {
+  if (p.kind === "network") return `network:${p.host ?? ""}:${p.port ?? 9100}`;
+  if (p.kind === "usb") return `usb:${p.vendorId ?? ""}:${p.productId ?? ""}`;
+  return `system:${p.systemName ?? ""}`;
+}
+
+/** Runs `job` after every earlier job for the same printer has finished (or failed). */
+export function queued<T>(key: string, job: () => Promise<T>): Promise<T> {
+  const prev = queues.get(key) ?? Promise.resolve();
+  const next = prev.then(job, job);
+  const tail = next.catch(() => undefined);
+  queues.set(key, tail);
+  void tail.then(() => {
+    if (queues.get(key) === tail) queues.delete(key);
+  });
+  return next;
+}
+
+/** Transports, swappable in the tests. */
+export const transports = { network: sendToNetworkPrinter, usb: sendToUsbPrinter, raw: sendRawToSystemPrinter, driver: sendToSystemPrinter };
+
+export function printToPrinter(printer: PrinterConfig, lines: PrintLine[]): Promise<void> {
+  return queued(printerKey(printer), () => sendNow(printer, lines));
+}
+
+async function sendNow(printer: PrinterConfig, lines: PrintLine[]): Promise<void> {
   const options = { barcode: printer.barcode };
   switch (printer.kind) {
     case "network": {
-      await sendToNetworkPrinter(printer.host ?? "", printer.port ?? 9100, encodeLines(lines, printer.width, options));
+      await transports.network(printer.host ?? "", printer.port ?? 9100, encodeLines(lines, printer.width, options));
       return;
     }
     case "usb": {
-      await sendToUsbPrinter(printer.vendorId, printer.productId, encodeLines(lines, printer.width, options));
+      await transports.usb(printer.vendorId, printer.productId, encodeLines(lines, printer.width, options));
       return;
     }
     case "system": {
-      await sendToSystemPrinter(printer.systemName, lines, printer.width, options);
+      if (printer.systemMode === "driver") return transports.driver(printer.systemName, lines, printer.width, options);
+      try {
+        await transports.raw(printer.systemName, encodeLines(lines, printer.width, options));
+      } catch (rawErr) {
+        // A driver that refuses RAW jobs (some Windows "v4" drivers) still prints the page; the cut is then the driver's.
+        try {
+          await transports.driver(printer.systemName, lines, printer.width, options);
+        } catch {
+          throw rawErr;
+        }
+        console.warn(`[print] raw print to ${printer.name} failed, printed as a driver page instead:`, rawErr);
+      }
       return;
     }
   }
@@ -78,6 +119,7 @@ export function testPrintLines(printer: PrinterConfig, extra: string): PrintLine
     { text: `Printer: ${printer.name}` },
     { text: `Kind: ${printer.kind}   Width: ${printer.width} mm` },
     { text: `Role: ${printer.role ?? "none"}   Barcode: ${printer.barcode ?? "code128"}` },
+    ...(printer.kind === "system" ? [{ text: `Send as: ${printer.systemMode === "driver" ? "driver page" : "raw ESC/POS"}` }] : []),
     { text: extra },
     { divider: true },
     { text: "Left" },

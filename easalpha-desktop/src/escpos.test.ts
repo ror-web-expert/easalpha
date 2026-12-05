@@ -90,9 +90,9 @@ test("feed emits ESC d n and clamps to 0..255", () => {
   assert.ok(includes(encodeLines([{ feed: 4 }], 80), Buffer.from([0x1b, 0x64, 0x04])));
 });
 
-test("cut emits partial cut GS V 1", () => {
+test("cut feeds to the cutter and partial-cuts (GS V 66 0)", () => {
   const out = encodeLines([{ text: "end" }, { cut: true }], 80);
-  assert.equal(hex(out.subarray(out.length - 3)), "1d5601");
+  assert.equal(hex(out.subarray(out.length - 4)), "1d564200");
 });
 
 test("drawer emits ESC p 0 kick", () => {
