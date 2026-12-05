@@ -18,6 +18,20 @@ export function formatMoney(minor: number | string | null | undefined, currency 
   return n < 0 ? `-${body}` : body;
 }
 
+/**
+ * A unit price, which may carry paisa: Rs 1.50 per g stays "Rs 1.50" (formatMoney would round it to "Rs 2" and the
+ * line, 2 g for Rs 3, would look wrong). Whole amounts print as formatMoney does.
+ */
+export function formatUnitPrice(minor: number | string | null | undefined, currency = "PKR"): string {
+  const n = Number(minor ?? 0);
+  if (!Number.isFinite(n)) return "";
+  const cfg = SYMBOLS[currency] ?? { symbol: currency, decimals: 2, space: true };
+  if (cfg.decimals >= 2 || Number.isInteger(n / 100)) return formatMoney(n, currency);
+  const formatted = (Math.abs(n) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const body = cfg.space ? `${cfg.symbol} ${formatted}` : `${cfg.symbol}${formatted}`;
+  return n < 0 ? `-${body}` : body;
+}
+
 /** The smallest amount a currency shows, in minor units: 100 for PKR (whole rupees), 1 for currencies with decimals. */
 export function displayStepMinor(currency = "PKR"): number {
   const cfg = SYMBOLS[currency] ?? { decimals: 2 };

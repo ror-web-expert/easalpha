@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Ban, FileDown, HandCoins, PackageCheck, Pencil, Send, ShoppingCart, Trash2 } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { GoodsReceipt, PurchaseOrderLine, PurchaseOrderRow } from "@/lib/types";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, formatUnitPrice } from "@/lib/money";
 import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
 import { formatBaseQty, fromBase } from "@/lib/units";
 import { titleCase } from "@/lib/utils";
@@ -76,12 +76,20 @@ export default function PurchaseOrderPage() {
     } }), "Goods received");
     if (ok) setReceiveOpen(false);
   };
+  // Received and still to come are shown in the unit the line was ordered in (2 g ordered: 0 g received, 2 g to come),
+  // not in the item's base unit (it printed 0.002 kg). Unit prices keep their paisa (Rs 1.50 per g, not Rs 2).
+  const inOrderedUnit = (l: PurchaseOrderLine, baseQty: string) => {
+    const unit = units.data?.find((u) => u.id === l.unit_id);
+    const base = units.data?.find((u) => u.code === l.base_unit_code);
+    if (!unit || !base) return formatBaseQty(baseQty, l.base_unit_code);
+    return `${fromBase(Number(baseQty), unit, base).toLocaleString("en-US", { maximumFractionDigits: 3 })} ${unit.code}`;
+  };
   const downloadPdf = () => exportTablePdf({
     title: `Purchase order ${po.label}`,
-    subtitle: `${po.supplier_name} | ${titleCase(po.status)} | Created ${formatDate(po.created_at)}${po.expected_on ? ` | Expected ${formatDate(po.expected_on)}` : ""}`,
-    columns: [{ header: "Item", key: "item" }, { header: "Ordered", key: "ordered", align: "right" }, { header: "Cost per unit", key: "cost", align: "right" }, { header: "Line total", key: "total", align: "right" }, { header: "Received", key: "received", align: "right" }, { header: "Outstanding", key: "outstanding", align: "right" }],
-    rows: (po.lines ?? []).map((l) => ({ item: l.item_name, ordered: `${Number(l.quantity).toLocaleString("en-US", { maximumFractionDigits: 3 })} ${l.unit_code}`, cost: formatMoney(l.unit_cost_minor), total: formatMoney(l.line_total_minor), received: formatBaseQty(l.received_base_qty, l.base_unit_code), outstanding: formatBaseQty(l.outstanding_base_qty, l.base_unit_code) })),
-    footer: [`Total ${formatMoney(po.total_minor)} · Paid ${formatMoney(po.paid_minor)} · Outstanding ${formatMoney(due)} (${pay.text})`, ...(po.note ? [`Note: ${po.note}`] : [])],
+    details: [["Supplier", po.supplier_name], ["Status", titleCase(po.status)], ["Order date", formatDate(po.created_at)], ...(po.expected_on ? [["Expected", formatDate(po.expected_on)] as [string, string]] : [])],
+    columns: [{ header: "Item", key: "item" }, { header: "Ordered", key: "ordered", align: "right" }, { header: "Unit price", key: "cost", align: "right" }, { header: "Line total", key: "total", align: "right" }, { header: "Received", key: "received", align: "right" }, { header: "Still to come", key: "outstanding", align: "right" }],
+    rows: (po.lines ?? []).map((l) => ({ item: l.item_name, ordered: `${Number(l.quantity).toLocaleString("en-US", { maximumFractionDigits: 3 })} ${l.unit_code}`, cost: `${formatUnitPrice(l.unit_cost_minor)} / ${l.unit_code}`, total: formatMoney(l.line_total_minor), received: inOrderedUnit(l, l.received_base_qty), outstanding: inOrderedUnit(l, l.outstanding_base_qty) })),
+    footer: [`Order total ${formatMoney(po.total_minor)}   ·   Paid ${formatMoney(po.paid_minor)}   ·   Balance due ${formatMoney(due)} (${pay.text})`, ...(po.note ? [`Note: ${po.note}`] : [])],
     filename: `${po.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.pdf`,
   });
   const rxTotal = rx.filter((r) => r.include).reduce((a, r) => a + Math.round(r.unit_cost_minor * (Number(r.quantity) || 0)), 0);
