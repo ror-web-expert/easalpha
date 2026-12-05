@@ -19,8 +19,7 @@ import { toast } from "@/store/toast";
 import { Cards, FilterBar, PageHeader } from "@/components/admin/page";
 import { PayrollGuard, useWageEmployees } from "@/components/admin/payroll-shared";
 import {
-  advancesOutstandingText, balanceNote, balanceWording, dateText,
- payTypeLabel, periodLabel, rateLabel, STATEMENT_COLUMNS, STATEMENT_PRESETS, statementExportRows, statementKindLabel, statementKindVariant,
+  advancesOutstandingText, balanceNote, balanceWording, dateText, payTypeLabel, periodLabel, rateLabel, STATEMENT_COLUMNS, STATEMENT_PRESETS, statementExportRows, statementKindLabel, statementKindVariant,
   type StatementPreset, statementRange,
 } from "@/components/admin/wages-helpers";
 import { Badge, Button, EmptyState, ErrorState, Input, Loading, Select, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";

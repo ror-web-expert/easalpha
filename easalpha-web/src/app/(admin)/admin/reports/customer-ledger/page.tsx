@@ -13,7 +13,6 @@ import { Cards, SearchInput } from "@/components/admin/page";
 import { ReportShell } from "@/components/admin/report-shell";
 import { balanceWords, billLines, entryDay, entryKindLabel, entryKindVariant, entryRef, ledgerTotalsFrom } from "@/components/admin/customer-accounts-helpers";
 import { slugify } from "@/lib/pdf";
-
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyRow, EmptyState, ErrorState, Loading, Stat, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 
 
