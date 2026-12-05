@@ -2,15 +2,20 @@ import { describe, expect, it } from "vitest";
 import { accountBalanceText, isReceiptNumber, isTillSerial, paymentMethodLabel, receiptRegistrationLines, receiptTitle, taxInvoiceBlock } from "./receipt-format";
 import type { Receipt } from "./types";
 
-describe("a receipt without tax is not a tax document (owner's report, 5 Dec 2026)", () => {
+describe("with tax switched off a receipt is not a tax document (owner's report, 5 Dec 2026)", () => {
   const reg = { authority: "pra", ntn: "1234567-8", strn: "32-77", pos_id: "123456" };
   const base = { duplicate: false, receipt_number: "261205-MAIN-1", payments: [{ method: "cash", amount_minor: 100, tendered_minor: null, change_minor: 0, reference: null }],
     branch: { name: "Main", address: null, city: null, phone: null, tax_registration: reg }, tax_invoice: { number: "PRA-SB-1", qr: "QR", status: "accepted", authority: "pra" } };
   const withTax = (tax_minor: number) => ({ ...base, totals: { tax_minor } as Receipt["totals"] });
-  it("titles it RECEIPT and prints no registration or fiscal invoice when the order carries no tax", () => {
-    expect(receiptTitle(withTax(0))).toBe("RECEIPT");
-    expect(receiptRegistrationLines(withTax(0))).toEqual([]);
-    expect(taxInvoiceBlock(withTax(0))).toEqual({ text: null, qr: null });
+  it("titles it RECEIPT and prints no registration or fiscal invoice once the server marks it not taxed", () => {
+    const off = { ...withTax(0), tax_invoice: { number: "PRA-SB-1", qr: "QR", status: "not_taxed" } };
+    expect(receiptTitle(off)).toBe("RECEIPT");
+    expect(receiptRegistrationLines(off)).toEqual([]);
+    expect(taxInvoiceBlock(off)).toEqual({ text: null, qr: null });
+  });
+  it("with tax on, a No Tax or 0% sale is still reported and keeps its numbers", () => {
+    expect(receiptTitle(withTax(0))).toBe("TAX INVOICE");
+    expect(receiptRegistrationLines(withTax(0))).toEqual(["NTN 1234567-8", "STRN 32-77", "PRA POS ID 123456"]);
   });
   it("keeps TAX INVOICE, the numbers and the authority's invoice on a taxed sale", () => {
     expect(receiptTitle(withTax(1600))).toBe("TAX INVOICE");

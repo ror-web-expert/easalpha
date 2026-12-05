@@ -1015,7 +1015,7 @@ describe("the bill preview and the offline receipt (QA T13)", () => {
   });
 
   // Owner's report, 5 Dec 2026: with tax switched off the receipt still said TAX INVOICE with the PRA numbers.
-  it("leave the tax registration and the pending tax invoice off an order without tax, and print the method's name", () => {
+  it("leave the tax registration and the pending tax invoice off while tax is switched off, and print the method's name", () => {
     h.branch = { name: "Main", address: null, city: null, phone: null, tax_registration: { authority: "pra", ntn: "1234567-8", pos_id: "POS-9" } };
     h.methods = [{ code: "Bank", name: "Bank transfer", kind: "bank" }];
     try {
@@ -1024,11 +1024,13 @@ describe("the bill preview and the offline receipt (QA T13)", () => {
         id: `bill-${tax_rate}`, saved: false, local_only: false, status: "draft", order_type: "takeaway", lines: [line(tax_rate)], customer: null, table_id: null, table_code: null, guest_name: "", covers: null,
         notes: "", is_staff_meal: false, staff_meal_reason: "", label: null, client_created_at: "2026-12-05T10:00:00Z",
       });
+      h.settings["tax.enabled"] = false; // the owner switched tax off
       const untaxed = cartToLocal(cart(0), "draft");
       const r = buildLocalReceipt({ ...untaxed, payments: [{ id: "p1", method_code: "Bank", amount_minor: 100000 }] as typeof untaxed.payments });
       expect(r.branch.tax_registration).toBeNull();
       expect(r.tax_invoice.status).toBe("not_taxed");
       expect(r.payments[0]).toMatchObject({ method: "Bank", method_name: "Bank transfer" });
+      h.settings["tax.enabled"] = true;
       const taxed = buildLocalReceipt(cartToLocal(cart(16), "draft"));
       expect(taxed.branch.tax_registration).toEqual({ authority: "pra", ntn: "1234567-8", pos_id: "POS-9" });
       expect(taxed.tax_invoice.status).toBe("pending");

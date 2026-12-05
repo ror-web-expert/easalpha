@@ -9,7 +9,8 @@ import { titleCase } from "@/lib/utils";
  * the order) it prints no NTN / STRN / POS ID, no fiscal invoice number or QR and is titled RECEIPT, whatever an
  * older server or a cached receipt still sends (owner's report, 5 Dec 2026).
  */
-export const receiptTaxed = (r: Pick<Receipt, "totals">): boolean => (r.totals?.tax_minor ?? 0) > 0;
+/** A tax document unless the server (or the offline till) marked it not taxed: the owner has switched tax off. */
+export const receiptTaxed = (r: Pick<Receipt, "tax_invoice">): boolean => r.tax_invoice?.status !== "not_taxed";
 
 /** "BILL" before any money is taken, "RECEIPT" once paid, "TAX INVOICE" when the authority numbered it, "DUPLICATE RECEIPT" on a reprint. */
 export function receiptTitle(r: Pick<Receipt, "duplicate" | "receipt_number" | "payments" | "tax_invoice" | "totals">): string {
@@ -19,7 +20,7 @@ export function receiptTitle(r: Pick<Receipt, "duplicate" | "receipt_number" | "
 }
 
 /** The registration lines a receipt prints: none on a receipt without tax. */
-export const receiptRegistrationLines = (r: Pick<Receipt, "totals" | "branch">): string[] => (receiptTaxed(r) ? registrationLines(r.branch?.tax_registration) : []);
+export const receiptRegistrationLines = (r: Pick<Receipt, "tax_invoice" | "branch">): string[] => (receiptTaxed(r) ? registrationLines(r.branch?.tax_registration) : []);
 
 /** The fiscal block under the payments: "PRA invoice PRA-SB-1", or "Tax invoice pending", and the authority's QR; all null without tax. */
 export function taxInvoiceBlock(r: Pick<Receipt, "totals" | "tax_invoice">): { text: string | null; qr: string | null } {

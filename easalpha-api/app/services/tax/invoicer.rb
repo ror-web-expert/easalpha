@@ -10,7 +10,9 @@ module Tax
 
     # An order that carries no tax (the Charge tax switch off, or nothing taxable on it) is not a tax sale: it is not
     # reported to the authority and gets no invoice number, and its receipt says RECEIPT without the registration.
-    def taxed?(order) = order.tax_minor.to_i.positive?
+    # A tax sale unless the owner has switched tax off (Settings, Charges & Tax). With tax on, every sale of a registered
+    # branch is reported as before, a No Tax or 0% order included, since the authority expects the whole day's sales.
+    def taxed?(order) = TaxRate.enabled?(order.business)
 
     def enqueue_for(order)
       branch = order.branch

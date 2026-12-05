@@ -3,7 +3,7 @@
 import { api, ApiError } from "@/lib/api";
 import { db, type LocalOrder, type LocalPayment } from "@/lib/db";
 import { enqueue, isOnline, isQueued, noteNetworkFailure, patchQueued, probeHealth, processQueue, reachabilityUnknown, refreshCounts } from "@/lib/sync";
-import { allocatedLineTotals, labelPrice, lineTotals, toLineInput, type CartLine } from "@/lib/pricing";
+import { allocatedLineTotals, labelPrice, lineTotals, taxEnabled, toLineInput, type CartLine } from "@/lib/pricing";
 import { isCashCode, payableTotals, reconcilePayments, roundsCash, serverDueForPayment } from "@/lib/pos-rules";
 import { deliveryChargeFields, resolveDeliveryCharge, resolveServiceCharge, serviceChargeFields, totalsWithCharges } from "@/lib/pos-charges";
 import { businessDayFor } from "@/lib/business-day";
@@ -829,8 +829,8 @@ export function buildLocalReceipt(o: LocalOrder, duplicate = false): Receipt {
   // which an offline sale has just added to. Left out when the till has no balance for the customer.
   const methods = useCatalogStore.getState().paymentMethods ?? [];
   const khataCodes = new Set(methods.filter((m) => m.kind === "khata").map((m) => m.code).concat("khata"));
-  // A sale without tax is not a tax document: no registration lines and no fiscal invoice (as Receipts::Builder).
-  const taxed = (o.tax_minor ?? 0) > 0;
+  // With tax switched off a sale is not a tax document: no registration lines and no fiscal invoice (as Receipts::Builder).
+  const taxed = taxEnabled(useCatalogStore.getState().catalog?.business.settings);
   const registered = !!branch?.tax_registration?.authority && branch.tax_registration.authority !== "none";
   const onAccount = !!o.customer_id && o.payments.some((p) => khataCodes.has(p.method_code));
   const balance = onAccount ? useCustomerStore.getState().byId.get(o.customer_id!)?.balance_minor ?? readRecentCustomers().find((c) => c.id === o.customer_id)?.balance_minor : undefined;

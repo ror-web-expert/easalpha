@@ -25,8 +25,8 @@ describe("receiptLines", () => {
     expect(lines[0]).toEqual({ text: "Karachi Grill", align: "center", bold: true, size: 2 });
     const t = texts(lines);
     expect(t).toContain("0300-1234567 | 021-2222222");
-    // No tax on the order: not a tax document, so no registration lines (owner's report, 5 Dec 2026)
-    expect(t).not.toContain("NTN 1234567-8");
+    // Tax is on (the receipt is not marked not_taxed), so the registration prints even on a sale with no tax.
+    expect(t).toContain("NTN 1234567-8");
     expect(lines).toContainEqual({ text: "RECEIPT", align: "center", bold: true });
     expect(lines.find((l) => "text" in l && l.text.startsWith("Receipt "))).toMatchObject({ bold: true, text: expect.stringMatching(/R-0007$/) });
     expect(t.find((x) => x.startsWith("Order"))).toMatch(/A-42  Dine In$/);
@@ -107,7 +107,7 @@ describe("receiptLines", () => {
   it("with tax switched off prints RECEIPT, no NTN / STRN / POS ID and no fiscal invoice, whatever the receipt still carries", () => {
     // An order paid with tax off carries no tax; an older server (or a cached receipt) may still send the PRA block.
     const untaxed: Receipt = { ...receipt, branch: { ...receipt.branch, tax_registration: { authority: "pra", ntn: "1234567-8", strn: "32-77-8761-234-56", pos_id: "123456" } },
-      tax_invoice: { number: "PRA-SB-0001", qr: "PRA-QR", status: "accepted", authority: "pra" } };
+      tax_invoice: { number: "PRA-SB-0001", qr: "PRA-QR", status: "not_taxed", authority: "pra" } };
     const lines = receiptLines(untaxed);
     const t = texts(lines);
     expect(lines).toContainEqual({ text: "RECEIPT", align: "center", bold: true });
@@ -115,7 +115,6 @@ describe("receiptLines", () => {
     expect(t.some((x) => /NTN|STRN|POS ID|PRA invoice|Tax invoice pending/.test(x))).toBe(false);
     expect(lines).not.toContainEqual({ qr: "PRA-QR" });
     expect(t.some((x) => x.startsWith("Tax"))).toBe(false); // no Rs 0 tax row either
-    expect(texts(receiptLines({ ...untaxed, tax_invoice: { number: null, qr: null, status: "pending" } }))).not.toContain("Tax invoice pending");
   });
   it("prints the payment method's name, and the account balance as of the sale, an advance as in credit", () => {
     const paid: Receipt = { ...receipt, payments: [{ method: "Bank", method_name: "Bank transfer", amount_minor: 117700, tendered_minor: null, change_minor: 0, reference: null }],
