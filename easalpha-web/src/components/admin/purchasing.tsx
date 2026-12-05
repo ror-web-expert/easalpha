@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import type { BadgeVariant } from "@/components/ui";
 import type { DeductionAuditStatus, Page, PaymentMethod, PurchaseLineInput, StockItem, Supplier, Unit } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { unitsOfKind } from "@/lib/units";
+import { conversionLabel, costPerUnit, unitsOfKind } from "@/lib/units";
 import { uuid, cn } from "@/lib/utils";
 import { useList, useSave } from "@/components/admin/crud";
 import { ItemPicker } from "@/components/admin/stock";
@@ -134,7 +134,7 @@ export function purchaseLinesToInput(lines: PurchaseLine[], opts: { batch?: bool
 /** Average cost per chosen unit from the item's average per base unit. */
 export function avgCostForUnit(item: StockItem, unit: Pick<Unit, "factor_to_base"> | null | undefined): number {
   const perBase = Number(item.avg_cost_minor_per_base ?? 0);
-  return Math.round(perBase * Number(unit?.factor_to_base ?? 1));
+  return unit ? Math.round(costPerUnit(perBase, unit, item.base_unit)) : Math.round(perBase);
 }
 
 export function PurchaseLineEditor({ lines, onChange, units, showCost = true, showBatch = false, costHint, onPickItem, className }: {
@@ -178,7 +178,7 @@ export function PurchaseLineEditor({ lines, onChange, units, showCost = true, sh
             </div>
             {l.item ? (
               <div className="mt-2 flex flex-wrap items-center gap-x-4 text-xs text-fg-muted">
-                {unit && !unit.is_base ? <span>1 {unit.code} = {Number(unit.factor_to_base)} {l.item.base_unit.code}</span> : null}
+                {conversionLabel(unit, l.item.base_unit) ? <span>{conversionLabel(unit, l.item.base_unit)}</span> : null}
                 {costHint ? costHint(l, unit) : null}
                 {showCost ? <span className="ml-auto font-medium text-fg">Line total {formatMoney(total)}</span> : null}
               </div>

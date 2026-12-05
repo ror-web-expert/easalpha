@@ -68,7 +68,7 @@ module Purchasing
     def last_price_for(supplier_id, item, unit)
       row = SupplierPriceHistory.where(supplier_id: supplier_id, stock_item_id: item.id).order(observed_on: :desc, created_at: :desc).first
       return nil unless row
-      (row.base_unit_cost_minor * unit.factor_to_base / item.base_unit.factor_to_base).round
+      item.base_unit.convert_cost(row.base_unit_cost_minor, to: unit).round
     end
   end
 end

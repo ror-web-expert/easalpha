@@ -22,6 +22,13 @@ class StockItem < ApplicationRecord
     "#{initials}-#{cat}-#{SecureRandom.hex(2).upcase}"
   end
 
+  # Anything counted in the base unit: stock moves, recipe, consumable, packaging and modifier quantities, purchase or stock document lines.
+  def unit_history?
+    ledger_entries.exists? || RecipeLine.where(stock_item_id: id).exists? || OrderTypeConsumable.where(stock_item_id: id).exists? ||
+      PurchaseOrderLine.where(stock_item_id: id).exists? || StockDocumentLine.where(stock_item_id: id).exists? || GoodsReceiptLine.where(stock_item_id: id).exists? ||
+      PackagingRule.where(stock_item_id: id).exists? || Modifier.where(stock_item_id: id).exists?
+  end
+
   def total_quantity = stock_levels.sum(:quantity)
   # Quantity times the one average cost per level, as the stock reports value it (Reports::Stock.value_of).
   def total_value_minor = Reports::Stock.value_of(stock_levels)

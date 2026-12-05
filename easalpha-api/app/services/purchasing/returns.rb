@@ -16,7 +16,10 @@ module Purchasing
         Array(lines).each do |l|
           item = StockItem.active.find(l[:stock_item_id])
           unit = l[:unit_id].present? ? Unit.find(l[:unit_id]) : (grn_cost[item.id]&.unit || item.purchase_unit || item.base_unit)
-          cost = l[:unit_cost_minor].presence || grn_cost[item.id]&.unit_cost_minor || (item.avg_cost_minor_per_base * unit.factor_to_base / item.base_unit.factor_to_base).round
+          # Priced per the return's own unit: the receipt's price per base unit (it may have been received in kg and
+          # returned in g), else the average cost.
+          per_base = grn_cost[item.id]&.base_unit_cost || item.avg_cost_minor_per_base
+          cost = l[:unit_cost_minor].presence || item.base_unit.convert_cost(per_base, to: unit).round
           ret.lines.create!(stock_item: item, unit: unit, quantity: l[:quantity], unit_cost_minor: cost.to_i)
         end
         raise Api::Errors::Conflict.new("purchase_return.no_lines", "Add at least one line") if ret.lines.empty?

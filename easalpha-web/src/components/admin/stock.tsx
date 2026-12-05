@@ -8,7 +8,7 @@ import type { Page, StockDocumentKind, StockDocumentStatus, StockItem, StockLedg
 import { useDebounced } from "@/lib/hooks";
 import { useList, useSave } from "@/components/admin/crud";
 import { Button, Checkbox, Dialog, Field, Input, Select } from "@/components/ui";
-import { unitsOfKind } from "@/lib/units";
+import { conversionLabel, unitsOfKind } from "@/lib/units";
 import { cn } from "@/lib/utils";
 
 // ---- Labels and badges ----
@@ -114,7 +114,7 @@ export function StockItemDialog({ item, onClose, onSaved }: { item: StockItem | 
           <Input list="stock-categories" value={form.category} onChange={(e) => set("category", e.target.value)} placeholder="Meat, Bakery, Grocery…" />
           <datalist id="stock-categories">{cats.data?.map((c) => <option key={c} value={c} />)}</datalist>
         </Field>
-        <Field label="Base unit" hint="Stock is counted in this unit">
+        <Field label="Base unit" hint={form.id ? "Stock is counted in this unit. It cannot change once stock, recipes or orders use the item." : "Stock is counted in this unit. It cannot change once the item is used."}>
           <Select value={form.base_unit_id} onChange={(e) => { const u = units.data?.find((x) => x.id === e.target.value); setForm((f) => ({ ...f, base_unit_id: e.target.value, purchase_unit_id: u && base && u.kind === base.kind ? f.purchase_unit_id : "" })); }}>
             <option value="">Choose…</option>
             {(["weight", "volume", "count"] as const).map((k) => <optgroup key={k} label={k[0].toUpperCase() + k.slice(1)}>{byKind(k).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.code})</option>)}</optgroup>)}
@@ -123,7 +123,7 @@ export function StockItemDialog({ item, onClose, onSaved }: { item: StockItem | 
         <Field label="Purchase unit" hint={base ? `Same kind as ${base.code}` : undefined}>
           <Select value={form.purchase_unit_id} onChange={(e) => set("purchase_unit_id", e.target.value)} disabled={!base}>
             <option value="">Same as base</option>
-            {purchaseUnits.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.code}, ×{Number(u.factor_to_base)})</option>)}
+            {purchaseUnits.map((u) => <option key={u.id} value={u.id}>{u.name} ({base ? conversionLabel(u, base) : u.code})</option>)}
           </Select>
         </Field>
         <Field label={`Minimum${base ? ` (${base.code})` : ""}`} hint="Flags the item as low below this"><Input type="number" inputMode="decimal" min={0} step="any" className="tabular" value={form.minimum_qty} onChange={(e) => set("minimum_qty", e.target.value)} /></Field>

@@ -11,7 +11,7 @@ class StockDocumentLine < ApplicationRecord
   # Cost per base unit in minor units (receipts enter cost per entered unit).
   def base_unit_cost
     return nil if unit_cost_minor.nil?
-    BigDecimal(unit_cost_minor.to_s) * stock_item.base_unit.factor_to_base / unit.factor_to_base
+    unit.convert_cost(unit_cost_minor, to: stock_item.base_unit)
   end
 
   private

@@ -9,5 +9,5 @@ class GoodsReceiptLine < ApplicationRecord
   before_validation { self.base_quantity = unit.convert(quantity, to: stock_item.base_unit) if unit && stock_item && quantity }
 
   def line_total_minor = (BigDecimal(unit_cost_minor.to_s) * quantity).round
-  def base_unit_cost = BigDecimal(unit_cost_minor.to_s) * stock_item.base_unit.factor_to_base / unit.factor_to_base
+  def base_unit_cost = unit.convert_cost(unit_cost_minor, to: stock_item.base_unit)
 end

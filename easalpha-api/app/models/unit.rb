@@ -20,14 +20,25 @@ class Unit < ApplicationRecord
     DEFAULTS.each { |u| find_or_create_by!(code: u[:code]) { |x| x.assign_attributes(u) } }
   end
 
-  # Quantity in `self` expressed in `to`: a stored conversion pair first (SPEC: each direction stored), else the base factors.
-  def convert(quantity, to:)
-    return BigDecimal(quantity.to_s) if id == to.id
+  # How many `to` one of `self` holds: a stored conversion pair first (SPEC: each direction stored), else the base
+  # factors. Quantities and costs both go through this, so a custom pair (1 Pet12 = 12 bottles) can never convert the
+  # quantity one way and the cost another.
+  def factor_to(to)
+    return BigDecimal(1) if id == to.id
     pair = UnitConversion.unscoped.find_by(from_unit_id: id, to_unit_id: to.id)
-    return BigDecimal(quantity.to_s) * pair.factor if pair
+    return BigDecimal(pair.factor.to_s) if pair
     raise Api::Errors::Unprocessable.new("unit.kind", "Cannot convert #{code} to #{to.code}") unless kind == to.kind
-    (BigDecimal(quantity.to_s) * factor_to_base / to.factor_to_base)
+    BigDecimal(factor_to_base.to_s) / BigDecimal(to.factor_to_base.to_s)
   end
+
+  # Quantity in `self` expressed in `to`.
+  def convert(quantity, to:) = BigDecimal(quantity.to_s) * factor_to(to)
+
+  # A price per one `self` expressed per one `to` (Rs 700 per kg is 70 paisa per g).
+  def convert_cost(cost_minor, to:) = BigDecimal(cost_minor.to_s) / factor_to(to)
+
+  # The standard units are physical constants (1 kg = 1000 g); their factors never change.
+  def standard? = DEFAULTS.any? { |d| d[:code] == code }
 
   # Units a recipe or document line may use for an item: the same kind, plus any unit with a stored pair to the base unit.
   def self.compatible_with(base_unit)

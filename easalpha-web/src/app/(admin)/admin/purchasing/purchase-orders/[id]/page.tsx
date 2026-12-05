@@ -47,7 +47,8 @@ export default function PurchaseOrderPage() {
     if (!receiveOpen || !po?.lines) return;
     setRx(po.lines.map((l) => {
       const unit = units.data?.find((u) => u.id === l.unit_id);
-      const outstanding = unit ? fromBase(Number(l.outstanding_base_qty), unit) : Number(l.outstanding_base_qty);
+      const base = units.data?.find((u) => u.code === l.base_unit_code);
+      const outstanding = unit && base ? fromBase(Number(l.outstanding_base_qty), unit, base) : Number(l.outstanding_base_qty);
       return { line: l, include: outstanding > 0, quantity: outstanding > 0 ? String(Number(outstanding.toFixed(3))) : "", unit_cost_minor: l.unit_cost_minor, batch_no: "", expires_on: "" };
     }));
     setRxMeta({ invoice_ref: "", received_on: isoDay(), section_id: "", note: "" });

@@ -69,7 +69,7 @@ export default function RecipesPage() {
                 <TD><Link href={`/admin/inventory/recipes/${r.id}`} className="font-medium text-primary hover:underline">{r.name}</Link>{r.notes ? <div className="max-w-xs truncate text-xs text-fg-muted">{r.notes}</div> : null}</TD>
                 <TD>{r.is_sub_recipe ? <><Badge variant="accent">Sub-recipe</Badge> <span className="ml-1 text-fg-secondary">{Number(r.yield_qty)} {r.yield_unit?.code ?? ""} {r.output_item_name}</span></> : <><Badge variant="primary">Product</Badge> <span className="ml-1 text-fg-secondary">{r.product_name}{r.variant_name ? ` · ${r.variant_name}` : ""}</span></>}</TD>
                 <TD right>{r.line_count}</TD>
-                <TD right>{formatMoney(r.cost_minor)}{r.is_sub_recipe && r.yield_unit ? <div className="text-xs text-fg-muted">{formatMoney(Math.round(r.unit_cost_minor * Number(r.yield_unit.factor_to_base)))} / {r.yield_unit.code}</div> : null}</TD>
+                <TD right>{formatMoney(r.cost_minor)}{r.is_sub_recipe && r.yield_unit ? <div className="text-xs text-fg-muted">{formatMoney(r.unit_cost_minor)} / {r.yield_unit.code}</div> : null}</TD>
                 <TD right>{r.food_cost ? <span className={r.food_cost.over_target ? "font-medium text-danger" : ""}>{r.food_cost.percent === null ? "-" : formatPercent(r.food_cost.percent)}{r.food_cost.over_target ? <Badge className="ml-1" variant="danger">over</Badge> : null}</span> : "-"}</TD>
                 <TD className="whitespace-nowrap text-fg-secondary">{formatDateTime(r.updated_at)}</TD>
               </TR>

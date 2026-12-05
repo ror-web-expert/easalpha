@@ -35,6 +35,11 @@ module Api
       def update
         i = StockItem.active.find(params[:id])
         before = i.attributes.slice("name", "minimum_qty", "base_unit_id")
+        if item_params[:base_unit_id].present? && item_params[:base_unit_id] != i.base_unit_id && i.unit_history?
+          # Stock, costs, recipes and orders are all held in the base unit: switching g to kg would turn 5,000 g into
+          # 5,000 kg. Changing what an item is counted in is only allowed before anything has used it.
+          raise Api::Errors::Conflict.new("stock_item.base_unit_locked", "#{i.name} already has stock, recipes or orders counted in #{i.base_unit.code}, so its base unit cannot change. Set the purchase unit instead, or create a new item.")
+        end
         i.update!(item_params)
         audit!("update", record: i, before: before, after: i.attributes.slice("name", "minimum_qty", "base_unit_id"))
         render json: StockSerializers.item(i, levels: i.stock_levels)

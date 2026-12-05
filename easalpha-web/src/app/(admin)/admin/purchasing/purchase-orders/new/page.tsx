@@ -7,6 +7,7 @@ import { ArrowLeft, Plus, ShoppingCart } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { Page, PurchaseOrder, StockItem, Supplier, SupplierPrice, Unit } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
+import { costPerUnit } from "@/lib/units";
 import { formatDate } from "@/lib/dates";
 import { useCan } from "@/store/auth";
 import { PageHeader } from "@/components/admin/page";
@@ -19,13 +20,13 @@ import { toast } from "@/store/toast";
 const PO_KEYS = ["purchase_orders", "purchase_order", "purchase_orders_summary", "purchasing_summary", "supplier_insights"];
 
 /** Last price this supplier charged for the item, shown under a line; the API uses the same price when the cost is left blank. */
-function LastPrice({ supplierId, itemId, unit, onUse }: { supplierId: string; itemId: string; unit: Unit | undefined; onUse: (minor: number) => void }) {
+function LastPrice({ supplierId, itemId, unit, base, onUse }: { supplierId: string; itemId: string; unit: Unit | undefined; base: Unit; onUse: (minor: number) => void }) {
   const q = useQuery({ queryKey: ["supplier_prices", { supplierId, itemId }], queryFn: () => api<Page<SupplierPrice>>("/purchasing/prices", { query: { supplier_id: supplierId, stock_item_id: itemId, limit: 1 } }), enabled: !!supplierId && !!itemId, select: (r) => r.data[0] ?? null });
   if (!supplierId) return <span>Choose a supplier to see their last price.</span>;
   if (q.isLoading) return null;
   if (!q.data) return <span>No price history with this supplier; blank cost stays 0.</span>;
   const p = q.data;
-  const inUnit = unit ? Math.round(Number(p.base_unit_cost_minor) * Number(unit.factor_to_base)) : p.unit_cost_minor;
+  const inUnit = unit ? Math.round(costPerUnit(Number(p.base_unit_cost_minor), unit, base)) : p.unit_cost_minor;
   return <span>Last paid {formatMoney(inUnit)} / {unit?.code ?? p.unit_code} on {formatDate(p.observed_on)} <button type="button" className="text-primary hover:underline" onClick={() => onUse(inUnit)}>Use</button></span>;
 }
 
@@ -96,7 +97,7 @@ function NewOrder() {
           <CardHeader><CardTitle>Lines</CardTitle>{can(...PO_PERMS.addItem) ? <Button size="sm" variant="secondary" onClick={() => setNewItem(true)}><Plus className="h-4 w-4" /> New item</Button> : null}</CardHeader>
           <CardBody>
             <PurchaseLineEditor lines={lines} onChange={setLines} units={units.data} onPickItem={(l) => ({ unit_cost_minor: l.cost_touched ? l.unit_cost_minor : 0 })}
-              costHint={(l, unit) => (l.item ? <LastPrice supplierId={supplierId} itemId={l.item.id} unit={unit} onUse={(minor) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, unit_cost_minor: minor, cost_touched: true } : x)))} /> : null)} />
+              costHint={(l, unit) => (l.item ? <LastPrice supplierId={supplierId} itemId={l.item.id} unit={unit} base={l.item.base_unit} onUse={(minor) => setLines((ls) => ls.map((x) => (x.key === l.key ? { ...x, unit_cost_minor: minor, cost_touched: true } : x)))} /> : null)} />
           </CardBody>
         </Card>
       </div>

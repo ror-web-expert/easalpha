@@ -17,7 +17,17 @@ module Api
 
       def update
         u = Unit.active.find(params[:id])
-        u.update!(params.permit(:name, :factor_to_base))
+        attrs = params.permit(:name, :factor_to_base)
+        if attrs.key?(:factor_to_base) && BigDecimal(attrs[:factor_to_base].to_s) != u.factor_to_base
+          raise Api::Errors::Conflict.new("unit.standard", "#{u.name} is a standard unit; its size cannot change") if u.standard?
+          raise Api::Errors::Conflict.new("unit.base", "#{u.name} is the base unit of its kind; its size is always 1") if u.is_base
+        end
+        Unit.transaction do
+          u.update!(attrs)
+          # The stored pair to the base follows the new size, so quantities and costs keep converting alike.
+          base = Unit.active.find_by(kind: u.kind, is_base: true)
+          UnitConversion.set!(from: u, to: base, factor: u.factor_to_base) if base && base.id != u.id && u.saved_change_to_factor_to_base?
+        end
         render json: StockSerializers.unit(u)
       end
 

@@ -8,7 +8,7 @@ import { api } from "@/lib/api";
 import type { Page, StockItem, StockLedgerEntry, SupplierPrice } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime, daysAgo, isoDay } from "@/lib/dates";
-import { displayUnit, formatBaseQty, formatSignedQty, formatUnitCost } from "@/lib/units";
+import { conversionLabel, displayUnit, formatBaseQty, formatSignedQty, formatUnitCost } from "@/lib/units";
 import { usePagedList } from "@/lib/hooks";
 import { titleCase } from "@/lib/utils";
 import { Cards, DateRangePicker, FilterBar, LoadMore, PageHeader, type DateRange } from "@/components/admin/page";
@@ -65,7 +65,7 @@ export default function StockItemPage() {
               { label: "SKU", value: <span className="font-mono">{i.sku ?? "-"}</span> },
               { label: "Purchase category", value: i.purchase_category ?? i.category ?? "-" },
               { label: "Base unit", value: `${i.base_unit.name} (${code})` },
-              { label: "Purchase unit", value: i.purchase_unit ? `${i.purchase_unit.name} (${i.purchase_unit.code} = ${Number(i.purchase_unit.factor_to_base)} ${code})` : "Same as base" },
+              { label: "Purchase unit", value: i.purchase_unit ? `${i.purchase_unit.name} (${conversionLabel(i.purchase_unit, i.base_unit) ?? "same as base"})` : "Same as base" },
               { label: "Barcode", value: i.barcode ?? "-" },
               { label: "Packaging", value: i.is_packaging ? "Yes" : "No" },
               { label: "Track expiry", value: i.track_expiry ? "Yes" : "No" },

@@ -22,7 +22,8 @@ export function displayUnit(qty: number, baseCode: string | null | undefined, op
     if (mode === "l" || (mode === "auto" && abs >= 1000)) return { code: "l", factor: 1000, decimals: 3 };
     return { code: "ml", factor: 1, decimals: 1 };
   }
-  return { code: baseCode ?? "", factor: 1, decimals: 2 };
+  // A kg, l or custom base keeps three decimals so 2 g on a kg item reads 0.002 kg, not 0 kg.
+  return { code: baseCode ?? "", factor: 1, decimals: baseCode === "pcs" ? 2 : 3 };
 }
 
 /** "1.5 kg", "250 g", "2 l", "12 pcs". Quantity is a decimal string or number in the base unit. */
@@ -48,15 +49,37 @@ export function formatUnitCost(costMinorPerBase: string | number | null | undefi
   return `${formatMoney(Math.round(c * u.factor))} / ${u.code}`;
 }
 
-/** Quantity entered in `unit` expressed in base units. */
-export function toBase(qty: number, unit: Pick<Unit, "factor_to_base">): number {
-  return qty * Number(unit.factor_to_base);
+type Sized = Pick<Unit, "factor_to_base">;
+
+/**
+ * How many of the item's base unit one `unit` holds, as Unit#factor_to on the server: kg on a g item is 1000, g on a
+ * kg item 0.001. factor_to_base is measured against the smallest unit of the kind (g, ml, pcs), not against the item's
+ * base unit, so it is only the answer when the item is counted in g, ml or pcs (review 5 Dec 2026: a kg item showed
+ * "1 kg = 1000 kg" and pre-filled Rs 700,000 per kg).
+ */
+export function factorTo(unit: Sized, base: Sized | null | undefined): number {
+  return (Number(unit.factor_to_base) || 1) / (Number(base?.factor_to_base) || 1);
 }
 
-/** Quantity in base units expressed in `unit`. */
-export function fromBase(baseQty: number, unit: Pick<Unit, "factor_to_base">): number {
-  const f = Number(unit.factor_to_base) || 1;
-  return baseQty / f;
+/** "1 kg = 1,000 g", "1 g = 0.001 kg"; null when the unit is the item's base unit itself. */
+export function conversionLabel(unit: (Sized & { id: string; code: string }) | null | undefined, base: (Sized & { id: string; code: string }) | null | undefined): string | null {
+  if (!unit || !base || unit.id === base.id) return null;
+  return `1 ${unit.code} = ${num(factorTo(unit, base), 6)} ${base.code}`;
+}
+
+/** Quantity entered in `unit` expressed in the item's base unit. */
+export function toBase(qty: number, unit: Sized, base: Sized | null | undefined): number {
+  return qty * factorTo(unit, base);
+}
+
+/** Quantity in the item's base unit expressed in `unit`. */
+export function fromBase(baseQty: number, unit: Sized, base: Sized | null | undefined): number {
+  return baseQty / factorTo(unit, base);
+}
+
+/** A cost per one base unit expressed per one `unit` (70 paisa per g is Rs 700 per kg). */
+export function costPerUnit(costPerBase: number, unit: Sized, base: Sized | null | undefined): number {
+  return costPerBase * factorTo(unit, base);
 }
 
 export function unitsOfKind(units: Unit[] | undefined, kind: string | null | undefined): Unit[] {

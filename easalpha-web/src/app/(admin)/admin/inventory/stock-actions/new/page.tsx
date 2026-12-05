@@ -8,7 +8,7 @@ import { api, errorCode, errorMessage } from "@/lib/api";
 import type { InventorySettings, StockDocument, StockDocumentInput, StockDocumentKind, StockItem } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate, isoDay } from "@/lib/dates";
-import { formatBaseQty, fromBase, unitsOfKind } from "@/lib/units";
+import { conversionLabel, costPerUnit, formatBaseQty, fromBase, unitsOfKind } from "@/lib/units";
 import { uuid } from "@/lib/utils";
 import { useCan } from "@/store/auth";
 import { PageHeader } from "@/components/admin/page";
@@ -176,9 +176,9 @@ export default function NewStockActionPage() {
                   {l.item ? (
                     <div className="mt-2 flex flex-wrap gap-x-4 text-xs text-fg-muted">
                       <span className="font-mono">{l.item.sku}</span>
-                      {hand !== null ? <span>On hand{goodsIn ? " there" : ""}: <span className="tabular">{hand}</span>{isCount && unit && l.item.levels ? <span> (expected {fromBase(l.item.levels.filter((x) => !fromId || x.section_id === fromId).reduce((a, x) => a + Number(x.quantity), 0), unit).toLocaleString("en-US", { maximumFractionDigits: 3 })} {unit.code})</span> : null}</span> : null}
-                      {meta.cost && l.item.avg_cost_minor_per_base && Number(l.item.avg_cost_minor_per_base) > 0 && unit ? <span>Avg cost: {formatMoney(Math.round(Number(l.item.avg_cost_minor_per_base) * Number(unit.factor_to_base)))} / {unit.code}</span> : null}
-                      {unit && !unit.is_base ? <span>1 {unit.code} = {Number(unit.factor_to_base)} {l.item.base_unit.code}</span> : null}
+                      {hand !== null ? <span>On hand{goodsIn ? " there" : ""}: <span className="tabular">{hand}</span>{isCount && unit && l.item.levels ? <span> (expected {fromBase(l.item.levels.filter((x) => !fromId || x.section_id === fromId).reduce((a, x) => a + Number(x.quantity), 0), unit, l.item.base_unit).toLocaleString("en-US", { maximumFractionDigits: 3 })} {unit.code})</span> : null}</span> : null}
+                      {meta.cost && l.item.avg_cost_minor_per_base && Number(l.item.avg_cost_minor_per_base) > 0 && unit ? <span>Avg cost: {formatMoney(Math.round(costPerUnit(Number(l.item.avg_cost_minor_per_base), unit, l.item.base_unit)))} / {unit.code}</span> : null}
+                      {conversionLabel(unit, l.item.base_unit) ? <span>{conversionLabel(unit, l.item.base_unit)}</span> : null}
                     </div>
                   ) : null}
                 </div>

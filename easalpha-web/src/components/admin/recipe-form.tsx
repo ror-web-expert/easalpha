@@ -5,7 +5,7 @@ import { Plus, Search, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { InventorySettings, Page, Product, Recipe, RecipeInput, StockItem, TaxRate, Variant } from "@/lib/types";
 import { formatMoney, formatPercent } from "@/lib/money";
-import { formatUnitCost, toBase, unitsOfKind } from "@/lib/units";
+import { conversionLabel, factorTo, formatUnitCost, toBase, unitsOfKind } from "@/lib/units";
 import { useDebounced } from "@/lib/hooks";
 import { uuid, cn } from "@/lib/utils";
 import { useList } from "@/components/admin/crud";
@@ -24,7 +24,7 @@ export const blankRecipe = (mode: RecipeMode = "product"): RecipeDraft => ({ mod
 /** Line cost in minor units from the item's average cost: base quantity × (1 + waste%) × avg cost per base. */
 export function lineCost(l: RecipeLineDraft, unitFactor: number): number {
   if (!l.item) return 0;
-  const base = toBase(Number(l.quantity) || 0, { factor_to_base: String(unitFactor) });
+  const base = (Number(l.quantity) || 0) * unitFactor;
   return Math.round(base * (1 + (Number(l.waste_percent) || 0) / 100) * Number(l.item.avg_cost_minor_per_base || 0));
 }
 
@@ -111,10 +111,11 @@ export function RecipeForm({ draft, onChange, existing, saved }: { draft: Recipe
   const setLine = (key: string, patch: Partial<RecipeLineDraft>) => onChange({ ...draft, lines: draft.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
   const locked = !!existing; // product / output item cannot change after creation (API ignores them on update)
   const yieldUnits = unitsOfKind(units.data, draft.output_item?.base_unit.kind);
-  const factorOf = (l: RecipeLineDraft) => Number((unitsOfKind(units.data, l.item?.base_unit.kind).find((u) => u.id === l.unit_id) ?? l.item?.base_unit)?.factor_to_base ?? 1);
+  // Base units of the line's item in one of the chosen unit (1000 for kg on a g item, 1 for kg on a kg item).
+  const factorOf = (l: RecipeLineDraft) => { const u = unitsOfKind(units.data, l.item?.base_unit.kind).find((x) => x.id === l.unit_id); return u && l.item ? factorTo(u, l.item.base_unit) : 1; };
   const total = useMemo(() => draft.lines.reduce((a, l) => a + lineCost(l, factorOf(l)), 0), [draft.lines, units.data]); // eslint-disable-line react-hooks/exhaustive-deps
   const yieldUnit = yieldUnits.find((u) => u.id === draft.yield_unit_id) ?? draft.output_item?.base_unit;
-  const yieldBase = draft.mode === "sub" && yieldUnit ? toBase(Number(draft.yield_qty) || 0, yieldUnit) : Number(draft.yield_qty) || 1;
+  const yieldBase = draft.mode === "sub" && yieldUnit ? toBase(Number(draft.yield_qty) || 0, yieldUnit, draft.output_item?.base_unit) : Number(draft.yield_qty) || 1;
   const unitCost = yieldBase > 0 ? total / yieldBase : 0;
   const variant = draft.product?.variants?.find((v) => v.id === draft.variant_id) ?? null;
   const price = draft.product ? priceExTax(draft.product, variant, taxes.data) : 0;
@@ -205,7 +206,7 @@ export function RecipeForm({ draft, onChange, existing, saved }: { draft: Recipe
                 {l.item ? (
                   <div className="mt-2 flex flex-wrap gap-x-4 text-xs text-fg-muted">
                     <span>Avg cost {formatUnitCost(l.item.avg_cost_minor_per_base, l.item.base_unit.code, formatMoney)}</span>
-                    {unit && !unit.is_base ? <span>1 {unit.code} = {Number(unit.factor_to_base)} {l.item.base_unit.code}</span> : null}
+                    {conversionLabel(unit, l.item.base_unit) ? <span>{conversionLabel(unit, l.item.base_unit)}</span> : null}
                     {Number(l.item.avg_cost_minor_per_base) === 0 ? <span className="text-warning">No cost yet: receive this item once to cost it.</span> : null}
                   </div>
                 ) : null}
