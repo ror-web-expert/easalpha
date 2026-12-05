@@ -10,6 +10,7 @@ import { Cards, type DateRange } from "@/components/admin/page";
 import { useReport } from "@/components/admin/report-shell";
 import { Badge, Card, CardBody, CardHeader, CardTitle, EmptyRow, Loading, Stat, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { BarsChart, Breakdown, TrendChart } from "@/components/charts/charts";
+import { ITEM_SALES_NOTE, quantitiesText, quantityByUnit, quantityText, shownOfText } from "@/components/admin/report-helpers";
 
 export interface OrderTakerRow { membership_id: string | null; name: string | null; orders: number; revenue_minor: number }
 
@@ -53,13 +54,14 @@ export function Overview({ range }: { range: DateRange }) {
 }
 
 // ---- Items (Products & Deals) ----
-export const ITEM_COLUMNS: PdfColumn[] = [{ header: "Item", key: "name" }, { header: "Type", key: "type" }, { header: "Qty", key: "quantity", align: "right" }, { header: "Orders", key: "orders", align: "right" }, { header: "Discount", key: "discount", align: "right" }, { header: "Revenue", key: "revenue", align: "right" }];
-export const itemExportRows = (rows: ItemRow[]) => rows.map((r) => ({ name: r.name, type: r.deal_id ? "Deal" : "Product", quantity: r.quantity, orders: r.orders, discount: formatMoney(r.discount_minor), revenue: formatMoney(r.revenue_minor) }));
+// The money column is item sales (ITEM_SALES_NOTE), not revenue; a weighed item's quantity carries its unit.
+export const ITEM_COLUMNS: PdfColumn[] = [{ header: "Item", key: "name" }, { header: "Type", key: "type" }, { header: "Qty", key: "quantity", align: "right" }, { header: "Orders", key: "orders", align: "right" }, { header: "Discount", key: "discount", align: "right" }, { header: "Item sales", key: "revenue", align: "right" }];
+export const itemExportRows = (rows: ItemRow[]) => rows.map((r) => ({ name: r.name, type: r.deal_id ? "Deal" : "Product", quantity: quantityText(r.quantity, r.unit), orders: r.orders, discount: formatMoney(r.discount_minor), revenue: formatMoney(r.revenue_minor) }));
 
 export function ItemsTable({ rows }: { rows: ItemRow[] }) {
   return (
-    <Table><THead><tr><TH>Item</TH><TH right>Qty</TH><TH right>Orders</TH><TH right>Discount</TH><TH right>Revenue</TH></tr></THead>
-      <TBody>{rows.length ? rows.map((r, i) => <TR key={i}><TD className="font-medium">{r.name}{r.deal_id ? <Badge className="ml-1" variant="accent">deal</Badge> : null}</TD><TD right>{r.quantity}</TD><TD right>{r.orders}</TD><TD right>{formatMoney(r.discount_minor)}</TD><TD right className="font-medium">{formatMoney(r.revenue_minor)}</TD></TR>) : <EmptyRow colSpan={5} />}</TBody></Table>
+    <Table><THead><tr><TH>Item</TH><TH right>Qty</TH><TH right>Orders</TH><TH right>Discount</TH><TH right>Item sales</TH></tr></THead>
+      <TBody>{rows.length ? rows.map((r, i) => <TR key={i}><TD className="font-medium">{r.name}{r.deal_id ? <Badge className="ml-1" variant="accent">deal</Badge> : null}</TD><TD right>{quantityText(r.quantity, r.unit)}</TD><TD right>{r.orders}</TD><TD right>{formatMoney(r.discount_minor)}</TD><TD right className="font-medium">{formatMoney(r.revenue_minor)}</TD></TR>) : <EmptyRow colSpan={5} />}</TBody></Table>
   );
 }
 
@@ -70,17 +72,19 @@ export function Items({ range }: { range: DateRange }) {
 }
 
 // ---- Categories ----
-export const CATEGORY_COLUMNS: PdfColumn[] = [{ header: "Category", key: "name" }, { header: "Qty", key: "quantity", align: "right" }, { header: "Revenue", key: "revenue", align: "right" }, { header: "Share", key: "share", align: "right" }];
+export const CATEGORY_COLUMNS: PdfColumn[] = [{ header: "Category", key: "name" }, { header: "Qty", key: "quantity", align: "right" }, { header: "Item sales", key: "revenue", align: "right" }, { header: "Share", key: "share", align: "right" }];
+/** A category's quantity, one figure per unit: "12", "3.5 kg" or "12 pcs · 3.5 kg". */
+export const categoryQuantity = (r: CategoryRow) => quantitiesText(quantityByUnit([r]));
 export const categoryExportRows = (rows: CategoryRow[]) => {
   const total = rows.reduce((a, r) => a + r.revenue_minor, 0);
-  return rows.map((r) => ({ name: r.name, quantity: r.quantity, revenue: formatMoney(r.revenue_minor), share: total ? `${((r.revenue_minor * 100) / total).toFixed(1)}%` : "0%" }));
+  return rows.map((r) => ({ name: r.name, quantity: categoryQuantity(r), revenue: formatMoney(r.revenue_minor), share: total ? `${((r.revenue_minor * 100) / total).toFixed(1)}%` : "0%" }));
 };
 
 export function CategoriesSection({ rows }: { rows: CategoryRow[] }) {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
-      <Card><CardHeader><CardTitle>Revenue by category</CardTitle></CardHeader><CardBody><Breakdown data={rows.map((r) => ({ label: r.name, value: r.revenue_minor }))} /></CardBody></Card>
-      <Table><THead><tr><TH>Category</TH><TH right>Qty</TH><TH right>Revenue</TH></tr></THead><TBody>{rows.length ? rows.map((r, i) => <TR key={i}><TD>{r.name}</TD><TD right>{r.quantity}</TD><TD right>{formatMoney(r.revenue_minor)}</TD></TR>) : <EmptyRow colSpan={3} />}</TBody></Table>
+      <Card><CardHeader><CardTitle>Item sales by category</CardTitle></CardHeader><CardBody><Breakdown data={rows.map((r) => ({ label: r.name, value: r.revenue_minor }))} /></CardBody></Card>
+      <Table><THead><tr><TH>Category</TH><TH right>Qty</TH><TH right>Item sales</TH></tr></THead><TBody>{rows.length ? rows.map((r, i) => <TR key={i}><TD>{r.name}</TD><TD right>{categoryQuantity(r)}</TD><TD right>{formatMoney(r.revenue_minor)}</TD></TR>) : <EmptyRow colSpan={3} />}</TBody></Table>
     </div>
   );
 }
@@ -147,10 +151,13 @@ export const discountExportRows = (rows: DiscountsReport["rows"]) => rows.map((r
 export function DiscountsSection({ report, cards = true }: { report: DiscountsReport; cards?: boolean }) {
   return (
     <>
-      {cards ? <Cards><SummaryCard label="Discounts given" value={report.count} /><SummaryCard label="Amount" value={formatMoney(report.amount_minor)} tone="warning" /></Cards> : null}
+      {cards ? <Cards><SummaryCard label="Discounts given" value={report.count} /><SummaryCard label="Amount" value={formatMoney(report.amount_minor)} tone="warning" />{report.product_discount_minor ? <SummaryCard label="Product discounts" value={formatMoney(report.product_discount_minor)} sub="Set on the products themselves" /> : null}</Cards> : null}
       <div className="grid gap-4 lg:grid-cols-[320px_1fr]">
         <Card><CardHeader><CardTitle>By reason</CardTitle></CardHeader><CardBody><Breakdown data={report.by_reason} /></CardBody></Card>
-        <Table><THead><tr><TH>Order</TH><TH>Discount</TH><TH>Reason</TH><TH>By</TH><TH>When</TH><TH right>Amount</TH></tr></THead><TBody>{report.rows.length ? report.rows.map((r, i) => <TR key={i}><TD className="font-mono">{r.label}</TD><TD>{r.kind} {r.value}{r.kind === "percent" ? "%" : ""}</TD><TD>{r.reason ?? "-"}</TD><TD>{r.by ?? "-"}{r.approved_by ? <span className="text-xs text-fg-muted"> · ok {r.approved_by}</span> : null}</TD><TD className="text-fg-secondary">{formatDateTime(r.at)}</TD><TD right>{formatMoney(r.amount_minor)}</TD></TR>) : <EmptyRow colSpan={6}>No discounts</EmptyRow>}</TBody></Table>
+        <div>
+          <Table><THead><tr><TH>Order</TH><TH>Discount</TH><TH>Reason</TH><TH>By</TH><TH>When</TH><TH right>Amount</TH></tr></THead><TBody>{report.rows.length ? report.rows.map((r, i) => <TR key={i}><TD className="font-mono">{r.label}</TD><TD>{r.kind} {r.value}{r.kind === "percent" ? "%" : ""}</TD><TD>{r.reason ?? "-"}</TD><TD>{r.by ?? "-"}{r.approved_by ? <span className="text-xs text-fg-muted"> · ok {r.approved_by}</span> : null}</TD><TD className="text-fg-secondary">{formatDateTime(r.at)}</TD><TD right>{formatMoney(r.amount_minor)}</TD></TR>) : <EmptyRow colSpan={6}>No discounts</EmptyRow>}</TBody></Table>
+          {shownOfText(report.rows.length, report.count, "discounts") ? <p className="px-4 py-2 text-xs text-fg-muted">{shownOfText(report.rows.length, report.count, "discounts")}. The count and amount above cover all of them.</p> : null}
+        </div>
       </div>
     </>
   );
@@ -215,9 +222,17 @@ export function GrandSections({ g, heading = true }: { g: GrandReport; heading?:
       <OverviewCards o={g.overview} />
       <div className="grid gap-4 lg:grid-cols-2">
         <Card><CardHeader><CardTitle>Payment methods</CardTitle></CardHeader><CardBody><Breakdown data={g.overview.by_payment_method} /></CardBody></Card>
-        <Card><CardHeader><CardTitle>Voids and discounts</CardTitle></CardHeader><CardBody><Stat label="Voids" value={`${g.voids.count} · ${formatMoney(g.voids.amount_minor)}`} tone="danger" /><Stat label="Discounts" value={`${g.discounts.count} · ${formatMoney(g.discounts.amount_minor)}`} />{Object.entries(g.discounts.by_reason ?? {}).map(([k, v]) => <Stat key={k} label={`· ${k}`} value={formatMoney(v)} />)}</CardBody></Card>
-        <Card><CardHeader><CardTitle>Top items</CardTitle></CardHeader><Table><THead><tr><TH>Item</TH><TH right>Qty</TH><TH right>Revenue</TH></tr></THead><TBody>{g.items.map((r, i) => <TR key={i}><TD>{r.name}</TD><TD right>{r.quantity}</TD><TD right>{formatMoney(r.revenue_minor)}</TD></TR>)}</TBody></Table></Card>
-        <Card><CardHeader><CardTitle>Categories</CardTitle></CardHeader><Table><THead><tr><TH>Category</TH><TH right>Qty</TH><TH right>Revenue</TH></tr></THead><TBody>{g.categories.map((r, i) => <TR key={i}><TD>{r.name}</TD><TD right>{r.quantity}</TD><TD right>{formatMoney(r.revenue_minor)}</TD></TR>)}</TBody></Table></Card>
+        <Card><CardHeader><CardTitle>Voids and discounts</CardTitle></CardHeader><CardBody>
+          <Stat label="Voids" value={`${g.voids.count} · ${formatMoney(g.voids.amount_minor)}`} tone="danger" />
+          {/* Given at the till plus the products' own discounts make the Discounts figure above (Reports::Sales#discounts). */}
+          <Stat label="Discounts given on orders" value={`${g.discounts.count} · ${formatMoney(g.discounts.amount_minor)}`} />
+          {Object.entries(g.discounts.by_reason ?? {}).map(([k, v]) => <Stat key={k} label={`· ${k}`} value={formatMoney(v)} />)}
+          {g.discounts.product_discount_minor ? <Stat label="Product discounts" value={formatMoney(g.discounts.product_discount_minor)} /> : null}
+          <Stat label="Total discounts" value={formatMoney(g.discounts.total_minor ?? g.overview.discount_minor)} />
+        </CardBody></Card>
+        <Card><CardHeader><CardTitle>Top items</CardTitle></CardHeader><Table><THead><tr><TH>Item</TH><TH right>Qty</TH><TH right>Item sales</TH></tr></THead><TBody>{g.items.map((r, i) => <TR key={i}><TD>{r.name}</TD><TD right>{quantityText(r.quantity, r.unit)}</TD><TD right>{formatMoney(r.revenue_minor)}</TD></TR>)}</TBody></Table></Card>
+        <Card><CardHeader><CardTitle>Categories</CardTitle></CardHeader><Table><THead><tr><TH>Category</TH><TH right>Qty</TH><TH right>Item sales</TH></tr></THead><TBody>{g.categories.map((r, i) => <TR key={i}><TD>{r.name}</TD><TD right>{categoryQuantity(r)}</TD><TD right>{formatMoney(r.revenue_minor)}</TD></TR>)}</TBody></Table></Card>
+        <p className="text-xs text-fg-muted lg:col-span-2">{ITEM_SALES_NOTE}</p>
         <Card><CardHeader><CardTitle>Cashiers</CardTitle></CardHeader><Table><THead><tr><TH>Cashier</TH><TH right>Orders</TH><TH right>Revenue</TH></tr></THead><TBody>{g.cashiers.map((r, i) => <TR key={i}><TD>{r.name ?? "-"}</TD><TD right>{r.orders}</TD><TD right>{formatMoney(r.revenue_minor)}</TD></TR>)}</TBody></Table></Card>
         <Card><CardHeader><CardTitle>By day</CardTitle></CardHeader><Table><THead><tr><TH>Day</TH><TH right>Orders</TH><TH right>Revenue</TH></tr></THead><TBody>{g.by_day.map((r) => <TR key={r.business_day}><TD>{formatDate(r.business_day)}</TD><TD right>{r.orders}</TD><TD right>{formatMoney(r.revenue_minor)}</TD></TR>)}</TBody></Table></Card>
       </div>

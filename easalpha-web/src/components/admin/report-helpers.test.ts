@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildCalendarGrid, columnsFor, flattenRow, flattenRows, hourLabel, marginTone, methodTotalsText, monthLabel, pctOf, revenueLines, shareWidth, shiftMonth,
+  buildCalendarGrid, columnsFor, flattenRow, flattenRows, hourLabel, marginTone, methodTotalsText, monthLabel, pctOf, quantitiesText, quantityByUnit, quantityText, revenueLines, shareWidth, shiftMonth, shownOfText,
   suggestionLabel, suggestionTone, taxAndTips, urgencyLabel, urgencyTone, weekColumn,
 } from "./report-helpers";
 
@@ -110,5 +110,34 @@ describe("CSV flattening", () => {
   it("writes by-method totals largest first", () => {
     expect(methodTotalsText({ cash: 100, bank_transfer: 500 })).toBe("bank transfer Rs 5, cash Rs 1");
     expect(methodTotalsText(null)).toBe("");
+  });
+});
+
+// Report review of 5 Dec 2026: kilograms of a weighed item were added to pieces in "Quantity sold".
+describe("quantities sold by unit", () => {
+  it("adds item rows per unit, never kilograms to pieces", () => {
+    const rows = [{ quantity: 3, unit: "pcs" }, { quantity: 1.25, unit: "kg" }, { quantity: 2 }, { quantity: 0.5, unit: "kg" }];
+    expect(quantityByUnit(rows)).toEqual({ pcs: 5, kg: 1.75 });
+    expect(quantitiesText(quantityByUnit(rows))).toBe("5 pcs · 1.75 kg");
+  });
+
+  it("adds category rows by their per-unit quantities", () => {
+    expect(quantityByUnit([{ quantity: null, quantities: { pcs: 4, kg: 1.5 } }, { quantity: 2, quantities: { pcs: 2 } }])).toEqual({ pcs: 6, kg: 1.5 });
+  });
+
+  it("writes pieces alone as a plain number and a weight with its unit", () => {
+    expect(quantitiesText({ pcs: 12 })).toBe("12");
+    expect(quantitiesText({ kg: 2.5 })).toBe("2.5 kg");
+    expect(quantitiesText({})).toBe("0");
+    expect(quantityText(3, "pcs")).toBe("3");
+    expect(quantityText(0.1 + 0.2, "kg")).toBe("0.3 kg");
+    expect(quantityText(2, undefined)).toBe("2");
+  });
+});
+
+describe("shownOfText", () => {
+  it("says how many rows a cut-short list shows, and nothing when every row is there", () => {
+    expect(shownOfText(200, 340, "discounts")).toBe("Showing the latest 200 of 340 discounts");
+    expect(shownOfText(12, 12, "discounts")).toBe("");
   });
 });

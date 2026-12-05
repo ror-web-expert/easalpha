@@ -529,11 +529,14 @@ export interface ReportOverview {
 }
 export interface ByDayRow { business_day: string; orders: number; revenue_minor: number; discount_minor: number; tax_minor: number }
 export interface ByHourRow { hour: number; orders: number; revenue_minor: number }
-export interface ItemRow { product_id: ID | null; deal_id: ID | null; name: string; quantity: number; revenue_minor: number; discount_minor: number; orders: number }
-export interface CategoryRow { category_id: ID | null; name: string; quantity: number; revenue_minor: number }
+/** revenue_minor is item sales: the lines incl. tax, after discounts, before refunds. quantity is in unit ("pcs", or kg/g for a weighed item). */
+export interface ItemRow { product_id: ID | null; deal_id: ID | null; name: string; unit?: string; quantity: number; revenue_minor: number; discount_minor: number; orders: number }
+/** quantity is null when the category sold in more than one unit; quantities has one figure per unit. */
+export interface CategoryRow { category_id: ID | null; name: string; quantity: number | null; quantities?: Record<string, number>; revenue_minor: number }
 export interface CashierRow { membership_id: ID | null; name: string | null; orders: number; revenue_minor: number; discount_minor: number; voids: number }
 export interface VoidsReport { from: string; to: string; count: number; amount_minor: number; rows: { order_id: ID; label: string; amount_minor: number; reason: string; stock_action: string | null; by: string | null; approved_by: string | null; at: string }[] }
-export interface DiscountsReport { from: string; to: string; count: number; amount_minor: number; by_reason: Record<string, number>; rows: { order_id: ID; label: string; kind: string; value: number; amount_minor: number; reason: string | null; by: string | null; approved_by: string | null; at: string }[] }
+/** count and amount_minor are the discounts given on orders; product_discount_minor the products' own; total_minor both (the overview's Discounts). rows holds the latest rows_shown of count. */
+export interface DiscountsReport { from: string; to: string; count: number; amount_minor: number; product_discount_minor?: number; total_minor?: number; rows_shown?: number; by_reason: Record<string, number>; rows: { order_id: ID; label: string; kind: string; value: number; amount_minor: number; reason: string | null; by: string | null; approved_by: string | null; at: string }[] }
 export interface ModifiedRow { order_id: ID; label: string; status: string; total_minor: number; tickets: { kind: string; at: string; lines: string[] }[] }
 export interface CustomerRow { customer_id: ID; name: string | null; phone: string | null; orders: number; revenue_minor: number; last_order_at: string | null; balance_minor: number | null }
 export interface GrandReport { from: string; to: string; overview: ReportOverview; by_day: ByDayRow[]; items: ItemRow[]; categories: CategoryRow[]; cashiers: CashierRow[]; voids: Omit<VoidsReport, "rows">; discounts: Omit<DiscountsReport, "rows">; shifts: Shift[] }
@@ -833,7 +836,7 @@ export interface BranchCompareRow {
   khata_minor: number; by_type: Record<string, number>; share_percent: number;
 }
 export interface BranchCompare { from: string; to: string; rows: BranchCompareRow[]; total_revenue_minor: number; total_orders: number }
-export interface FoodpandaReport { from: string; to: string; orders: number; paid_orders: number; voided: number; sales_minor: number; commission_minor: number; net_minor: number; by_day: Record<string, number> }
+export interface FoodpandaReport { from: string; to: string; orders: number; paid_orders: number; voided: number; sales_minor: number; gross_minor?: number; refunds_minor?: number; commission_minor: number; net_minor: number; by_day: Record<string, number> }
 export interface AggregatorEvent { id: ID; external_id: string; event: string; status: string; order_id: ID | null; error: string | null; received_at: string }
 export interface FoodpandaSettings { enabled: boolean | string; secret: string | null; secret_plain?: string | null; commission_percent: number | string; auto_accept: boolean | string; branch_id: ID | null; webhook_url?: string; events?: AggregatorEvent[] }
 
@@ -1120,7 +1123,7 @@ export interface MyTill {
 export interface GrandMethodRow { method: string; count: number; amount_minor: number; share_percent: number }
 export interface GrandShare { count: number; amount_minor: number; share_percent: number }
 export interface GrandSpec {
-  from: string; to: string; sales_minor: number; orders: number; methods: GrandMethodRow[]; methods_total_minor: number;
+  from: string; to: string; sales_minor: number; orders: number; methods: GrandMethodRow[]; methods_total_minor: number; collected_minor?: number;
   unpaid: GrandShare; complimentary: GrandShare; account_receipts: { count: number; amount_minor: number; by_method: Record<string, number> }; on_account_minor: number;
 }
 export interface GrandReportFull extends GrandReport { spec: GrandSpec }

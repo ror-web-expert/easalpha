@@ -172,3 +172,40 @@ export function columnsFor(rows: Flat[]): { header: string; key: string }[] {
   rows.forEach((r) => Object.keys(r).forEach((k) => keys.add(k)));
   return [...keys].map((k) => ({ header: k.replace(/_minor$/, "").replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase()), key: k }));
 }
+
+// ---- Quantities sold (Reports::Sales#items and #categories) ----
+// A line's quantity is in its unit: pieces ("pcs"), or the weight of an item sold by weight (kg, g). Pieces and
+// kilograms are never added together; a total is one figure per unit.
+export const PIECES = "pcs";
+
+/** One row's quantity with its unit when it is not pieces: "3" (pieces), "2.5 kg". */
+export function quantityText(quantity: number | null | undefined, unit?: string | null): string {
+  const q = Math.round(Number(quantity ?? 0) * 1000) / 1000;
+  return !unit || unit === PIECES ? String(q) : `${q} ${unit}`;
+}
+
+/** Quantities summed per unit over item rows ({ quantity, unit }) or category rows ({ quantities }). */
+export function quantityByUnit(rows: { quantity?: number | null; unit?: string | null; quantities?: Record<string, number> | null }[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of rows) {
+    const parts = r.quantities ?? { [r.unit || PIECES]: Number(r.quantity ?? 0) };
+    for (const [unit, q] of Object.entries(parts)) out[unit] = Math.round(((out[unit] ?? 0) + Number(q)) * 1000) / 1000;
+  }
+  return out;
+}
+
+/** "12" for pieces alone, "2.5 kg" for one weight unit, "12 pcs · 2.5 kg" when units are mixed, "0" for none. Pieces first. */
+export function quantitiesText(byUnit: Record<string, number> | null | undefined): string {
+  const entries = Object.entries(byUnit ?? {}).sort(([a], [b]) => (a === PIECES ? -1 : b === PIECES ? 1 : a.localeCompare(b)));
+  if (!entries.length) return "0";
+  if (entries.length === 1) return quantityText(entries[0][1], entries[0][0]);
+  return entries.map(([unit, q]) => `${quantityText(q)} ${unit}`).join(" · ");
+}
+
+/** What the item and category reports call their money column: the lines' own prices, not the period's revenue. */
+export const ITEM_SALES_NOTE = "Item sales are the items' prices including tax, after discounts and before refunds, so they do not match Revenue.";
+
+/** "Showing the latest 200 of 340 discounts" when a list is cut short, "" when every row is there. */
+export function shownOfText(shown: number, total: number, noun: string): string {
+  return shown < total ? `Showing the latest ${shown} of ${total} ${noun}` : "";
+}

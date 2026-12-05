@@ -22,7 +22,7 @@ export default function CancelledModifiedPage() {
     ? { name: "cancelled-orders", columns: VOID_COLUMNS, rows: voidExportRows(voids.data?.rows ?? []), footer: voids.data ? [`${voids.data.count} voided orders  |  ${formatMoney(voids.data.amount_minor)}`] : undefined }
     : tab === "modified"
       ? { name: "modified-orders", columns: MODIFIED_COLUMNS, rows: modifiedExportRows(mods), footer: [`${mods.length} orders changed after sending`], landscape: true }
-      : { name: "discounts", columns: DISCOUNT_COLUMNS, rows: discountExportRows(discounts.data?.rows ?? []), footer: discounts.data ? [`${discounts.data.count} discounts  |  ${formatMoney(discounts.data.amount_minor)}`] : undefined };
+      : { name: "discounts", columns: DISCOUNT_COLUMNS, rows: discountExportRows(discounts.data?.rows ?? []), footer: discounts.data ? [`${discounts.data.count} discounts  |  ${formatMoney(discounts.data.amount_minor)}${discounts.data.rows.length < discounts.data.count ? `  |  Listing the latest ${discounts.data.rows.length}` : ""}`] : undefined };
   return (
     <ReportShell icon={Undo2} title="Cancelled & Modified Orders" description="Every cancellation and edit, the theft-and-error report: voided orders with who approved them, orders changed after the kitchen ticket went out, and manual discounts."
       range={range} onRange={setRange} loading={voids.isLoading} error={voids.isError} onRetry={() => voids.refetch()} exportData={exportData}>
