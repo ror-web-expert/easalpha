@@ -232,6 +232,8 @@ Rails.application.routes.draw do
       get "customers/duplicates", to: "customers#duplicates"
       get "customers/:id/adjustments", to: "customer_accounts#adjustments"
       post "customers/:id/adjustments", to: "customer_accounts#create_adjustment"
+      post "customers/:id/charges", to: "customer_accounts#create_charge"
+      post "customers/:id/charges/preview", to: "customer_accounts#preview_charge"
       post "customer_adjustments/:id/reverse", to: "customer_accounts#reverse"
       get "customers/:id/bill.pdf", to: "customer_accounts#bill_pdf", format: false
       get "customers/:id/bill", to: "customer_accounts#bill"

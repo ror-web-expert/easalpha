@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { UserCircle, HandCoins, Pencil, Star, SlidersHorizontal, BookOpen, Landmark } from "lucide-react";
+import { UserCircle, HandCoins, Pencil, Star, SlidersHorizontal, BookOpen, Landmark, ShoppingCart } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Customer, CustomerGroup, CustomerLoyalty, Ledger, OrderSummary, PaymentMethod } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
@@ -16,7 +16,7 @@ import { useList, useSave } from "@/components/admin/crud";
 import { loyaltyKindVariant } from "@/components/admin/phase3";
 import { balanceLabel, balanceVariant } from "@/components/admin/marketing-helpers";
 import {
-  AdjustBalanceDialog, AdjustmentsTable, BillActions, DuplicateWarning, OpeningBalanceDialog, ReverseAdjustmentDialog, useAdjustments, useBusinessToday, type ReversibleAdjustment, KhataLimitField, khataLimitText } from "@/components/admin/customer-accounts";
+  AdjustBalanceDialog, AdjustmentsTable, BillActions, ChargeProductsDialog, DuplicateWarning, OpeningBalanceDialog, ReverseAdjustmentDialog, useAdjustments, useBusinessToday, type ReversibleAdjustment, KhataLimitField, khataLimitText } from "@/components/admin/customer-accounts";
 import { canReverseEntry, cleanPhone, collectionMethods, defaultCollectionMethod, entryDay, entryDetails, entryKindLabel, entryKindVariant, entryRef, isFutureDay, khataLimitError, recordPaymentBody, signedMoney } from "@/components/admin/customer-accounts-helpers";
 import { useCan } from "@/store/auth";
 import { useApproval } from "@/components/approval";
@@ -45,6 +45,7 @@ export default function CustomerDetailPage() {
   const [adjusting, setAdjusting] = useState(false);
   const [adjustingBalance, setAdjustingBalance] = useState(false);
   const [enteringOpening, setEnteringOpening] = useState(false);
+  const [charging, setCharging] = useState(false);
   const [reversing, setReversing] = useState<ReversibleAdjustment | null>(null);
   const { run: runApproval, dialog: approvalDialog } = useApproval();
   const doAdjust = async () => {
@@ -128,6 +129,7 @@ export default function CustomerDetailPage() {
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="secondary" onClick={() => setAdjustingBalance(true)}><SlidersHorizontal className="h-4 w-4" /> Adjust balance</Button>
               <Link href={`/admin/customers/ledger?customer_id=${c.id}`}><Button size="sm" variant="ghost"><BookOpen className="h-4 w-4" /> Open ledger</Button></Link>
+              <Button size="sm" variant="secondary" onClick={() => setCharging(true)}><ShoppingCart className="h-4 w-4" /> Charge products</Button>
             </div>
           </CardHeader>
           <CardBody className="space-y-4">
@@ -268,6 +270,7 @@ export default function CustomerDetailPage() {
           <AdjustBalanceDialog customer={c} open={adjustingBalance} onClose={() => setAdjustingBalance(false)} />
           <OpeningBalanceDialog customer={c} open={enteringOpening} onClose={() => setEnteringOpening(false)} />
           <ReverseAdjustmentDialog adjustment={reversing} onClose={() => setReversing(null)} />
+          <ChargeProductsDialog customer={c} open={charging} onClose={() => setCharging(false)} />
         </>
       ) : null}
       {approvalDialog}

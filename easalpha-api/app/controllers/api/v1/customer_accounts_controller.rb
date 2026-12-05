@@ -8,7 +8,7 @@ module Api
 
       before_action -> { require_permission!(*VIEW) }
       before_action -> { require_module!("customer_accounts") }
-      before_action :read_only_guard!, only: %i[create_adjustment reverse send_bill create_run]
+      before_action :read_only_guard!, only: %i[create_adjustment create_charge reverse send_bill create_run]
 
       # GET /customers/:id/adjustments
       def adjustments
@@ -25,6 +25,23 @@ module Api
         adj = Customers::Accounts.adjust!(customer, kind: params.require(:kind), amount_minor: params.require(:amount_minor), reason: params[:reason], effective_on: params[:effective_on],
                                                     actor: current_membership, approver: approver == current_membership ? nil : approver, branch: current_branch)
         render json: { adjustment: serialize(adj), customer: CustomerSerializers.customer(customer.reload) }, status: :created
+      end
+
+      # POST /customers/:id/charges  { lines: [{ product_id, quantity, variant_id?, notes?, modifiers? }], note?, effective_on?, approver_pin? }
+      # Products put on the customer's khata from the admin: a completed takeaway order paid by the khata method, with no
+      # kitchen ticket (Customers::Charges). Like an adjustment it needs khata.adjust, or a manager's PIN that holds it.
+      def create_charge
+        customer = Customer.active.find(params[:id])
+        approver = require_approval!("khata.adjust")
+        order = Customers::Charges.charge!(customer, lines: params[:lines], note: params[:note], effective_on: params[:effective_on], actor: current_membership,
+                                                     approver: approver == current_membership ? nil : approver, branch: current_branch)
+        render json: { order: OrderSerializers.full(order), customer: CustomerSerializers.customer(customer.reload) }, status: :created
+      end
+
+      # POST /customers/:id/charges/preview  same body: the lines priced, the total and the balance after, nothing saved.
+      def preview_charge
+        customer = Customer.active.find(params[:id])
+        render json: Customers::Charges.preview(customer, lines: params[:lines], effective_on: params[:effective_on], actor: current_membership, branch: current_branch)
       end
 
       # POST /customer_adjustments/:id/reverse  { reason, approver_pin? }

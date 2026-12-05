@@ -5,6 +5,7 @@ import {
   entryDay, entryDetails, entryKindLabel, entryKindVariant, entryRef, importColumns, isAllTime, isApprovalCancelled, isFutureDay, ledgerRows, openingAmount, periodError,
   periodFor, periodLabel, periodQuery, presetOf, runCounts, runStatusLabel, runStatusVariant, sendErrorText, signedAmount, signedMoney, templateCsv, toggleAll, toggleId, triggerLabel,
   billTargets, collectionMethods, defaultCollectionMethod, effectiveDay, IMPORT_COLUMNS, khataLimitError, MIN_KHATA_LIMIT, printIds, recordPaymentBody, templateTable,
+  addChargeLine, chargeLinesBody, chargeProblem, stepChargeLine,
 } from "./customer-accounts-helpers";
 import { businessDayFor } from "@/lib/business-day";
 
@@ -280,5 +281,34 @@ describe("import template", () => {
   it("leaves out the khata columns when customer accounts are off", () => {
     expect(importColumns(false).map((c) => c.key)).not.toContain("opening_balance");
     expect(templateCsv(false).split("\n")[0]).toBe("name,phone,email,company,group,address,notes,room,roll_no,guardian_name,guardian_phone");
+  });
+});
+
+describe("charging products to a khata", () => {
+  const burger = { id: "p1", name: "Burger", base_price_minor: 45_000, active: true };
+  const chai = { id: "p2", name: "Chai", base_price_minor: 8_000, active: true };
+
+  it("adds a product once and counts it up when picked again", () => {
+    let lines = addChargeLine([], burger);
+    lines = addChargeLine(lines, chai);
+    lines = addChargeLine(lines, burger);
+    expect(lines.map((l) => [l.name, l.quantity])).toEqual([["Burger", 2], ["Chai", 1]]);
+    expect(chargeLinesBody(lines)).toEqual([{ product_id: "p1", quantity: 2 }, { product_id: "p2", quantity: 1 }]);
+  });
+
+  it("steps a quantity and removes a line stepped below one", () => {
+    const lines = addChargeLine(addChargeLine([], burger), chai);
+    expect(stepChargeLine(lines, "p1", 1).find((l) => l.product_id === "p1")?.quantity).toBe(2);
+    expect(stepChargeLine(lines, "p2", -1).map((l) => l.name)).toEqual(["Burger"]);
+  });
+
+  it("says why it cannot be saved", () => {
+    expect(chargeProblem([])).toBe("Pick at least one product to charge.");
+    expect(chargeProblem(addChargeLine([], { ...burger, active: false }))).toBe("Burger is switched off. Turn it on in Products first, or remove it from the list.");
+    const ok = addChargeLine([], burger);
+    expect(chargeProblem(ok, { future: true })).toBe("The date cannot be in the future.");
+    expect(chargeProblem(ok, { limitMessage: "past the limit" })).toBe("past the limit");
+    expect(chargeProblem(ok, { previewError: "5 Dec 2026 is locked." })).toBe("5 Dec 2026 is locked.");
+    expect(chargeProblem(ok)).toBeNull();
   });
 });
