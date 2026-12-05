@@ -735,7 +735,8 @@ export interface Delivery {
 }
 export type RiderMovementKind = "issue" | "return" | "spend" | "adjust" | "settle";
 export interface RiderMovement { id: ID; rider_id?: ID; kind: RiderMovementKind; amount_minor: number; reason: string | null; expense_id: ID | null; settlement_id: ID | null; business_day: string; occurred_at: string; by_membership_id: ID | null; balance_minor?: number }
-export interface RiderStatement { rider: Rider; float_minor: number; rows: RiderMovement[] }
+/** opening_minor is what the rider held before `from` (0 without a range); closing_minor the last running balance. */
+export interface RiderStatement { rider: Rider; float_minor: number; opening_minor?: number; closing_minor?: number; rows: RiderMovement[] }
 export interface RiderSettlement {
   id: ID; number: number; label: string; rider_id: ID; rider_name: string; shift_id: ID | null; deliveries_count: number; cash_collected_minor: number; float_held_minor: number; spent_minor: number;
   expected_minor: number; handed_in_minor: number; difference_minor: number; note: string | null; settled_by_membership_id: ID | null; settled_at: string;

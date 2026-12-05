@@ -8,11 +8,11 @@ import type { Rider, RiderMovementKind, RiderSettlement, RiderStatement, Settlem
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
-import { exportTablePdf } from "@/lib/pdf";
+import { exportTablePdf, rangeLabel, slugify } from "@/lib/pdf";
 import { useCan } from "@/store/auth";
 import { Cards, DateRangePicker, FilterBar, PageHeader, type DateRange } from "@/components/admin/page";
 import { CategoryOptions, MOVEMENT_LABELS, movementVariant, useExpenseCategories, useRiders } from "@/components/admin/delivery";
-import { RIDER_PERMS, lifetimeRemaining } from "@/components/admin/riders-helpers";
+import { RIDER_PERMS, lifetimeRemaining, vaultStatementPdf } from "@/components/admin/riders-helpers";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyRow, EmptyState, Field, Input, Loading, MoneyInput, Select, Stat, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 
@@ -52,13 +52,20 @@ export default function RiderVaultPage() {
   };
   const rows = statement.data?.rows ?? [];
   const totalFloat = all.reduce((a, r) => a + r.float_minor, 0);
+  const ranged = !!(range.from && range.to);
+  const opening = statement.data?.opening_minor ?? 0;
   const exportPdf = () => {
-    if (!rider) return;
+    if (!rider || !statement.data) return;
+    const pdf = vaultStatementPdf(statement.data, { ranged, fromLabel: formatDate(range.from), label: (k) => MOVEMENT_LABELS[k] ?? titleCase(k), when: formatDateTime, money: formatMoney });
     exportTablePdf({
-      title: `Rider Vault statement: ${rider.name}`, subtitle: range.from && range.to ? `${range.from} to ${range.to}` : "All movements",
+      title: `Rider Vault statement: ${rider.name}`, subtitle: ranged ? rangeLabel(range.from, range.to) : "All movements",
       columns: [{ header: "When", key: "when" }, { header: "Movement", key: "kind" }, { header: "Reason", key: "reason" }, { header: "Amount", key: "amount", align: "right" }, { header: "Balance", key: "balance", align: "right" }],
-      rows: rows.map((m) => ({ when: formatDateTime(m.occurred_at), kind: MOVEMENT_LABELS[m.kind] ?? titleCase(m.kind), reason: m.reason ?? "", amount: formatMoney(m.kind === "settle" ? -m.amount_minor : m.amount_minor), balance: formatMoney(m.balance_minor ?? 0) })),
-      footer: [`Float held now: ${formatMoney(rider.float_minor)}`], filename: `rider-vault-${rider.name.toLowerCase().replace(/\s+/g, "-")}.pdf`,
+      rows: pdf.rows,
+      footer: [
+        ranged ? `Brought forward ${formatMoney(pdf.opening)} · Movements ${formatMoney(pdf.moved)} · Held on ${formatDate(range.to)}: ${formatMoney(pdf.closing)}` : `Balance after the last movement: ${formatMoney(pdf.closing)}`,
+        `Float held now: ${formatMoney(rider.float_minor)}`,
+      ],
+      filename: `rider-vault-${slugify(rider.name, `rider-${rider.id.slice(0, 8)}`)}${ranged ? `-${range.from}-${range.to}` : ""}.pdf`,
     });
   };
   return (
@@ -72,7 +79,7 @@ export default function RiderVaultPage() {
         <SummaryCard label="Float held by all riders" value={formatMoney(totalFloat)} sub={`${all.filter((r) => r.float_minor > 0).length} riders holding cash`} tone="warning" />
         <SummaryCard label={rider ? `${rider.name} holds` : "Rider float"} value={formatMoney(rider?.float_minor ?? 0)} sub={rider?.temporary ? lifetimeRemaining(rider) : rider ? titleCase(rider.status) : "Pick a rider"} tone={rider && rider.float_minor > 0 ? "info" : "neutral"} />
         <SummaryCard label="Open deliveries" value={rider?.open_deliveries ?? 0} sub="Not yet delivered or failed" tone="neutral" />
-        <SummaryCard label="Movements shown" value={rows.length} sub={range.from && range.to ? `${range.from} to ${range.to}` : "All time"} tone="neutral" />
+        <SummaryCard label="Movements shown" value={rows.length} sub={ranged ? `${rangeLabel(range.from, range.to)} · brought forward ${formatMoney(opening)}` : "All time"} tone="neutral" />
       </Cards>
       <FilterBar>
         <Select className="w-auto min-w-56" value={riderId} onChange={(e) => setRiderId(e.target.value)} aria-label="Rider">
@@ -119,6 +126,15 @@ export default function RiderVaultPage() {
                         </TR>
                       );
                     }) : <EmptyRow colSpan={5}>No movements{range.from && range.to ? " in this range" : " yet"}. Issue float to start the statement.</EmptyRow>}
+                    {ranged && statement.data ? (
+                      <TR>
+                        <TD className="text-fg-secondary">Before {formatDate(range.from)}</TD>
+                        <TD><Badge variant="neutral">Brought forward</Badge></TD>
+                        <TD className="text-fg-secondary">Held before this range</TD>
+                        <TD right />
+                        <TD right className="font-medium">{formatMoney(opening)}</TD>
+                      </TR>
+                    ) : null}
                   </TBody>
                 </Table>
               )}

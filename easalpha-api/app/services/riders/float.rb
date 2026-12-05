@@ -33,15 +33,23 @@ module Riders
       end
     end
 
-    # Statement of the float: movements in order with a running balance.
+    # Statement of the float: movements in order with a running balance. With a date range the balance starts from
+    # what the rider held before `from` (opening_minor, printed as Brought forward), so the last balance is what the
+    # rider held at the end of `to` rather than the sum of the movements inside the range.
     def statement(rider, from: nil, to: nil)
-      scope = RiderCashMovement.where(rider_id: rider.id).order(:occurred_at, :created_at)
-      scope = scope.where(business_day: from..to) if from && to
+      all = RiderCashMovement.where(rider_id: rider.id)
+      scope = all.order(:occurred_at, :created_at)
+      scope = scope.where(business_day: from..) if from
+      scope = scope.where(business_day: ..to) if to
+      opening = from ? signed_sum(all.where(business_day: ...from)) : 0
       rows = scope.map { |m| { id: m.id, kind: m.kind, amount_minor: m.amount_minor, reason: m.reason, business_day: m.business_day, occurred_at: m.occurred_at, by_membership_id: m.by_membership_id, expense_id: m.expense_id, settlement_id: m.settlement_id } }
-      balance = 0
+      balance = opening
       rows.each { |r| balance += r[:kind] == "settle" ? -r[:amount_minor] : r[:amount_minor]; r[:balance_minor] = balance }
-      { rider: DeliverySerializers.rider(rider), float_minor: rider.float_minor, rows: rows }
+      { rider: DeliverySerializers.rider(rider), float_minor: rider.float_minor, opening_minor: opening, closing_minor: balance, rows: rows }
     end
+
+    # Settle rows store the float taken back as a positive amount; every other kind is stored with its sign.
+    def signed_sum(scope) = scope.sum(Arel.sql("CASE WHEN kind = 'settle' THEN -amount_minor ELSE amount_minor END")).to_i
 
     PAYABLE = %w[draft held placed preparing ready served dispatched].freeze
 
