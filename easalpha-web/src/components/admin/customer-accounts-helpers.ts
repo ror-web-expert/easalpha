@@ -235,6 +235,21 @@ export function billLines(b: { brought_forward_minor: number; totals: LedgerTota
   return lines;
 }
 
+/** The API's period totals worked out from entries (the all-time ledger has none): each kind on its own line, payments
+ *  and refunds positive, so billLines over them adds up to the balance. Opening balances, adjustments and reversals
+ *  are adjustments; money paid to the customer is paid out, not a charge; a refund is not a payment. */
+export function ledgerTotalsFrom(entries: { kind: string; amount_minor: number }[]): LedgerTotals {
+  const sum = (kinds: string[]) => entries.filter((e) => kinds.includes(e.kind)).reduce((a, e) => a + e.amount_minor, 0);
+  return { charges_minor: sum(["charge"]), payments_minor: -sum(["payment"]), refunds_minor: -sum(["refund"]), paid_out_minor: sum(["paid_out"]), adjustments_minor: sum(ADJUSTMENT_KINDS) };
+}
+
+/** A balance in words for a printed statement: "Rs 1,200 to receive", "Rs 500 in credit" or "Settled". */
+export function balanceWords(minor: number, currency?: string): string {
+  if (minor > 0) return `${formatMoney(minor, currency)} to receive`;
+  if (minor < 0) return `${formatMoney(-minor, currency)} in credit`;
+  return "Settled";
+}
+
 export function amountDue(closingMinor: number): number { return Math.max(0, closingMinor); }
 
 /** The sentence at the end of a bill. */
