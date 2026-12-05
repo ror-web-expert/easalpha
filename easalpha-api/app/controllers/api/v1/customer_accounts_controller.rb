@@ -14,7 +14,10 @@ module Api
       def adjustments
         customer = Customer.find(params[:id])
         rows = CustomerAdjustment.where(customer_id: customer.id).includes(:reverses, :reversal).order(created_at: :desc)
-        render json: { data: rows.map { |a| serialize(a) }, open_opening: Customers::Accounts.open_opening(customer).first&.then { |a| serialize(a) } }
+        # first_entry_on: the day of the customer's first ledger entry, so an old balance can be dated before it.
+        first = Customers::Ledger.entries(customer, items: false).first
+        render json: { data: rows.map { |a| serialize(a) }, open_opening: Customers::Accounts.open_opening(customer).first&.then { |a| serialize(a) },
+                       first_entry_on: first && (first[:date] || first[:business_day]) }
       end
 
       # POST /customers/:id/adjustments  { kind: opening|adjustment, amount_minor (signed), reason, effective_on?, approver_pin? }

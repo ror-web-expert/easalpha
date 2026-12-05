@@ -96,6 +96,31 @@ RSpec.describe "Customer accounts", type: :request do
     end
   end
 
+  describe "old balance (opening) dating" do
+    it "tells the first entry's day and takes an old balance dated on a closed day, while a correction there is refused" do
+      s = student!
+      get "/api/v1/customers/#{s[:id]}/adjustments", headers: headers
+      expect(json[:first_entry_on]).to be_nil
+      khata_sale!(s[:id])
+      get "/api/v1/customers/#{s[:id]}/adjustments", headers: headers
+      expect(json[:first_entry_on]).to eq(today.to_s)
+
+      old_day = today - 10
+      within(biz) { DayClose.create!(branch_id: Branch.first.id, business_day: old_day, locked_at: Time.current) }
+      api_post "/api/v1/customers/#{s[:id]}/adjustments", { kind: "adjustment", amount_minor: 100, reason: "fee", effective_on: old_day.to_s }, headers: headers
+      expect(response).to have_http_status(:conflict)
+      expect(json[:error][:code]).to eq("day.locked")
+      expect(json[:error][:message]).to include("reopen")
+      api_post "/api/v1/customers/#{s[:id]}/adjustments", { kind: "opening", amount_minor: 6_000, reason: "Register", effective_on: old_day.to_s }, headers: headers
+      expect(response).to have_http_status(:created)
+      get "/api/v1/customers/#{s[:id]}/ledger", headers: headers
+      expect(json[:entries].first[:kind]).to eq("opening")
+      expect(json[:first_entry_on]).to be_nil # only the adjustments list carries it
+      get "/api/v1/customers/#{s[:id]}/adjustments", headers: headers
+      expect(json[:first_entry_on]).to eq(old_day.to_s)
+    end
+  end
+
   describe "opening balance and adjustments" do
     it "enters an opening balance on create, refuses a second one, adjusts both ways with a reason, reverses, and keeps rows insert-only" do
       s = student!(opening_balance_minor: 300_000, opening_reason: "Carried over from the register")
@@ -306,7 +331,7 @@ RSpec.describe "Customer accounts", type: :request do
       # Re-import: matched by roll number, the opening balance is not entered twice.
       api_post "/api/v1/customers/import", { data: "name,roll_no,opening_balance,room\nHamza Raza,R-13,999,14\n" }, headers: headers
       expect(json).to include(created: 0, updated: 1, openings: 0)
-      expect(json[:error_rows].first[:error]).to include("already has an opening balance")
+      expect(json[:error_rows].first[:error]).to include("already has an old balance")
       expect(within(biz) { Customer.find_by(member_no: "R-13").room }).to eq("14")
     end
 

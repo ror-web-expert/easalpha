@@ -195,7 +195,7 @@ module Api
             end
             if opening && opening != 0
               if Customers::Accounts.open_opening(c).exists?
-                errors << { line: i + 2, error: "#{c.name} already has an opening balance; it was not changed" }
+                errors << { line: i + 2, error: "#{c.name} already has an old balance; it was not changed" }
               else
                 Customers::Accounts.adjust!(c, kind: "opening", amount_minor: opening, reason: "Opening balance (import)", effective_on: day, actor: current_membership, branch: current_branch)
                 outcome[:opening] = true

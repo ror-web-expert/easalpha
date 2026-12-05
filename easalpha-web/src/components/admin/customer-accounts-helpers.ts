@@ -70,6 +70,16 @@ export function effectiveDay(value: string, today: string): string | undefined {
   return value && value < today ? value : undefined;
 }
 
+/** The day an old balance (from the paper register) defaults to: the day before the customer's first ledger entry, so
+ *  the ledger starts with it; today when they have no entries yet. Never after today. */
+export function oldBalanceDay(firstEntryOn: string | null | undefined, today: string): string {
+  if (!firstEntryOn) return today;
+  const d = new Date(`${firstEntryOn}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  const before = d.toISOString().slice(0, 10);
+  return before < today ? before : today;
+}
+
 /**
  * K6, contracts#8: the body of Record payment. Money that came on an earlier day (a bank transfer seen late) goes as
  * received_on, and only for a user who may adjust accounts (khata.adjust, which the API checks too); today or blank is
@@ -136,22 +146,24 @@ export function balanceText(minor: number, currency?: string): string {
 
 export const ADJUSTMENT_KINDS = ["opening", "adjustment", "reversal"];
 
-export function entryKindLabel(kind: string): string {
+/** amountMinor tells a correction that adds to what the customer owes ("Charge added") from one that takes off it
+ *  ("Credit given"); without it a correction reads "Charge / credit". */
+export function entryKindLabel(kind: string, amountMinor?: number): string {
   switch (kind) {
     case "charge": return "On account";
     case "payment": return "Payment";
     case "refund": return "Refund";
     case "paid_out": return "Paid out";
-    case "opening": return "Opening balance";
-    case "adjustment": return "Adjustment";
+    case "opening": return "Old balance";
+    case "adjustment": return amountMinor === undefined ? "Charge / credit" : amountMinor < 0 ? "Credit given" : "Charge added";
     case "reversal": return "Reversal";
     default: return kind.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
   }
 }
 
 /** The same kinds as the customer reads them on a bill. */
-export function billEntryLabel(kind: string): string {
-  return kind === "charge" ? "Purchase" : kind === "paid_out" ? "Paid to you" : entryKindLabel(kind);
+export function billEntryLabel(kind: string, amountMinor?: number): string {
+  return kind === "charge" ? "Purchase" : kind === "paid_out" ? "Paid to you" : entryKindLabel(kind, amountMinor);
 }
 
 export function entryKindVariant(kind: string): BadgeVariant {

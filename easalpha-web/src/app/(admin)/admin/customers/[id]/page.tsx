@@ -126,7 +126,7 @@ export default function CustomerDetailPage() {
           <CardHeader className="flex-wrap">
             <CardTitle className="flex items-center gap-2"><Landmark className="h-4 w-4 text-fg-secondary" /> Account</CardTitle>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" onClick={() => setAdjustingBalance(true)}><SlidersHorizontal className="h-4 w-4" /> Adjust balance</Button>
+              <Button size="sm" variant="secondary" onClick={() => setAdjustingBalance(true)}><SlidersHorizontal className="h-4 w-4" /> Add charge / credit</Button>
               <Link href={`/admin/customers/ledger?customer_id=${c.id}`}><Button size="sm" variant="ghost"><BookOpen className="h-4 w-4" /> Open ledger</Button></Link>
             </div>
           </CardHeader>
@@ -137,20 +137,20 @@ export default function CustomerDetailPage() {
                 <div className="flex items-center gap-2"><span className="text-xl font-bold tabular text-heading">{formatMoney(Math.abs(c.balance_minor))}</span><Badge variant={balanceVariant(c.balance_minor)}>{balanceLabel(c.balance_minor)}</Badge></div>
               </div>
               <div>
-                <Label>Opening balance</Label>
+                <Label>Old balance (from register)</Label>
                 {adjustments.isLoading ? <span className="text-sm text-fg-muted">Loading</span> : opening ? (
                   <div className="text-sm">
                     <span className="font-semibold tabular">{formatMoney(Math.abs(opening.amount_minor))}</span>
                     <span className="ml-1 text-fg-secondary">{opening.amount_minor < 0 ? "paid in advance" : "owed"} · {formatDate(opening.effective_on)} · <span className="font-mono text-xs">{opening.label}</span></span>
                   </div>
-                ) : <Button size="sm" variant="soft" onClick={() => setEnteringOpening(true)}>Enter opening balance</Button>}
+                ) : <Button size="sm" variant="soft" onClick={() => setEnteringOpening(true)}>Enter old balance</Button>}
               </div>
             </div>
             <div>
               <Label>Bill</Label>
               <BillActions customer={c} picker />
             </div>
-            {adjustmentRows.length ? <AdjustmentsTable rows={adjustmentRows} onReverse={(x) => setReversing(x)} /> : <p className="text-sm text-fg-muted">No opening balance or adjustments yet.</p>}
+            {adjustmentRows.length ? <AdjustmentsTable rows={adjustmentRows} onReverse={(x) => setReversing(x)} /> : <p className="text-sm text-fg-muted">No old balance, charges or credits yet.</p>}
           </CardBody>
         </Card>
       ) : null}
@@ -167,7 +167,7 @@ export default function CustomerDetailPage() {
               {ledger.data?.entries.length ? [...ledger.data.entries].reverse().map((e) => (
                 <TR key={`${e.kind}-${e.ref}`} onClick={e.order_id ? () => setSelected(e.order_id!) : undefined} className={e.reversed ? "text-fg-muted" : undefined}>
                   <TD className="whitespace-nowrap text-fg-secondary" title={formatDateTime(e.at)}>{formatDate(entryDay(e))}</TD>
-                  <TD className="whitespace-nowrap"><Badge variant={entryKindVariant(e.kind)}>{entryKindLabel(e.kind)}</Badge>{e.reversed ? <Badge variant="outline" className="ml-1.5">Reversed</Badge> : null}</TD>
+                  <TD className="whitespace-nowrap"><Badge variant={entryKindVariant(e.kind)}>{entryKindLabel(e.kind, e.amount_minor)}</Badge>{e.reversed ? <Badge variant="outline" className="ml-1.5">Reversed</Badge> : null}</TD>
                   <TD className="font-mono text-xs">{entryRef(e) || "-"}</TD>
                   <TD className="max-w-80 truncate text-fg-secondary" title={entryDetails(e)}>{entryDetails(e) || "-"}</TD>
                   <TD right className={cn(e.reversed && "line-through", !e.reversed && (e.amount_minor < 0 ? "text-success" : "text-danger"))}>{signedMoney(e.amount_minor)}</TD>
@@ -266,7 +266,7 @@ export default function CustomerDetailPage() {
       {khata ? (
         <>
           <AdjustBalanceDialog customer={c} open={adjustingBalance} onClose={() => setAdjustingBalance(false)} />
-          <OpeningBalanceDialog customer={c} open={enteringOpening} onClose={() => setEnteringOpening(false)} />
+          <OpeningBalanceDialog customer={c} open={enteringOpening} onClose={() => setEnteringOpening(false)} firstEntryOn={adjustments.data?.first_entry_on} />
           <ReverseAdjustmentDialog adjustment={reversing} onClose={() => setReversing(null)} />
         </>
       ) : null}

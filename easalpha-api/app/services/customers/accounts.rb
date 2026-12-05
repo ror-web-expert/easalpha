@@ -9,17 +9,19 @@ module Customers
     def adjust!(customer, kind:, amount_minor:, reason:, actor:, branch:, approver: nil, effective_on: nil)
       BusinessModules.require!(customer.business, "customer_accounts")
       raise Api::Errors::BadRequest.new("adjustment.kind", "Kind must be opening or adjustment") unless kind.to_s.in?(%w[opening adjustment])
-      raise Api::Errors::Conflict.new("khata.walk_in", "The walk-in customer has no account") if customer.is_walk_in
+      raise Api::Errors::Conflict.new("khata.walk_in", "The walk-in customer has no khata. Pick a named customer") if customer.is_walk_in
       amount = Integer(amount_minor.to_s, exception: false)
-      raise Api::Errors::BadRequest.new("adjustment.amount", "Enter an amount other than zero") if amount.nil? || amount.zero?
+      raise Api::Errors::BadRequest.new("adjustment.amount", "Enter an amount more than zero") if amount.nil? || amount.zero?
       raise Api::Errors::BadRequest.new("adjustment.reason", "A reason is required") if reason.to_s.strip.blank?
       today = branch.business_day_for(Time.current)
       on = effective_on.present? ? Date.parse(effective_on.to_s) : today
       raise Api::Errors::BadRequest.new("adjustment.date", "The date cannot be in the future") if on > today
-      # The statement day and the voucher day (today) are both closed to new money once locked.
-      [ on, today ].uniq.each { |d| raise Api::Errors::Conflict.new("day.locked", "#{d} is locked. A manager must reopen it first.") if DayClose.locked?(branch.id, d) }
-      if kind.to_s == "opening" && open_opening(customer).exists?
-        raise Api::Errors::Conflict.new("khata.opening_exists", "#{customer.name} already has an opening balance. Reverse it first, or enter an adjustment.")
+      # The statement day and the voucher day (today) are both closed to new money once locked. An old balance from the
+      # paper register is not money taken on its day (its voucher is dated today), so only today's lock applies to it.
+      days = kind.to_s == "opening" ? [ today ] : [ on, today ].uniq
+      days.each { |d| raise Api::Errors::Conflict.new("day.locked", "#{d.strftime('%-d %b %Y')} is closed. A manager must reopen that day first, or pick another date.") if DayClose.locked?(branch.id, d) }
+      if kind.to_s == "opening" && (existing = open_opening(customer).first)
+        raise Api::Errors::Conflict.new("khata.opening_exists", "#{customer.name} already has an old balance (#{existing.label}). A customer has only one: reverse that entry first to enter it again, or use Add charge / credit.")
       end
       record!(customer, kind: kind.to_s, amount: amount, reason: reason.to_s.strip, actor: actor, approver: approver, branch: branch, on: on, today: today)
     end
@@ -63,7 +65,7 @@ module Customers
       counter = adj.kind == "opening" ? "3010" : (adj.amount_minor.positive? ? "4100" : "4900")
       lines = adj.amount_minor.positive? ? [ { account: "1100", debit_minor: amount }, { account: counter, credit_minor: amount } ] : [ { account: counter, debit_minor: amount }, { account: "1100", credit_minor: amount } ]
       Finance::Journal.post!(business_day: adj.business_day, lines: lines, ref: adj, branch_id: adj.branch_id,
-                             description: "#{adj.kind == 'opening' ? 'Opening balance' : 'Account adjustment'} #{adj.customer.name}: #{adj.reason}")
+                             description: "#{adj.kind == 'opening' ? 'Old balance' : 'Account adjustment'} #{adj.customer.name}: #{adj.reason}")
     end
   end
 end

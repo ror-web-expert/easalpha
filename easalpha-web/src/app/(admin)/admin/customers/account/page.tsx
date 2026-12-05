@@ -63,7 +63,7 @@ export default function CustomerAccountPage() {
                   {recent.length ? recent.map((e) => (
                     <TR key={`${e.kind}-${e.ref}`} className={e.reversed ? "text-fg-muted" : undefined}>
                       <TD className="whitespace-nowrap text-fg-secondary" title={formatDateTime(e.at)}>{formatDate(entryDay(e))}</TD>
-                      <TD className="whitespace-nowrap"><Badge variant={entryKindVariant(e.kind)}>{entryKindLabel(e.kind)}</Badge>{e.reversed ? <Badge variant="outline" className="ml-1.5">Reversed</Badge> : null}</TD>
+                      <TD className="whitespace-nowrap"><Badge variant={entryKindVariant(e.kind)}>{entryKindLabel(e.kind, e.amount_minor)}</Badge>{e.reversed ? <Badge variant="outline" className="ml-1.5">Reversed</Badge> : null}</TD>
                       <TD className="font-mono text-xs">{entryRef(e) || "-"}</TD>
                       <TD className="max-w-80 truncate text-fg-secondary" title={entryDetails(e)}>{entryDetails(e) || "-"}</TD>
                       <TD right className={cn(e.reversed && "line-through", !e.reversed && (e.amount_minor < 0 ? "text-success" : "text-danger"))}>{signedMoney(e.amount_minor)}</TD>

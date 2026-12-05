@@ -15,7 +15,7 @@ import { useApproval } from "@/components/approval";
 import { Badge, Button, ConfirmDialog, Dialog, EmptyRow, ErrorState, Field, Input, Loading, MoneyInput, Select, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import {
   accountPhones, balanceText, billEntryLabel, billFileName, billLines, closingMessage, duplicateQuery, effectiveDay, entryDay, entryDetails, entryKindLabel, entryKindVariant, isApprovalCancelled,
-  isFutureDay, khataLimitError, MIN_KHATA_LIMIT, openingAmount, periodError, periodFor, periodLabel, periodQuery, presetOf, runStatusLabel, runStatusVariant, sendErrorText, signedAmount, signedMoney,
+  isFutureDay, khataLimitError, oldBalanceDay, MIN_KHATA_LIMIT, openingAmount, periodError, periodFor, periodLabel, periodQuery, presetOf, runStatusLabel, runStatusVariant, sendErrorText, signedAmount, signedMoney,
   type Direction, type DuplicateFields, type Period, type PeriodPreset,
 } from "./customer-accounts-helpers";
 
@@ -140,7 +140,7 @@ export function useBusinessToday(): string {
 export function useAdjustments(customerId: string | null | undefined, enabled = true) {
   return useQuery({
     queryKey: ["customer_adjustments", customerId],
-    queryFn: () => api<{ data: CustomerAdjustment[]; open_opening: CustomerAdjustment | null }>(`/customers/${customerId}/adjustments`),
+    queryFn: () => api<{ data: CustomerAdjustment[]; open_opening: CustomerAdjustment | null; first_entry_on?: string | null }>(`/customers/${customerId}/adjustments`),
     enabled: !!customerId && enabled,
   });
 }
@@ -161,24 +161,29 @@ export function AdjustBalanceDialog({ customer, open, onClose }: { customer: Acc
   const save = async () => {
     const out = await submit(
       (pin) => api<AdjustmentResult>(`/customers/${customer.id}/adjustments`, { method: "POST", body: { kind: "adjustment", amount_minor: signed, reason: reason.trim(), effective_on: effectiveDay(on, today), approver_pin: pin } }),
-      { label: `${direction === "increase" ? "Increase" : "Decrease"} ${customer.name}'s balance by ${formatMoney(amount)}`, success: "Balance adjusted", failure: "Could not adjust the balance" },
+      direction === "increase"
+        ? { label: `Charge ${formatMoney(amount)} to ${customer.name}'s khata`, success: `Charge of ${formatMoney(amount)} added to ${customer.name}'s khata`, failure: "Could not add the charge" }
+        : { label: `Give ${customer.name} a credit of ${formatMoney(amount)}`, success: `Credit of ${formatMoney(amount)} given to ${customer.name}`, failure: "Could not give the credit" },
     );
     if (out) { refresh(); onClose(); }
   };
   return (
     <>
-      <Dialog open={open} onClose={onClose} title="Adjust balance" size="sm"
-        description={`${customer.name}: ${balanceText(customer.balance_minor)}. The change is saved with your name and the reason. A mistake is reversed, not edited.`}
-        footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={amount <= 0 || !reason.trim() || future} onClick={save}>Save adjustment</Button></>}>
+      <Dialog open={open} onClose={onClose} title="Add charge / credit" size="sm"
+        description={`${customer.name}: ${balanceText(customer.balance_minor)}. For money not rung up at the till, such as a mess fee (charge) or an agreed discount (credit). It shows on the ledger and the bill with the reason. A mistake is reversed, not edited.`}
+        footer={<>
+          {!busy && (amount <= 0 || !reason.trim()) ? <span className="mr-auto text-xs text-fg-muted">{amount <= 0 ? "Enter an amount." : "Enter a reason."}</span> : null}
+          <Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={amount <= 0 || !reason.trim() || future} onClick={save}>{direction === "increase" ? "Save charge" : "Save credit"}</Button>
+        </>}>
         <div className="space-y-3">
-          <Field label="Change">
+          <Field label="Type">
             <Select value={direction} onChange={(e) => setDirection(e.target.value as Direction)}>
-              <option value="increase">Increase: the customer owes more</option>
-              <option value="decrease">Decrease: the customer owes less</option>
+              <option value="increase">Charge: add to what they owe</option>
+              <option value="decrease">Credit: take off what they owe</option>
             </Select>
           </Field>
           <Field label="Amount"><MoneyInput value={amount} onChange={(v) => setAmount(Math.abs(v))} min={0} autoFocus /></Field>
-          <Field label="Reason" hint="Required. Shown on the ledger and the bill."><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Charged twice, mess fee, discount agreed" /></Field>
+          <Field label="Reason" hint="Required. Shown on the ledger and the bill."><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={direction === "increase" ? "Mess fee for November" : "Discount agreed, charged twice"} /></Field>
           <Field label="Date" error={future ? "The date cannot be in the future" : undefined}><Input type="date" value={on || today} max={today} onChange={(e) => setOn(e.target.value)} /></Field>
           {amount > 0 ? <p className="text-xs text-fg-muted">Balance after: <span className="font-medium text-fg tabular">{balanceText(customer.balance_minor + signed)}</span></p> : null}
         </div>
@@ -188,40 +193,47 @@ export function AdjustBalanceDialog({ customer, open, onClose }: { customer: Acc
   );
 }
 
-export function OpeningBalanceDialog({ customer, open, onClose }: { customer: AccountCustomer | null; open: boolean; onClose: () => void }) {
+/** The old balance from the paper register. firstEntryOn (the customer's first ledger entry) dates it the day before,
+ *  so the ledger starts with it instead of showing it among later entries. */
+export function OpeningBalanceDialog({ customer, open, onClose, firstEntryOn }: { customer: AccountCustomer | null; open: boolean; onClose: () => void; firstEntryOn?: string | null }) {
   const [amount, setAmount] = useState(0);
   const [advance, setAdvance] = useState(false);
-  const [reason, setReason] = useState("Opening balance");
-  const [on, setOn] = useState(""); // blank means today, as in AdjustBalanceDialog
-  useEffect(() => { if (open) { setAmount(0); setAdvance(false); setReason("Opening balance"); setOn(""); } }, [open]);
+  const [reason, setReason] = useState(OLD_BALANCE_REASON);
   const today = useBusinessToday();
+  const defaultOn = oldBalanceDay(firstEntryOn, today);
+  const [on, setOn] = useState(""); // blank means the default day
+  useEffect(() => { if (open) { setAmount(0); setAdvance(false); setReason(OLD_BALANCE_REASON); setOn(""); } }, [open]);
+  const day = on || defaultOn;
   const { submit, busy, dialog } = usePinRetry();
   const refresh = useRefreshAccounts();
   if (!customer) return null;
   const signed = openingAmount(amount, advance);
-  const future = isFutureDay(on, today);
+  const future = isFutureDay(day, today);
   const save = async () => {
     const out = await submit(
-      (pin) => api<AdjustmentResult>(`/customers/${customer.id}/adjustments`, { method: "POST", body: { kind: "opening", amount_minor: signed, reason: reason.trim() || "Opening balance", effective_on: effectiveDay(on, today), approver_pin: pin } }),
-      { label: `Opening balance ${formatMoney(amount)}${advance ? " in advance" : ""} for ${customer.name}`, success: "Opening balance saved", failure: "Could not save the opening balance" },
+      (pin) => api<AdjustmentResult>(`/customers/${customer.id}/adjustments`, { method: "POST", body: { kind: "opening", amount_minor: signed, reason: reason.trim() || OLD_BALANCE_REASON, effective_on: effectiveDay(day, today), approver_pin: pin } }),
+      { label: `Old balance ${formatMoney(amount)}${advance ? " paid in advance" : ""} for ${customer.name}`, success: `Old balance of ${formatMoney(amount)} saved for ${customer.name}`, failure: "Could not save the old balance" },
     );
     if (out) { refresh(); onClose(); }
   };
   return (
     <>
-      <Dialog open={open} onClose={onClose} title="Opening balance" size="sm"
-        description={`What ${customer.name} already owed before this system, for example from the paper register. A customer has one opening balance; reverse it to enter it again.`}
-        footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={amount <= 0 || future} onClick={save}>Save opening balance</Button></>}>
+      <Dialog open={open} onClose={onClose} title="Old balance (from register)" size="sm"
+        description={`What ${customer.name} already owed before you started using EasAlpha, for example from the paper register. Enter it once; to change it, reverse it and enter it again.`}
+        footer={<>
+          {!busy && amount <= 0 ? <span className="mr-auto text-xs text-fg-muted">Enter an amount.</span> : null}
+          <Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={amount <= 0 || future} onClick={save}>Save old balance</Button>
+        </>}>
         <div className="space-y-3">
           <Field label="Amount"><MoneyInput value={amount} onChange={(v) => setAmount(Math.abs(v))} min={0} autoFocus /></Field>
           <Field label="This amount is">
             <Select value={advance ? "advance" : "owes"} onChange={(e) => setAdvance(e.target.value === "advance")}>
-              <option value="owes">Owed by the customer</option>
-              <option value="advance">Paid in advance by the customer</option>
+              <option value="owes">They owe you this</option>
+              <option value="advance">They paid you this in advance</option>
             </Select>
           </Field>
           <Field label="Reason"><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
-          <Field label="Date" hint="The day the balance counts from." error={future ? "The date cannot be in the future" : undefined}><Input type="date" value={on || today} max={today} onChange={(e) => setOn(e.target.value)} /></Field>
+          <Field label="Date" hint={firstEntryOn && defaultOn < today ? `Set to the day before their first entry (${formatDate(firstEntryOn)}), so the ledger starts with it.` : "The day the balance counts from."} error={future ? "The date cannot be in the future" : undefined}><Input type="date" value={day} max={today} onChange={(e) => setOn(e.target.value)} /></Field>
           {amount > 0 ? <p className="text-xs text-fg-muted">Balance after: <span className="font-medium text-fg tabular">{balanceText(customer.balance_minor + signed)}</span></p> : null}
         </div>
       </Dialog>
@@ -229,6 +241,8 @@ export function OpeningBalanceDialog({ customer, open, onClose }: { customer: Ac
     </>
   );
 }
+
+const OLD_BALANCE_REASON = "Old balance from register";
 
 /** What a reversal needs to know about the row it undoes; a ledger entry or an adjustment both fit. */
 export interface ReversibleAdjustment { id: string; label?: string | null; kind: string; amount_minor: number; reason?: string | null }
@@ -243,7 +257,7 @@ export function ReverseAdjustmentDialog({ adjustment, onClose }: { adjustment: R
     if (!a) return;
     const out = await submit(
       (pin) => api<AdjustmentResult>(`/customer_adjustments/${a.id}/reverse`, { method: "POST", body: { reason: reason.trim(), approver_pin: pin } }),
-      { label: `Reverse ${a.label ?? entryKindLabel(a.kind)} (${signedMoney(a.amount_minor)})`, success: "Reversed", failure: "Could not reverse" },
+      { label: `Reverse ${a.label ?? entryKindLabel(a.kind, a.amount_minor)} (${signedMoney(a.amount_minor)})`, success: "Reversed", failure: "Could not reverse" },
     );
     if (out) { refresh(); onClose(); }
   };
@@ -255,7 +269,7 @@ export function ReverseAdjustmentDialog({ adjustment, onClose }: { adjustment: R
         {a ? (
           <div className="space-y-3">
             <div className="rounded-xl bg-muted px-3 py-2 text-sm">
-              <div className="flex items-center justify-between gap-3"><span className="font-medium">{entryKindLabel(a.kind)}</span><span className="font-semibold tabular">{signedMoney(a.amount_minor)}</span></div>
+              <div className="flex items-center justify-between gap-3"><span className="font-medium">{entryKindLabel(a.kind, a.amount_minor)}</span><span className="font-semibold tabular">{signedMoney(a.amount_minor)}</span></div>
               {a.reason ? <div className="mt-0.5 text-fg-secondary">{a.reason}</div> : null}
             </div>
             <Field label="Why is it being reversed?" hint="Required."><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Entered twice, wrong customer" autoFocus /></Field>
@@ -277,12 +291,12 @@ export function AdjustmentsTable({ rows, onReverse }: { rows: CustomerAdjustment
           <TR key={a.id} className={a.reversed ? "text-fg-muted" : undefined}>
             <TD className="whitespace-nowrap text-fg-secondary">{formatDate(a.effective_on)}</TD>
             <TD className="font-mono text-xs">{a.label}</TD>
-            <TD className="whitespace-nowrap"><Badge variant={entryKindVariant(a.kind)}>{entryKindLabel(a.kind)}</Badge>{a.reversed ? <Badge variant="outline" className="ml-1.5">Reversed{a.reversed_by_label ? ` by ${a.reversed_by_label}` : ""}</Badge> : null}</TD>
+            <TD className="whitespace-nowrap"><Badge variant={entryKindVariant(a.kind)}>{entryKindLabel(a.kind, a.amount_minor)}</Badge>{a.reversed ? <Badge variant="outline" className="ml-1.5">Reversed{a.reversed_by_label ? ` by ${a.reversed_by_label}` : ""}</Badge> : null}</TD>
             <TD className="max-w-80 truncate" title={a.reason}>{a.kind === "reversal" && a.reverses_label ? <span className="mr-1 font-mono text-xs text-fg-muted">{a.reverses_label}:</span> : null}{a.reason}</TD>
             <TD right className={cn("font-medium", a.reversed && "line-through", !a.reversed && (a.amount_minor < 0 ? "text-success" : "text-danger"))}>{signedMoney(a.amount_minor)}</TD>
             <TD right>{onReverse && a.kind !== "reversal" && !a.reversed ? <Button size="sm" variant="ghost" onClick={() => onReverse(a)}>Reverse</Button> : null}</TD>
           </TR>
-        )) : <EmptyRow colSpan={6}>No opening balance or adjustments yet.</EmptyRow>}
+        )) : <EmptyRow colSpan={6}>No old balance, charges or credits yet.</EmptyRow>}
       </TBody>
     </Table>
   );
@@ -496,7 +510,7 @@ export function BillDocument({ bill, className }: { bill: CustomerBill; classNam
                   <tr key={`${e.ref}-${i}`} className="border-b align-top last:border-b-0">
                     <td className="whitespace-nowrap py-2 pr-2 text-fg-secondary">{formatDate(entryDay(e))}</td>
                     <td className="py-2 pr-2">
-                      <div className="font-medium">{billEntryLabel(e.kind)}{e.order_label ? <span className="ml-1.5 font-mono text-xs text-fg-muted">{e.order_label}</span> : e.label ? <span className="ml-1.5 font-mono text-xs text-fg-muted">{e.label}</span> : null}{e.reversed ? <span className="ml-1.5 text-xs text-fg-muted">(reversed)</span> : null}</div>
+                      <div className="font-medium">{billEntryLabel(e.kind, e.amount_minor)}{e.order_label ? <span className="ml-1.5 font-mono text-xs text-fg-muted">{e.order_label}</span> : e.label ? <span className="ml-1.5 font-mono text-xs text-fg-muted">{e.label}</span> : null}{e.reversed ? <span className="ml-1.5 text-xs text-fg-muted">(reversed)</span> : null}</div>
                       {detail ? <div className="text-xs text-fg-secondary">{detail}</div> : null}
                     </td>
                     <td className={cn("whitespace-nowrap py-2 text-right font-medium tabular", e.amount_minor < 0 && "text-success")}>{signedMoney(e.amount_minor, cur)}</td>

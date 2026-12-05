@@ -44,7 +44,7 @@ function exportRow(r: LedgerRow): Record<string, string> {
   }
   const e = r.entry;
   return {
-    date: formatDate(entryDay(e)), at: formatDateTime(e.at), business_day: formatDate(e.business_day), kind: entryKindLabel(e.kind), ref: entryRef(e), details: detailsOf(e), method: methodOf(e),
+    date: formatDate(entryDay(e)), at: formatDateTime(e.at), business_day: formatDate(e.business_day), kind: entryKindLabel(e.kind, e.amount_minor), ref: entryRef(e), details: detailsOf(e), method: methodOf(e),
     status: e.reversed ? "Reversed" : "", amount: signedMoney(e.amount_minor), balance: formatMoney(e.balance_minor),
   };
 }
@@ -86,7 +86,7 @@ function LedgerScreen() {
   const walkIn = !!c?.is_walk_in;
   return (
     <>
-      <PageHeader icon={BookOpen} title="Customer Ledger" description="Purchases on account, payments, refunds, opening balances and adjustments, with the running balance and how old the open amount is." actions={c ? <>
+      <PageHeader icon={BookOpen} title="Customer Ledger" description="Purchases on account, payments, refunds, old balances, charges and credits, with the running balance and how old the open amount is." actions={c ? <>
         <Button variant="secondary" disabled={!rows.length} onClick={() => downloadCsv(fileBase, columns, exportRows)}><Download className="h-4 w-4" /> CSV</Button>
         <Button variant="secondary" disabled={!rows.length} onClick={exportPdf}><FileText className="h-4 w-4" /> PDF</Button>
         <Link href={`/admin/customers/${c.id}`}><Button variant="secondary">Open customer</Button></Link>
@@ -109,10 +109,10 @@ function LedgerScreen() {
           {!walkIn ? (
             <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 px-5 py-3">
               <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="secondary" onClick={() => setAdjusting(true)}><SlidersHorizontal className="h-4 w-4" /> Adjust balance</Button>
+                <Button size="sm" variant="secondary" onClick={() => setAdjusting(true)}><SlidersHorizontal className="h-4 w-4" /> Add charge / credit</Button>
                 {openOpening ? (
-                  <span className="text-xs text-fg-muted">Opening balance {formatMoney(Math.abs(openOpening.amount_minor))}{openOpening.amount_minor < 0 ? " in advance" : ""} on {formatDate(openOpening.effective_on)} ({openOpening.label})</span>
-                ) : adjustments.data ? <Button size="sm" variant="secondary" onClick={() => setOpening(true)}>Opening balance</Button> : null}
+                  <span className="text-xs text-fg-muted">Old balance {formatMoney(Math.abs(openOpening.amount_minor))}{openOpening.amount_minor < 0 ? " in advance" : ""} on {formatDate(openOpening.effective_on)} ({openOpening.label})</span>
+                ) : adjustments.data ? <Button size="sm" variant="secondary" onClick={() => setOpening(true)}>Old balance (from register)</Button> : null}
               </div>
               {billPeriod ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -146,7 +146,7 @@ function LedgerScreen() {
               ) : (
                 <TR key={`${r.entry.kind}-${r.entry.ref}`} onClick={r.entry.order_id ? () => setSelected(r.entry.order_id!) : undefined} className={r.entry.reversed ? "text-fg-muted" : undefined}>
                   <TD className="whitespace-nowrap text-fg-secondary" title={formatDateTime(r.entry.at)}>{formatDate(entryDay(r.entry))}</TD>
-                  <TD className="whitespace-nowrap"><Badge variant={entryKindVariant(r.entry.kind)}>{entryKindLabel(r.entry.kind)}</Badge>{r.entry.reversed ? <Badge variant="outline" className="ml-1.5">Reversed</Badge> : null}</TD>
+                  <TD className="whitespace-nowrap"><Badge variant={entryKindVariant(r.entry.kind)}>{entryKindLabel(r.entry.kind, r.entry.amount_minor)}</Badge>{r.entry.reversed ? <Badge variant="outline" className="ml-1.5">Reversed</Badge> : null}</TD>
                   <TD className="whitespace-nowrap font-mono text-xs">{entryRef(r.entry) || "-"}</TD>
                   <TD className="max-w-96 truncate text-fg-secondary" title={detailsOf(r.entry)}>{detailsOf(r.entry) || "-"}</TD>
                   <TD className="whitespace-nowrap text-fg-secondary">{methodOf(r.entry) || "-"}</TD>
@@ -159,7 +159,7 @@ function LedgerScreen() {
             </TBody>
           </Table>
           <AdjustBalanceDialog customer={c} open={adjusting} onClose={() => setAdjusting(false)} />
-          <OpeningBalanceDialog customer={c} open={opening} onClose={() => setOpening(false)} />
+          <OpeningBalanceDialog customer={c} open={opening} onClose={() => setOpening(false)} firstEntryOn={adjustments.data?.first_entry_on} />
           <ReverseAdjustmentDialog adjustment={reversing} onClose={() => setReversing(null)} />
         </>
       ) : null}

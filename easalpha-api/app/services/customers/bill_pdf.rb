@@ -12,7 +12,7 @@ module Customers
     LINE = "D9DEE5".freeze
 
     KIND_LABEL = { "charge" => "Purchase", "payment" => "Payment", "refund" => "Refund", "paid_out" => "Paid to customer",
-                   "opening" => "Opening balance", "adjustment" => "Adjustment", "reversal" => "Reversal" }.freeze
+                   "opening" => "Old balance", "adjustment" => "Adjustment", "reversal" => "Reversal" }.freeze
 
     def self.render(bills) = new(Array(bills)).render
 
@@ -30,6 +30,12 @@ module Customers
 
     # A purchase line charges only what went on the account; when the order was part paid another way, it says so
     # (it listed the whole order beside a smaller charge).
+    # A correction reads by its direction: "Charge added" when the customer owes more, "Credit given" when less.
+    def self.kind_label(e)
+      return e[:amount_minor].to_i.negative? ? "Credit given" : "Charge added" if e[:kind] == "adjustment"
+      KIND_LABEL.fetch(e[:kind], e[:kind].to_s.humanize)
+    end
+
     def self.charge_details(e)
       total = e[:order_total_minor].to_i
       other = total - e[:amount_minor].to_i
@@ -171,7 +177,7 @@ module Customers
       when "payment" then [ "Payment", e[:method_name], e[:reference].presence ].compact.join(", ")
       when "refund" then [ "Refund #{e[:order_label]}", e[:reason].presence ].compact.join(": ")
       when "reversal" then [ "Reversal of #{e[:reverses_label]}", e[:reason].presence ].compact.join(": ")
-      else [ KIND_LABEL.fetch(e[:kind], e[:kind].to_s.humanize), e[:reason].presence ].compact.join(": ")
+      else [ self.class.kind_label(e), e[:reason].presence ].compact.join(": ")
       end
     end
 

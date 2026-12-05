@@ -39,8 +39,8 @@ describe("balance dates around midnight", () => {
     const date = screen.getByDisplayValue("2026-10-12");
     expect(date).toHaveAttribute("max", "2026-10-12");
     await user.type(screen.getByRole("spinbutton"), "100");
-    await user.type(screen.getByPlaceholderText("Charged twice, mess fee, discount agreed"), "Mess fee");
-    await user.click(screen.getByRole("button", { name: "Save adjustment" }));
+    await user.type(screen.getByPlaceholderText("Mess fee for November"), "Mess fee");
+    await user.click(screen.getByRole("button", { name: "Save charge" }));
     await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
     expect(postedBody()).toMatchObject({ kind: "adjustment", amount_minor: 10_000, reason: "Mess fee" });
     expect(postedBody().effective_on).toBeUndefined();
@@ -51,14 +51,14 @@ describe("balance dates around midnight", () => {
     const user = userEvent.setup();
     withClient(<AdjustBalanceDialog customer={customer} open onClose={() => {}} />);
     await user.type(screen.getByRole("spinbutton"), "100");
-    await user.type(screen.getByPlaceholderText("Charged twice, mess fee, discount agreed"), "Mess fee");
+    await user.type(screen.getByPlaceholderText("Mess fee for November"), "Mess fee");
     const date = screen.getByDisplayValue("2026-10-12");
     fireEvent.change(date, { target: { value: "2026-10-13" } });
     expect(screen.getByText("The date cannot be in the future")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save adjustment" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save charge" })).toBeDisabled();
     fireEvent.change(date, { target: { value: "2026-10-10" } });
     expect(screen.queryByText("The date cannot be in the future")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Save adjustment" }));
+    await user.click(screen.getByRole("button", { name: "Save charge" }));
     await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
     expect(postedBody().effective_on).toBe("2026-10-10");
   });
@@ -75,10 +75,22 @@ describe("balance dates around midnight", () => {
     withClient(<OpeningBalanceDialog customer={customer} open onClose={() => {}} />);
     expect(screen.getByDisplayValue("2026-10-12")).toHaveAttribute("max", "2026-10-12");
     await user.type(screen.getByRole("spinbutton"), "2500");
-    await user.click(screen.getByRole("button", { name: "Save opening balance" }));
+    await user.click(screen.getByRole("button", { name: "Save old balance" }));
     await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
     expect(postedBody()).toMatchObject({ kind: "opening", amount_minor: 250_000 });
     expect(postedBody().effective_on).toBeUndefined();
+  });
+
+  it("dates an old balance the day before the customer's first entry, so the ledger starts with it", async () => {
+    vi.setSystemTime(new Date(2026, 11, 5, 14, 0));
+    const user = userEvent.setup();
+    withClient(<OpeningBalanceDialog customer={customer} open onClose={() => {}} firstEntryOn="2026-11-03" />);
+    expect(screen.getByDisplayValue("2026-11-02")).toBeInTheDocument();
+    expect(screen.getByText(/day before their first entry/)).toBeInTheDocument();
+    await user.type(screen.getByRole("spinbutton"), "6000");
+    await user.click(screen.getByRole("button", { name: "Save old balance" }));
+    await waitFor(() => expect(api).toHaveBeenCalledTimes(1));
+    expect(postedBody()).toMatchObject({ kind: "opening", amount_minor: 600_000, effective_on: "2026-11-02", reason: "Old balance from register" });
   });
 });
 

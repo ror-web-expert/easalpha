@@ -43,7 +43,7 @@ export default function CustomerLedgerReportPage() {
       exportData={{
         name: picked ? `customer-ledger-${picked.khata_no ?? slugify(picked.name, picked.id.slice(0, 8))}` : "customer-ledger", subtitle: picked ? [picked.name, picked.phone, picked.khata_no ? `Khata ${picked.khata_no}` : null, "All entries"].filter(Boolean).join(" · ") : undefined,
         columns: [{ header: "When", key: "at" }, { header: "Business day", key: "day" }, { header: "Entry", key: "kind" }, { header: "Reference", key: "ref" }, { header: "Debit", key: "debit", align: "right" }, { header: "Credit", key: "credit", align: "right" }, { header: "Balance", key: "balance", align: "right" }],
-        rows: entries.map((e) => ({ at: formatDateTime(e.at), day: formatDate(entryDay(e)), kind: entryKindLabel(e.kind), ref: entryRef(e), debit: e.amount_minor > 0 ? formatMoney(e.amount_minor) : "", credit: e.amount_minor < 0 ? formatMoney(-e.amount_minor) : "", balance: formatMoney(e.balance_minor) })),
+        rows: entries.map((e) => ({ at: formatDateTime(e.at), day: formatDate(entryDay(e)), kind: entryKindLabel(e.kind, e.amount_minor), ref: entryRef(e), debit: e.amount_minor > 0 ? formatMoney(e.amount_minor) : "", credit: e.amount_minor < 0 ? formatMoney(-e.amount_minor) : "", balance: formatMoney(e.balance_minor) })),
         footer: ledger.data ? [
           lines.map((l) => `${l.label} ${formatMoney(l.amount_minor)}`).join(" · "),
           `Debits ${formatMoney(debits)} · Credits ${formatMoney(credits)} · Balance ${balanceWords(ledger.data.balance_minor)}`,
@@ -88,7 +88,7 @@ export default function CustomerLedgerReportPage() {
                 <TBody>{entries.map((e, i) => (
                   <TR key={`${e.ref}-${i}`}>
                     <TD className="text-fg-secondary">{formatDateTime(e.at)}</TD>
-                    <TD><Badge variant={entryKindVariant(e.kind)}>{entryKindLabel(e.kind)}</Badge>{e.method ? <span className="ml-2 text-xs text-fg-muted">{titleCase(e.method)}</span> : null}</TD>
+                    <TD><Badge variant={entryKindVariant(e.kind)}>{entryKindLabel(e.kind, e.amount_minor)}</Badge>{e.method ? <span className="ml-2 text-xs text-fg-muted">{titleCase(e.method)}</span> : null}</TD>
                     <TD className="font-mono text-fg-secondary">{e.order_label ?? e.number ?? "-"}{e.reference ? <span className="ml-1 font-sans text-xs text-fg-muted">{e.reference}</span> : null}</TD>
                     <TD right className={e.amount_minor > 0 ? "text-danger" : "text-fg-muted"}>{e.amount_minor > 0 ? formatMoney(e.amount_minor) : "-"}</TD>
                     <TD right className={e.amount_minor < 0 ? "text-success" : "text-fg-muted"}>{e.amount_minor < 0 ? formatMoney(-e.amount_minor) : "-"}</TD>

@@ -33,7 +33,7 @@ const blank = (): Form => ({
   name: "", phone: "+92", email: "", company: "", group_id: "", credit_limit_minor: null, whatsapp_opt_in: true, notes: "",
   room: "", member_no: "", guardian_name: "", guardian_phone: "", notify_guardian: false,
   // opening_on blank means today: the date field shows the branch's business day, and only a past day is sent.
-  opening_minor: 0, opening_advance: false, opening_reason: "Opening balance", opening_on: "",
+  opening_minor: 0, opening_advance: false, opening_reason: "Old balance from register", opening_on: "",
 });
 type StatusTab = "" | "active" | "pending_approval" | "deactivated";
 
@@ -71,10 +71,10 @@ export default function CustomersPage() {
       name: form.name.trim(), phone: cleanPhone(form.phone), email: form.email.trim() || null, company: form.company, group_id: form.group_id || null,
       credit_limit_minor: form.credit_limit_minor, whatsapp_opt_in: form.whatsapp_opt_in, notes: form.notes,
       room: form.room.trim() || null, member_no: form.member_no.trim() || null, guardian_name: form.guardian_name.trim() || null, guardian_phone: cleanPhone(form.guardian_phone), notify_guardian: form.notify_guardian,
-      ...(opening ? { opening_balance_minor: opening, opening_reason: form.opening_reason.trim() || "Opening balance", opening_on: effectiveDay(form.opening_on, today) } : {}),
+      ...(opening ? { opening_balance_minor: opening, opening_reason: form.opening_reason.trim() || "Old balance from register", opening_on: effectiveDay(form.opening_on, today) } : {}),
     };
     const out = await submit((pin) => api<Customer>("/customers", { method: "POST", body: { ...body, approver_pin: pin } }),
-      { label: opening ? `Opening balance ${formatMoney(Math.abs(opening))}${opening < 0 ? " in advance" : ""} for ${body.name}` : `Add customer ${body.name}`, success: "Customer added", failure: "Could not save the customer" });
+      { label: opening ? `Old balance ${formatMoney(Math.abs(opening))}${opening < 0 ? " in advance" : ""} for ${body.name}` : `Add customer ${body.name}`, success: "Customer added", failure: "Could not save the customer" });
     if (!out) return;
     ["customers", "ledger_summary", "customer_status_counts", "customer_search", "customer_bills"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
     setForm(null);
@@ -167,13 +167,13 @@ export default function CustomersPage() {
             {khata ? <KhataLimitField className="sm:col-span-2" value={form.credit_limit_minor} onChange={(v) => setForm({ ...form, credit_limit_minor: v })} /> : null}
             {khata ? (
               <div className="rounded-xl border px-4 py-3 sm:col-span-2">
-                <div className="mb-2 text-sm font-semibold text-heading">Opening balance</div>
+                <div className="mb-2 text-sm font-semibold text-heading">Old balance (from register)</div>
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="Opening balance (already owes)" hint="From the paper register. Leave blank if none."><MoneyInput value={form.opening_minor} min={0} onChange={(v) => setForm({ ...form, opening_minor: Math.abs(v) })} /></Field>
+                  <Field label="Amount" hint="What they already owed before EasAlpha, from the paper register. Leave blank if none."><MoneyInput value={form.opening_minor} min={0} onChange={(v) => setForm({ ...form, opening_minor: Math.abs(v) })} /></Field>
                   <Field label="This amount is">
                     <Select value={form.opening_advance ? "advance" : "owes"} onChange={(e) => setForm({ ...form, opening_advance: e.target.value === "advance" })}>
-                      <option value="owes">Owed by the customer</option>
-                      <option value="advance">Paid in advance</option>
+                      <option value="owes">They owe you this</option>
+                      <option value="advance">They paid you this in advance</option>
                     </Select>
                   </Field>
                   {form.opening_minor > 0 ? (

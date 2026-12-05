@@ -4,8 +4,7 @@ import {
   ALL_TIME, accountPhones, amountDue, balanceText, billEntryLabel, billFileName, billLines, canReverseEntry, cleanPhone, closingFrom, closingMessage, duplicateQuery,
   entryDay, entryDetails, entryKindLabel, entryKindVariant, entryRef, importColumns, isAllTime, isApprovalCancelled, isFutureDay, ledgerRows, openingAmount, periodError,
   periodFor, periodLabel, periodQuery, presetOf, runCounts, runStatusLabel, runStatusVariant, sendErrorText, signedAmount, signedMoney, templateCsv, toggleAll, toggleId, triggerLabel,
-  billTargets, collectionMethods, defaultCollectionMethod, effectiveDay, IMPORT_COLUMNS, khataLimitError, MIN_KHATA_LIMIT, printIds, recordPaymentBody, templateTable,
-} from "./customer-accounts-helpers";
+  billTargets, collectionMethods, defaultCollectionMethod, effectiveDay, IMPORT_COLUMNS, khataLimitError, MIN_KHATA_LIMIT, printIds, recordPaymentBody, templateTable, oldBalanceDay } from "./customer-accounts-helpers";
 import { businessDayFor } from "@/lib/business-day";
 
 const today = new Date(2026, 9, 12); // 12 Oct 2026
@@ -100,7 +99,15 @@ describe("signed amounts", () => {
 describe("ledger rows", () => {
   it("labels every kind for staff and for the bill", () => {
     expect(entryKindLabel("charge")).toBe("On account");
-    expect(entryKindLabel("opening")).toBe("Opening balance");
+    expect(entryKindLabel("opening")).toBe("Old balance");
+    expect(oldBalanceDay("2026-11-03", "2026-12-05")).toBe("2026-11-02");
+    expect(oldBalanceDay("2026-12-01", "2026-12-05")).toBe("2026-11-30");
+    expect(oldBalanceDay("2026-12-05", "2026-12-05")).toBe("2026-12-04");
+    expect(oldBalanceDay(null, "2026-12-05")).toBe("2026-12-05");
+    expect(entryKindLabel("adjustment", 5_000)).toBe("Charge added");
+    expect(entryKindLabel("adjustment", -5_000)).toBe("Credit given");
+    expect(entryKindLabel("adjustment")).toBe("Charge / credit");
+    expect(billEntryLabel("adjustment", -100)).toBe("Credit given");
     expect(entryKindLabel("reversal")).toBe("Reversal");
     expect(entryKindLabel("something_new")).toBe("Something new");
     expect(billEntryLabel("charge")).toBe("Purchase");
