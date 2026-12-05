@@ -43,3 +43,27 @@ describe("Shift sales, refunds and net sales", () => {
     expect(within(bilal).getByText("Net sales").nextSibling?.textContent).toBe(formatMoney(9_280));
   });
 });
+
+// Report review of 5 Dec 2026: the overview's Discounts include the products' own discounts, which have no row among
+// the discounts given on orders; the card lists both and their total, which is the overview's figure.
+describe("Grand report discounts and item sales", () => {
+  it("shows discounts given on orders, product discounts and a total that matches the overview", () => {
+    const g = { ...grand([]), discounts: { count: 2, amount_minor: 7_000, product_discount_minor: 800, total_minor: 7_800, by_reason: { Regular: 7_000 } } } as unknown as GrandReport;
+    g.overview.discount_minor = 7_800;
+    render(<GrandSections g={g} heading={false} />);
+    expect(screen.getByText("Discounts given on orders").nextSibling?.textContent).toBe(`2 · ${formatMoney(7_000)}`);
+    expect(screen.getByText("Product discounts").nextSibling?.textContent).toBe(formatMoney(800));
+    expect(screen.getByText("Total discounts").nextSibling?.textContent).toBe(formatMoney(7_800));
+  });
+
+  it("labels the item and category money as item sales and keeps kilograms apart from pieces", () => {
+    const g = { ...grand([]), items: [{ product_id: "p1", deal_id: null, name: "Mutton Karahi", unit: "kg", quantity: 1.5, revenue_minor: 450_000, discount_minor: 0, orders: 1 }],
+                categories: [{ category_id: "c1", name: "Mains", quantity: null, quantities: { pcs: 2, kg: 1.5 }, revenue_minor: 540_000 }] } as GrandReport;
+    render(<GrandSections g={g} heading={false} />);
+    expect(screen.getByText("Mutton Karahi").nextSibling?.textContent).toBe("1.5 kg");
+    expect(screen.getByText("Mains").nextSibling?.textContent).toBe("2 pcs · 1.5 kg");
+    expect(screen.getAllByRole("columnheader", { name: "Item sales" })).toHaveLength(2);
+    const top = screen.getByText("Top items").closest("div")?.parentElement as HTMLElement;
+    expect(within(top).getAllByRole("columnheader").map((c) => c.textContent)).toEqual(["Item", "Qty", "Item sales"]);
+  });
+});

@@ -3,16 +3,23 @@ module Reports
   module Scheduled
     module_function
 
-    def text_for(schedule, as_of: Date.current)
-      from, to = schedule.period(as_of)
-      branch = schedule.branch || Branch.active.order(is_main: :desc).first
+    def branch_for(schedule) = schedule.branch || Branch.active.order(is_main: :desc).first
+
+    # The day a run reports from: the branch's current business day (its own time zone and day end), not the server's
+    # UTC date, so a run at 03:00 in Pakistan reports the day that just ended.
+    def as_of_for(schedule, now = Time.current) = branch_for(schedule).business_day_for(now)
+
+    def text_for(schedule, as_of: nil)
+      branch = branch_for(schedule)
+      from, to = schedule.period(as_of || branch.business_day_for(Time.current))
       business = branch.business
       range = from == to ? from.to_s : "#{from} to #{to}"
       lines = [ "#{business.name}, #{branch.name}: #{schedule.name} (#{range})" ]
       case schedule.kind
       when "daily_summary", "sales", "grand"
         o = Reports::Sales.new(branch: branch, from: from, to: to).overview
-        lines << "Orders #{o[:orders]}, net sales Rs #{fmt(o[:revenue_minor])}, discounts Rs #{fmt(o[:discount_minor])}, tax Rs #{fmt(o[:tax_minor])}"
+        # Revenue as the Sales report shows it: what the orders came to (tax, service charge and tips included), less refunds.
+        lines << "Orders #{o[:orders]}, sales Rs #{fmt(o[:revenue_minor])} (incl. tax, service and tips, after refunds), discounts Rs #{fmt(o[:discount_minor])}, tax Rs #{fmt(o[:tax_minor])}"
         lines << "Average order Rs #{fmt(o[:average_order_minor])}" if o[:average_order_minor]
         if schedule.kind == "grand"
           o.each { |k, v| lines << "#{k.to_s.tr('_', ' ')}: #{v.is_a?(Hash) ? v.map { |a, b| "#{a} #{b.is_a?(Integer) ? fmt(b) : b}" }.join(', ') : v}" if k.to_s.start_with?("by_") }
@@ -41,9 +48,15 @@ module Reports
       lines.join("\n")
     end
 
-    def fmt(minor) = ((minor || 0) / 100.0).round.to_s.reverse.scan(/\d{1,3}/).join(",").reverse
+    # Whole rupees with thousands commas; a negative amount (a day of more refunds than sales) keeps its minus sign.
+    def fmt(minor)
+      rupees = ((minor || 0) / 100.0).round
+      digits = rupees.abs.to_s.reverse.scan(/\d{1,3}/).join(",").reverse
+      rupees.negative? ? "-#{digits}" : digits
+    end
 
-    def deliver!(schedule, as_of: Date.current)
+    def deliver!(schedule, as_of: nil)
+      as_of ||= as_of_for(schedule)
       text = text_for(schedule, as_of: as_of)
       sent = []
       schedule.recipients.each do |to|

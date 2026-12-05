@@ -11,7 +11,8 @@ module Reports
       taken = Revenue.period(branch: branch, from: from, to: to).grouped(:taken_by_membership_id).transform_values { |r| { orders: r[:orders], amount_minor: r[:revenue_minor] } }
       collected = payments.group(:received_by_membership_id).pluck(Arel.sql("received_by_membership_id, count(*), sum(amount_minor)")).to_h { |m, c, t| [ m, { payments: c, amount_minor: t.to_i } ] }
       by_method = payments.group(:received_by_membership_id, :method_code).sum(:amount_minor).each_with_object(Hash.new { |h, k| h[k] = {} }) { |((m, code), v), h| h[m][code] = v }
-      drawers = PaymentAccount.active.where(kind: "drawer").where.not(cashier_membership_id: nil).group(:cashier_membership_id).sum(:current_balance_minor)
+      # The branch's own tills only.
+      drawers = PaymentAccount.active.where(branch_id: branch.id, kind: "drawer").where.not(cashier_membership_id: nil).group(:cashier_membership_id).sum(:current_balance_minor)
       shifts = Shift.where(branch_id: branch.id, business_day: from..to)
       settled = shifts.where(settlement_status: "settled").group(:cashier_membership_id).count
       unsettled = shifts.where(status: "closed", settlement_status: "pending").group(:cashier_membership_id).count

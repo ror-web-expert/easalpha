@@ -39,16 +39,27 @@ module Reports
       (0..23).map { |h| { hour: h, orders: rows.dig(h, :orders) || 0, revenue_minor: rows.dig(h, :revenue_minor) || 0 } }
     end
 
+    # A line's quantity is in its unit: pieces, or the weight of an item sold by weight (kg, g). Quantities in
+    # different units are never added together.
+    PIECES = "pcs".freeze
+
+    # revenue_minor here is the lines' own total: item sales including exclusive tax, after discounts and before any
+    # refund, so it does not match the period's revenue (Reports::Revenue).
     def items(limit: 50)
-      rows = sold_lines.group(:product_id, :deal_id, :name_snapshot).pluck(Arel.sql("product_id, deal_id, name_snapshot, sum(quantity), sum(line_total_minor), sum(line_discount_minor), count(distinct order_id)"))
-      rows.map { |pid, did, name, qty, total, disc, orders| { product_id: pid, deal_id: did, name: name, quantity: qty.to_f, revenue_minor: total.to_i, discount_minor: disc.to_i, orders: orders } }
+      rows = sold_lines.group(:product_id, :deal_id, :name_snapshot, :unit).pluck(Arel.sql("product_id, deal_id, name_snapshot, unit, sum(quantity), sum(line_total_minor), sum(line_discount_minor), count(distinct order_id)"))
+      rows.map { |pid, did, name, unit, qty, total, disc, orders| { product_id: pid, deal_id: did, name: name, unit: unit.presence || PIECES, quantity: qty.to_f, revenue_minor: total.to_i, discount_minor: disc.to_i, orders: orders } }
           .sort_by { |r| -r[:revenue_minor] }.first(limit)
     end
 
+    # Per category: the quantities by unit (quantity only when the category sold in one unit) and item sales as in items.
     def categories
       rows = sold_lines.joins("LEFT JOIN products ON products.id = order_items.product_id").joins("LEFT JOIN categories ON categories.id = products.category_id")
-                       .group("categories.id", "categories.name").pluck(Arel.sql("categories.id, coalesce(categories.name, 'Deals and open items'), sum(order_items.quantity), sum(order_items.line_total_minor)"))
-      rows.map { |id, name, qty, total| { category_id: id, name: name, quantity: qty.to_f, revenue_minor: total.to_i } }.sort_by { |r| -r[:revenue_minor] }
+                       .group("categories.id", "categories.name", "order_items.unit")
+                       .pluck(Arel.sql("categories.id, coalesce(categories.name, 'Deals and open items'), order_items.unit, sum(order_items.quantity), sum(order_items.line_total_minor)"))
+      rows.group_by { |id, name, *| [ id, name ] }.map do |(id, name), rs|
+        quantities = rs.each_with_object(Hash.new(0)) { |(_, _, unit, qty, _), h| h[unit.presence || PIECES] += qty.to_f }
+        { category_id: id, name: name, quantity: quantities.size == 1 ? quantities.values.first : nil, quantities: {}.merge(quantities), revenue_minor: rs.sum { |r| r[4].to_i } }
+      end.sort_by { |r| -r[:revenue_minor] }
     end
 
     def cashiers
@@ -71,12 +82,20 @@ module Reports
         rows: rows.map { |v| { order_id: v.order_id, label: v.order.label, amount_minor: v.amount_minor, reason: v.reason, stock_action: v.stock_action, by: names[v.by_membership_id]&.user&.name, approved_by: names[v.approved_by_membership_id]&.user&.name, at: v.voided_at } } }
     end
 
-    # The discounts of the period's sales, the overview's discount figure.
+    # The discounts of the period's sales. The rows are the discounts given on orders (by hand, coupons, vouchers,
+    # loyalty); a discount set on the product itself has no row, so it is product_discount_minor, and with it
+    # total_minor is the overview's discount figure. Only the latest ROW_LIMIT rows are listed (rows_shown of count).
+    ROW_LIMIT = 200
+
     def discounts
       rows = DiscountApplied.joins(:order).merge(paid).includes(:order).order(created_at: :desc)
-      names = Membership.unscoped.includes(:user).where(id: rows.map { |d| [ d.applied_by_membership_id, d.approved_by_membership_id ] }.flatten.compact.uniq).index_by(&:id)
-      { count: rows.count, amount_minor: rows.sum(:amount_minor), by_reason: rows.reorder(nil).group(:reason).sum(:amount_minor),
-        rows: rows.first(200).map { |d| { order_id: d.order_id, label: d.order.label, kind: d.kind, value: d.value.to_f, amount_minor: d.amount_minor, reason: d.reason, by: names[d.applied_by_membership_id]&.user&.name, approved_by: names[d.approved_by_membership_id]&.user&.name, at: d.created_at } } }
+      listed = rows.first(ROW_LIMIT)
+      names = Membership.unscoped.includes(:user).where(id: listed.map { |d| [ d.applied_by_membership_id, d.approved_by_membership_id ] }.flatten.compact.uniq).index_by(&:id)
+      given = rows.sum(:amount_minor)
+      total = revenue.totals[:discount_minor]
+      { count: rows.count, amount_minor: given, product_discount_minor: total - given, total_minor: total, by_reason: rows.reorder(nil).group(:reason).sum(:amount_minor),
+        rows_shown: listed.size,
+        rows: listed.map { |d| { order_id: d.order_id, label: d.order.label, kind: d.kind, value: d.value.to_f, amount_minor: d.amount_minor, reason: d.reason, by: names[d.applied_by_membership_id]&.user&.name, approved_by: names[d.approved_by_membership_id]&.user&.name, at: d.created_at } } }
     end
 
     def modified
@@ -84,12 +103,13 @@ module Reports
       Order.where(id: ids).includes(:kitchen_tickets).order(placed_at: :desc).map { |o| { order_id: o.id, label: o.label, status: o.status, total_minor: o.total_minor, tickets: o.kitchen_tickets.map { |t| { kind: t.kind, at: t.created_at, lines: t.lines.map { |l| l["name"] } } } } }
     end
 
-    def customers(limit: 50)
+    # Every customer who bought in the period (or only the top limit by revenue).
+    def customers(limit: nil)
       rows = revenue.grouped(:customer_id).except(nil)
       last = paid.where(customer_id: rows.keys).group(:customer_id).maximum(:paid_at)
       custs = Customer.where(id: rows.keys).index_by(&:id)
       rows.map { |cid, r| cu = custs[cid]; { customer_id: cid, name: cu&.name, phone: cu&.phone, orders: r[:orders], revenue_minor: r[:revenue_minor], last_order_at: last[cid], balance_minor: cu&.balance_minor } }
-          .sort_by { |r| -r[:revenue_minor] }.first(limit)
+          .sort_by { |r| -r[:revenue_minor] }.then { |list| limit ? list.first(limit) : list }
     end
 
     # Each shift's sales, its refunds and its net sales after them, by the one revenue rule: a sale in the shift that

@@ -27,7 +27,7 @@ export default function FoodpandaReportPage() {
       }}>
       <Cards>
         <SummaryCard label="Orders" value={d?.orders ?? 0} sub={`${d?.paid_orders ?? 0} paid · ${d?.voided ?? 0} voided`} tone="info" />
-        <SummaryCard label="Sales" value={formatMoney(d?.sales_minor)} sub="Paid orders at menu price" tone="success" />
+        <SummaryCard label="Sales" value={formatMoney(d?.sales_minor)} sub={d?.refunds_minor ? `After ${formatMoney(d.refunds_minor)} refunded` : "Paid orders, less refunds"} tone="success" />
         <SummaryCard label="Commission" value={formatMoney(d?.commission_minor)} sub={`${commissionPct}% of sales`} tone="warning" />
         <SummaryCard label="Net to you" value={formatMoney(d?.net_minor)} sub="Sales less commission" tone="primary" />
       </Cards>

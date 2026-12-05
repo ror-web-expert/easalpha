@@ -70,9 +70,14 @@ module Aggregators
 
     def report(branch:, from:, to:)
       orders = Order.where(branch_id: branch.id, source: "foodpanda", business_day: from..to)
-      paid = orders.where(status: %w[paid closed refunded])
-      { from: from, to: to, orders: orders.count, paid_orders: paid.count, voided: orders.where(status: "voided").count, sales_minor: paid.sum(:total_minor), commission_minor: paid.sum(:aggregator_commission_minor),
-        net_minor: paid.sum(:total_minor) - paid.sum(:aggregator_commission_minor), by_day: paid.group(:business_day).sum(:total_minor) }
+      # Sales by the Sales report's one revenue rule (Reports::Revenue): a refund comes off on the day it was made.
+      # The platform's commission stands on a refunded order too (as in the profit and loss).
+      period = Reports::Revenue.period(branch: branch, from: from, to: to, source: "foodpanda")
+      sales = period.revenue_minor
+      commission = period.orders.sum(:aggregator_commission_minor)
+      { from: from, to: to, orders: orders.count, paid_orders: period.totals[:orders], voided: orders.where(status: "voided").count, sales_minor: sales,
+        gross_minor: period.totals[:gross_minor], refunds_minor: period.totals[:refunds_minor], commission_minor: commission, net_minor: sales - commission,
+        by_day: period.grouped(:business_day).sort_by(&:first).to_h { |d, r| [ d, r[:revenue_minor] ] } }
     end
   end
 end

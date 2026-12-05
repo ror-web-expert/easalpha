@@ -25,7 +25,7 @@ module Reports
         khata_outstanding_minor: Customer.active.where("balance_minor > 0").sum(:balance_minor),
         # The branch's own stock: its sections only.
         stock: { negative_items: Stock.branch_levels(branch).where("stock_levels.quantity < 0").distinct.count(:stock_item_id),
-                 below_minimum_items: StockItem.active.where("minimum_qty > 0").select { |i| i.below_minimum? }.size,
+                 below_minimum_items: Stock.below_minimum_count(branch),
                  value_minor: Stock.value_of(Stock.branch_levels(branch)) },
         top_items: Sales.new(branch: branch, from: day - 6, to: day).items(limit: 5),
         recent_orders: Order.where(branch_id: branch.id).order(created_at: :desc).limit(8).map { |o| OrderSerializers.summary(o) },
@@ -52,6 +52,7 @@ module Reports
       status_counts = orders.group(:status).count
       # Revenue by the one rule (Reports::Revenue): sales on their day, refunds on theirs.
       revenue = sales.revenue.revenue_minor
+      expenses = Expenses.summary(branch: branch, from: from, to: to)
       {
         period: period, from: from, to: to,
         cards: {
@@ -59,15 +60,17 @@ module Reports
           total_revenue_minor: revenue,
           open_minor: open.sum(:total_minor),
           incl_open_minor: revenue + open.sum(:total_minor),
-          total_orders: orders.count, cancelled_orders: orders.where(status: %w[voided refunded]).count,
+          # Cancelled is voided, as the Sales report counts it; a refunded order was a sale on its day.
+          total_orders: orders.count, cancelled_orders: orders.where(status: "voided").count,
           total_customers: Customer.active.where(is_walk_in: false).count,
-          expenses_minor: Expense.live.where(branch_id: branch.id, business_day: from..to).sum(:amount_minor)
+          # By the date spent, as the expenses chart and the Expenses and Financial reports (Reports::Expenses).
+          expenses_minor: expenses[:total_minor]
         },
         charts: {
           sales_by_hour: sales.by_hour,
           products_by_category: Product.where(archived_at: nil, active: true).joins(:category).group("categories.name").count.map { |k, v| { category: k, products: v } },
           order_status: Orders::SpecStatus::STATUS_MAP.map { |name, internal| { status: name, orders: internal.sum { |s| status_counts[s].to_i } } },
-          expenses_by_category: Expenses.summary(branch: branch, from: from, to: to)[:by_category]
+          expenses_by_category: expenses[:by_category]
         },
         top_selling: sales.items(limit: 10),
         pills: pills(branch)
@@ -78,8 +81,7 @@ module Reports
     def pills(branch)
       today = branch.business_day_for(Time.current)
       open = Order.open.where(branch_id: branch.id).where.not(status: "draft")
-      low = StockItem.active.where("minimum_qty > 0").joins("LEFT JOIN stock_levels sl ON sl.stock_item_id = stock_items.id")
-                     .group("stock_items.id").having("COALESCE(SUM(sl.quantity), 0) <= stock_items.minimum_qty").count.size
+      low = Stock.below_minimum_count(branch)
       { open_orders_today: open.where(business_day: today).count, open_orders_previous: open.where("business_day < ?", today).count, low_stock_items: low }
     end
 

@@ -20,9 +20,11 @@ module Reports
       unpaid_direct = Order.where(branch_id: branch.id, business_day: from..to, unpaid_direct: true)
       complimentary = Order.where(branch_id: branch.id, business_day: from..to, is_staff_meal: true)
       account_receipts = CustomerPayment.where(branch_id: branch.id, business_day: from..to, direction: "received")
+      direct_only = unpaid_direct.where.not(id: unpaid.select(:id))
+      # Unpaid: open orders not yet paid in full and orders completed unpaid, one amount for the figure and its share.
+      unpaid_minor = unpaid_amount(unpaid) + unpaid_amount(direct_only)
       { from: from, to: to, sales_minor: sales, orders: sold[:orders], methods: methods, methods_total_minor: collected, collected_minor: collected,
-        unpaid: { count: unpaid.count + unpaid_direct.where.not(id: unpaid.select(:id)).count, amount_minor: unpaid_amount(unpaid) + unpaid_amount(unpaid_direct.where.not(id: unpaid.select(:id))),
-                  share_percent: sales.zero? ? 0 : (unpaid_amount(unpaid) * 100.0 / sales).round(1) },
+        unpaid: { count: unpaid.count + direct_only.count, amount_minor: unpaid_minor, share_percent: sales.zero? ? 0 : (unpaid_minor * 100.0 / sales).round(1) },
         complimentary: { count: complimentary.count, amount_minor: complimentary.sum(:subtotal_minor), share_percent: sales.zero? ? 0 : (complimentary.sum(:subtotal_minor) * 100.0 / sales).round(1) },
         account_receipts: { count: account_receipts.count, amount_minor: account_receipts.sum(:amount_minor), by_method: account_receipts.joins(:payment_method).group("payment_methods.code").sum(:amount_minor) },
         on_account_minor: payments.by_method_kind("khata").sum(:amount_minor) }
@@ -60,7 +62,8 @@ module Reports
     # Operations: throughput. Orders per hour, time to ready, time to complete, delivery time, cancelled and modified.
     def operations(branch:, from:, to:)
       all = Order.where(branch_id: branch.id, business_day: from..to)
-      paid = all.where(status: %w[paid closed refunded])
+      # The orders sold, as the Sales report counts them (Reports::Revenue): staff meals are no sale.
+      paid = Revenue.sold(all)
       prep = paid.where.not(placed_at: nil).where.not(ready_at: nil).pluck(:placed_at, :ready_at).map { |a, b| (b - a) / 60 }
       complete = paid.where.not(placed_at: nil).where.not(closed_at: nil).pluck(:placed_at, :closed_at).map { |a, b| (b - a) / 60 }
       deliveries = Delivery.joins(:order).where(orders: { branch_id: branch.id, business_day: from..to }, status: "delivered").where.not(assigned_at: nil).where.not(delivered_at: nil).pluck(:assigned_at, :delivered_at).map { |a, b| (b - a) / 60 }
@@ -77,19 +80,23 @@ module Reports
 
     def avg(list) = list.empty? ? nil : (list.sum / list.size).round(1)
 
-    # Loyalty Points: issued and redeemed over the period, by day and by customer.
+    # Loyalty Points: issued and redeemed over the period, by day and by customer. Points belong to the customer, not
+    # to a branch, so the points and their redeemed value are the whole business's. The period is the branch's
+    # business days (its own time zone and day end), and each movement counts on the business day it was made.
     def loyalty_points(branch:, from:, to:)
-      scope = LoyaltyTransaction.where(occurred_at: from.beginning_of_day..to.end_of_day)
+      scope = LoyaltyTransaction.where(occurred_at: branch.business_day_end_at(from - 1)...branch.business_day_end_at(to))
       issued = scope.where(kind: "earn").sum(:points)
       redeemed = -scope.where(kind: "redeem").sum(:points)
-      by_day = scope.group(Arel.sql("DATE(occurred_at)"), :kind).sum(:points).each_with_object(Hash.new { |h, k| h[k] = { issued: 0, redeemed: 0, adjusted: 0 } }) do |((d, k), pts), h|
+      by_day = scope.pluck(:occurred_at, :kind, :points).each_with_object(Hash.new { |h, k| h[k] = { issued: 0, redeemed: 0, adjusted: 0 } }) do |(at, k, pts), h|
         key = k == "earn" ? :issued : (k == "redeem" ? :redeemed : :adjusted)
-        h[d.to_date][key] += k == "redeem" ? -pts : pts
+        h[branch.business_day_for(at)][key] += k == "redeem" ? -pts : pts
       end
       top = scope.group(:customer_id).sum(:points).sort_by { |_, p| -p }.first(20)
       customers = Customer.where(id: top.map(&:first)).index_by(&:id)
+      # The value of the points redeemed in the same movements: the loyalty discounts on their orders, wherever the order was.
+      redeemed_value = DiscountApplied.where(kind: "loyalty", order_id: scope.where(kind: "redeem").where.not(order_id: nil).select(:order_id)).sum(:amount_minor)
       { from: from, to: to, issued: issued, redeemed: redeemed, adjusted: scope.where(kind: %w[adjust refund expire]).sum(:points), outstanding: Customer.active.sum(:loyalty_points),
-        redeemed_value_minor: DiscountApplied.joins(:order).where(kind: "loyalty", orders: { branch_id: branch.id, business_day: from..to }).sum(:amount_minor),
+        redeemed_value_minor: redeemed_value,
         by_day: by_day.sort.map { |d, v| { date: d }.merge(v) }, top_customers: top.map { |id, p| { customer_id: id, name: customers[id]&.name, points: p } },
         options: LoyaltyRedemptionOption.active.map { |o| MarketingSerializers.redemption_option(o) } }
     end
