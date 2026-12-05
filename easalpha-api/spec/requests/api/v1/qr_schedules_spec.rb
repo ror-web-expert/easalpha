@@ -112,7 +112,7 @@ RSpec.describe "QR ordering, queue display and scheduled reports", type: :reques
     expect(response).to have_http_status(:unprocessable_content)
     get "/api/v1/report_schedules/#{s[:id]}/preview", headers: headers
     expect(json[:text]).to include("Orders 1")
-    expect(json[:text]).to include("net sales Rs 278")
+    expect(json[:text]).to include("sales Rs 278 (incl. tax, service and tips, after refunds)")
     expect do
       api_post "/api/v1/report_schedules/#{s[:id]}/run", {}, headers: headers
     end.to have_enqueued_job(ActionMailer::MailDeliveryJob)

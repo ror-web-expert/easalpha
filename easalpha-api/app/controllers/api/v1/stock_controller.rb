@@ -23,7 +23,7 @@ module Api
       def waste
         from = params[:from].present? ? Date.parse(params[:from]) : today - 30
         to = params[:to].present? ? Date.parse(params[:to]) : today
-        render json: Reports::Stock.waste(from: from, to: to, group_by: params[:group_by] == "item" ? "item" : "reason")
+        render json: Reports::Stock.waste(branch: current_branch, from: from, to: to, group_by: params[:group_by] == "item" ? "item" : "reason")
       end
 
       # GET /stock/consumption?from=&to=  ingredients used by sales (sale, packaging, net of returns) with value

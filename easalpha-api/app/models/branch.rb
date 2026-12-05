@@ -21,7 +21,8 @@ class Branch < ApplicationRecord
   # attendance fallback) and never splits a day.
   def business_day_for(time)
     local = time.in_time_zone(time_zone)
-    cutoff = local.change(hour: day_end_time.hour, min: day_end_time.min)
+    ends = day_end_time.utc # the wall-clock time as stored, whatever zone the column was first read in
+    cutoff = local.change(hour: ends.hour, min: ends.min)
     date = local.to_date
     local < cutoff ? date - 1 : date
   end
@@ -29,8 +30,11 @@ class Branch < ApplicationRecord
   def business_day_window = "#{business_day_start.strftime('%H:%M')} to #{day_end_time.strftime('%H:%M')}"
 
   # The instant a business day ends: its end time on the following calendar date (02:01 the next morning by default).
+  # The end time is read before the zone changes: a time column read inside Time.use_zone comes back converted to that
+  # zone (02:01 read as 07:01 in Karachi), unless something read it earlier, so the end moved by the zone's offset.
   def business_day_end_at(day)
-    Time.use_zone(time_zone) { Time.zone.parse("#{day + 1} #{day_end_time.strftime('%H:%M')}") }
+    ends = day_end_time.utc.strftime("%H:%M")
+    Time.use_zone(time_zone) { Time.zone.parse("#{day + 1} #{ends}") }
   end
 
   # The tax registration holds the public numbers a receipt prints and the API token only the tax adapter uses. The

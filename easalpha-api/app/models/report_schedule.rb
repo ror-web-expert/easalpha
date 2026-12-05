@@ -36,8 +36,9 @@ class ReportSchedule < ApplicationRecord
     update_columns(last_run_at: Time.current, last_error: error, next_run_at: compute_next_run(Time.current))
   end
 
-  # The period the report covers at run time: yesterday, last 7 days, or last month.
-  def period(as_of = Date.current)
+  # The period the report covers at run time: yesterday, last 7 days, or last month. as_of is the business day of the
+  # run (Reports::Scheduled.as_of_for: the branch's own time zone and day end, not the server's UTC date).
+  def period(as_of)
     case cadence
     when "weekly" then [ as_of - 7, as_of - 1 ]
     when "monthly" then [ (as_of - 1).beginning_of_month, as_of - 1 ]

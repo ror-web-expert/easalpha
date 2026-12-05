@@ -86,10 +86,12 @@ module Marketing
       redeemed = DiscountApplied.joins(:order).where(kind: "voucher", orders: { branch_id: branch.id, business_day: from..to, status: %w[paid closed refunded] })
       vouchers = Voucher.where(id: redeemed.select(:voucher_id)).includes(:voucher_batch).group_by(&:voucher_batch_id)
       amounts = redeemed.group(:voucher_id).sum(:amount_minor)
+      # Issued in the period: made within its business days, in the branch's own time zone and day end.
+      window = branch.business_day_end_at(from - 1)...branch.business_day_end_at(to)
       rows = VoucherBatch.unscope(where: :archived_at).order(created_at: :desc).map do |b|
         vs = vouchers[b.id] || []
         { batch: MarketingSerializers.batch(b), issued: b.issued_count, redeemed_in_period: vs.size, redeemed_total: b.redeemed_count, amount_minor: vs.sum { |v| amounts[v.id].to_i },
-          issued_in_period: Voucher.where(voucher_batch_id: b.id, created_at: from.beginning_of_day..to.end_of_day).count }
+          issued_in_period: Voucher.where(voucher_batch_id: b.id, created_at: window).count }
       end
       { from: from, to: to, rows: rows, totals: { redeemed: redeemed.count, amount_minor: redeemed.sum(:amount_minor), issued: rows.sum { |r| r[:issued_in_period] } } }
     end

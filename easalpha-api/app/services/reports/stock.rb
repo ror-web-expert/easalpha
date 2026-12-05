@@ -30,6 +30,13 @@ module Reports
     # One branch's levels (its sections), for the branch views.
     def branch_levels(branch) = StockLevel.joins(:stock_section).where(stock_sections: { branch_id: branch.id })
 
+    # Items below their minimum in one branch's own stock (its sections), by the one rule of the stock lists and
+    # StockItem#below_minimum?: strictly less than the minimum. The dashboard's stock card and the low-stock pill.
+    def below_minimum_count(branch)
+      held = branch_levels(branch).group(:stock_item_id).sum(:quantity)
+      StockItem.active.where("minimum_qty > 0").pluck(:id, :minimum_qty).count { |id, min| (held[id] || 0) < min }
+    end
+
     # Every section of every branch, or only one branch's.
     def valuation(branch: nil)
       sections = StockSection.active.includes(:branch)
@@ -95,8 +102,9 @@ module Reports
       { section: StockSerializers.section(section), business_day: day, rows: rows, closing_value_minor: rows.sum { |r| r[:closing_value_minor] } }
     end
 
-    def waste(from:, to:, group_by: "reason")
-      scope = StockLedgerEntry.where(kind: %w[waste adjustment count], business_day: from..to, reverses_entry_id: nil, reversed_by_entry_id: nil).includes(:stock_item, :stock_section)
+    # One branch's waste and adjustments, as the Financial report's waste is the branch's own.
+    def waste(branch:, from:, to:, group_by: "reason")
+      scope = StockLedgerEntry.where(branch_id: branch.id, kind: %w[waste adjustment count], business_day: from..to, reverses_entry_id: nil, reversed_by_entry_id: nil).includes(:stock_item, :stock_section)
       groups = scope.group_by { |e| group_by == "item" ? e.stock_item.name : (e.reason.presence || e.kind) }
       rows = groups.map do |key, es|
         { key: key, entries: es.size, quantity: fmt(es.sum(&:quantity)), value_minor: es.sum(&:value_minor), waste_value_minor: es.select { |e| e.kind == "waste" }.sum(&:value_minor) }
