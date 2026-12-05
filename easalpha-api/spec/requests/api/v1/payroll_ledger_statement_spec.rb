@@ -1,6 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "Payroll ledger totals and the employee statement's advances", type: :request do
+  # Pinned to 12:00 in Karachi: from 00:00 to about 05:00 PKT the UTC date and the branch's business day differ, and
+  # these examples compare the two, so they failed only when CI ran at night.
+  around(:each, :midday) { |ex| travel_to(Time.utc(2026, 6, 15, 7)) { ex.run } }
+
   let!(:owner) { signup_business }
   let(:biz) { owner.business }
   let(:headers) { auth_headers(owner) }
@@ -35,7 +39,7 @@ RSpec.describe "Payroll ledger totals and the employee statement's advances", ty
     expect(json[:totals]).to include(gross_minor: 2_000_000, deductions_minor: 10_000)
   end
 
-  it "gives advances outstanding as of the statement's last day, and today's figure apart" do
+  it "gives advances outstanding as of the statement's last day, and today's figure apart", :midday do
     emp = employee!
     api_post "/api/v1/payroll/advances", { employee_id: emp[:id], amount_minor: 50_000, reason: "Family need" }, headers: headers
     adv = json

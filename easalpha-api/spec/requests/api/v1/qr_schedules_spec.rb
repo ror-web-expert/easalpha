@@ -1,6 +1,10 @@
 require "rails_helper"
 
 RSpec.describe "QR ordering, queue display and scheduled reports", type: :request do
+  # Pinned to 12:00 in Karachi: from 00:00 to about 05:00 PKT the UTC date and the branch's business day differ, and
+  # these examples compare the two, so they failed only when CI ran at night.
+  around(:each, :midday) { |ex| travel_to(Time.utc(2026, 6, 15, 7)) { ex.run } }
+
   let!(:owner) { signup_business }
   let(:biz) { owner.business }
   let(:headers) { auth_headers(owner) }
@@ -98,7 +102,7 @@ RSpec.describe "QR ordering, queue display and scheduled reports", type: :reques
     expect(response).to have_http_status(:conflict)
   end
 
-  it "schedules reports, previews the text, runs one now by WhatsApp and email, and computes the next run" do
+  it "schedules reports, previews the text, runs one now by WhatsApp and email, and computes the next run", :midday do
     m
     api_post "/api/v1/orders", { order_type: "takeaway", lines: [ { product_id: m[:chai].id, quantity: 3 } ], place: true }, headers: headers
     api_post "/api/v1/orders/#{json[:id]}/payments", { payments: [ { method_code: "cash", amount_minor: json[:total_minor] } ] }, headers: headers
