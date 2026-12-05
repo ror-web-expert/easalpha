@@ -14,7 +14,7 @@ module Canteen
     def dish_price_minor(product, branch)
       order = Order.new(business: branch.business, branch: branch, order_type: "walk_in", source: "kiosk")
       Orders::Builder.apply_charge_defaults!(order, {}, branch.business)
-      tax = product.tax_rate || TaxRate.active.find_by(is_default: true)
+      tax = TaxRate.for_sale(product.tax_rate, branch.business)
       order.items.build(business: branch.business, product: product, name_snapshot: product.name, quantity: 1, unit_price_minor: product.price_for(order_type: "walk_in", branch_id: branch.id),
                         tax_rate_snapshot: tax&.rate || 0, tax_inclusive_snapshot: tax&.inclusive || false)
       Orders::Pricing.recalculate!(order).total_minor

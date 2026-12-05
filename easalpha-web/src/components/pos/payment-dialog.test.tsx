@@ -212,3 +212,30 @@ describe("PaymentDialog opened again on the same order (QA T13)", () => {
     expect(screen.getByRole("button", { name: /Pay Rs 520/ })).toBeEnabled();
   });
 });
+
+describe("PaymentDialog extras (Settings, Point of Sale, Payment Screen)", () => {
+  const settings = (s: Record<string, unknown>) => { (h.state.catalog as { business: { settings: Record<string, unknown> } }).business.settings = { cash_rounding: 0, ...s }; };
+  const extras = () => screen.queryAllByRole("button", { expanded: false }).map((b) => b.querySelector("span")?.textContent);
+  const props = { onClose: () => {}, onPay: vi.fn(), busy: false, onCharges: vi.fn(async () => {}), onDiscount: vi.fn(async () => true) };
+
+  it("shows every extra closed, each with its value, when the owner has them on", () => {
+    settings({ "charges.service_charge.value": 5, "charges.service_charge.order_types": ["dine_in"], loyalty_enabled: true });
+    render(<PaymentDialog open cart={order({ order_type: "dine_in" })} {...props} />);
+    expect(extras()).toEqual(["Service charge", "Discount", "Loyalty points", "Tip"]);
+    expect(screen.queryByLabelText("Discount reason")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Discount/ }));
+    expect(screen.getByLabelText("Discount reason")).toBeTruthy();
+  });
+
+  it("hides the service charge when none is set, and discounts, loyalty and tip when switched off", () => {
+    settings({ "charges.service_charge.value": 0, "pos.payment.discounts": false, "pos.payment.tip": false, loyalty_enabled: false });
+    render(<PaymentDialog open cart={order({ order_type: "dine_in" })} {...props} />);
+    expect(screen.queryByTestId("payment-extras")).toBeNull();
+  });
+
+  it("hides the service charge from the cashier when the owner does not let them change it", () => {
+    settings({ "charges.service_charge.value": 5, "pos.payment.service_charge_editable": "false" });
+    render(<PaymentDialog open cart={order({ order_type: "dine_in" })} {...props} />);
+    expect(extras()).toEqual(["Discount", "Tip"]);
+  });
+});

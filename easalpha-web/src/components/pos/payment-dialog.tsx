@@ -1,13 +1,15 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banknote, Trash2 } from "lucide-react";
+import { Banknote, ChevronDown, Trash2 } from "lucide-react";
 import type { Customer, PaymentInput, PaymentMethod } from "@/lib/types";
 import { api } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { billRows, cashSuggestions } from "@/lib/bill";
 import { defaultPaymentMethod, payableTotals, roundsCash } from "@/lib/pos-rules";
 import { lineAmount } from "@/lib/pricing";
-import { chargeAmount, chargeDisplay, deliveryChargeFields, linkedTaxRate, resolveDeliveryCharge, resolveServiceCharge, serviceChargeFields, taxRateLabel, type ChargeState } from "@/lib/pos-charges";
+import { chargeAmount, chargeDisplay, deliveryChargeFields, linkedTaxRate, resolveDeliveryCharge, resolveServiceCharge, serviceChargeDefault, serviceChargeFields, taxRateLabel, type ChargeState } from "@/lib/pos-charges";
+import { settingValue, taxEnabled } from "@/lib/pricing";
+import { loyaltyEnabled, type LoyaltySettings } from "@/lib/till-extras";
 import type { Cart, CartCustomer } from "@/store/cart";
 import { discountRows } from "@/lib/pos-discounts";
 import { DiscountsPanel, type DiscountRunner } from "./discounts-panel";
@@ -86,7 +88,7 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
   latest.current = { settings, cart, status };
   // SPEC Tax: the choice is server-side, so it is hidden offline and when the method has no linked rate.
   const online = status !== "offline";
-  const linked = online && onTaxChoice ? linkedTaxRate(draft.method, catalog?.tax_rates) : null;
+  const linked = online && onTaxChoice && taxEnabled(settings) ? linkedTaxRate(draft.method, catalog?.tax_rates) : null;
   const taxValue = cart.tax_choice === "none" ? "none" : linked && cart.tax_rate_id === linked.id ? "rate" : "";
 
   useEffect(() => {
@@ -155,13 +157,28 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
   // SPEC discounts: the same lock, and the lines by kind for the totals block.
   const discountsLocked = paidBefore > 0 || splits.length > 0 || cart.is_staff_meal;
   const discountLines = discountRows(cart.discounts, base.discount_minor, (id) => cart.lines.find((l) => l.id === id)?.name);
+  // What the screen offers besides the money is the owner's choice (Settings, Point of Sale, Payment Screen; loyalty in
+  // Settings, Loyalty points). The service charge shows only when one is set for this order type or is on the order.
+  const allowed = (key: string) => { const v = settingValue<unknown>(settings, key, true); return v !== false && v !== "false"; };
+  const serviceSet = service.value > 0 || serviceChargeDefault(settings, cart.order_type).value > 0;
+  const showService = !chargesLocked && allowed("pos.payment.service_charge_editable") && serviceSet;
+  const showDelivery = !chargesLocked && !!delivery;
+  const showDiscounts = !!onDiscount && allowed("pos.payment.discounts");
+  const showLoyalty = !!onDiscount && loyaltyEnabled(settings as unknown as LoyaltySettings);
+  const showTip = allowed("pos.payment.tip");
+  // One section open at a time, all closed when the screen opens: the cashier sees the methods and the money first.
+  const [openSection, setOpenSection] = useState<string | null>(null);
+  useEffect(() => { if (open) setOpenSection(null); }, [open]);
+  const toggle = (id: string) => setOpenSection((cur) => (cur === id ? null : id));
+  const loyaltyLine = (cart.discounts ?? []).find((d) => d.kind === "loyalty");
+  const manualOff = base.discount_minor - (loyaltyLine?.amount_minor ?? 0);
 
   return (
     // Reviews 3.1 and 3.2: a fixed height that always fits the screen (1024 x 768 included). Only the method column
     // scrolls; the right column keeps the total and the change at the top, the itemised bill in the middle, and Pay
     // pinned at the bottom, so the primary action is never below the fold.
-    <Dialog open={open} onClose={onClose} title={cart.reopened ? "Payment (F8) · reopened order" : "Payment (F8)"} description={cart.reopened ? "A reopened order is completed through the payment screen. It opens on its original method." : undefined} size="xl" className="h-[95dvh] sm:h-[min(95dvh,860px)] sm:max-h-[95dvh]">
-      <div className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] gap-4 pb-2 md:grid-cols-[minmax(0,1fr)_340px] md:grid-rows-1 md:gap-5">
+    <Dialog open={open} onClose={onClose} title={cart.reopened ? "Payment (F8) · reopened order" : "Payment (F8)"} description={cart.reopened ? "A reopened order is completed through the payment screen. It opens on its original method." : undefined} size="2xl" className="h-[95dvh] sm:h-[min(95dvh,900px)] sm:max-h-[95dvh]">
+      <div className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] gap-4 pb-2 md:grid-cols-[minmax(0,1fr)_400px] md:grid-rows-1 md:gap-5">
         <div className="min-h-0 space-y-4 overflow-y-auto overscroll-contain pr-1" data-testid="payment-methods">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {active.map((m) => (
@@ -180,12 +197,12 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
           {draft.method ? (
             <div className="space-y-3 rounded-lg border p-3">
               <div className="flex items-center justify-between"><span className="font-semibold">{draft.method.name}</span><span className="text-sm text-fg-secondary">{titleCase(draft.method.kind)}</span></div>
-              <Field label="Amount" hint={partial ? `Part payment: ${formatMoney(remaining - draftAmount, currency)} stays due and the order stays open as Pending.` : undefined}><MoneyInput value={amountShown} onChange={(v) => setDraft({ ...draft, amount: v })} className="h-12 text-lg" /></Field>
+              <div className={cn("grid gap-3", draft.method.kind === "cash" && "sm:grid-cols-2")}>
+                <Field label="Amount" hint={partial ? `Part payment: ${formatMoney(remaining - draftAmount, currency)} stays due and the order stays open as Pending.` : undefined}><MoneyInput value={amountShown} onChange={(v) => setDraft({ ...draft, amount: v })} className="h-12 text-lg" /></Field>
+                {draft.method.kind === "cash" ? <Field label="Tendered"><MoneyInput value={tenderedShown} onChange={(v) => setDraft({ ...draft, tendered: v })} className="h-12 text-lg" /></Field> : null}
+              </div>
               {draft.method.kind === "cash" ? (
-                <>
-                  <Field label="Tendered"><MoneyInput value={tenderedShown} onChange={(v) => setDraft({ ...draft, tendered: v })} className="h-12 text-lg" /></Field>
-                  <div className="flex flex-wrap gap-2">{quick.map((v) => <button key={v} onClick={() => setDraft({ ...draft, tendered: v })} className="min-h-11 rounded-lg border bg-card px-3 text-sm font-medium hover:bg-muted">{formatMoney(v, currency)}</button>)}</div>
-                </>
+                <div className="flex flex-wrap gap-2">{quick.map((v) => <button key={v} onClick={() => setDraft({ ...draft, tendered: v })} className={cn("min-h-11 rounded-lg border px-4 text-sm font-medium", draft.tendered === v ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>{formatMoney(v, currency)}</button>)}</div>
               ) : null}
               {draft.method.needs_reference || draft.method.kind === "card" || draft.method.kind === "wallet" || draft.method.kind === "bank" ? (
                 <Field label={`Reference${draft.method.needs_reference ? " (required)" : ""}`}><Input value={draft.reference} onChange={(e) => setDraft({ ...draft, reference: e.target.value })} placeholder="Transaction id / last 4 digits" className="h-12 text-base" /></Field>
@@ -216,18 +233,37 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
               {partial ? <Button variant="secondary" className="w-full" size="lg" onClick={addSplit} disabled={needsRef || khataBlocked || !!offlineBlocked || khataOverOffline || amountShown <= 0}>Add {formatMoney(draftAmount, currency)} and split the rest</Button> : null}
             </div>
           ) : null}
-          {!chargesLocked ? (
-            <div className="space-y-2">
-              <ChargeControl label="Service charge" state={service} netMinor={net} currency={currency} busy={busy}
-                onApply={(s) => onCharges!(serviceChargeFields(s))} onRemove={() => onCharges!(serviceChargeFields({ mode: "percent", value: 0 }))} />
-              {delivery ? (
-                <ChargeControl label="Delivery charge" state={delivery} netMinor={net} currency={currency} busy={busy}
-                  onApply={(s) => onCharges!(deliveryChargeFields(s))} onRemove={() => onCharges!(deliveryChargeFields({ mode: "fixed", value: 0 }))} />
+          {showService || showDelivery || showDiscounts || showLoyalty || showTip ? (
+            <div className="divide-y rounded-lg border" data-testid="payment-extras">
+              {showService ? (
+                <Section id="service" title="Service charge" summary={service.value > 0 ? `${chargeDisplay(service, currency)} · ${formatMoney(chargeAmount(service, net), currency)}` : "Removed"} open={openSection === "service"} onToggle={toggle}>
+                  <ChargeControl label="Service charge" state={service} netMinor={net} currency={currency} busy={busy}
+                    onApply={(s) => onCharges!(serviceChargeFields(s))} onRemove={() => onCharges!(serviceChargeFields({ mode: "percent", value: 0 }))} />
+                </Section>
+              ) : null}
+              {showDelivery && delivery ? (
+                <Section id="delivery" title="Delivery charge" summary={delivery.value > 0 ? formatMoney(chargeAmount(delivery, net), currency) : "None"} open={openSection === "delivery"} onToggle={toggle}>
+                  <ChargeControl label="Delivery charge" state={delivery} netMinor={net} currency={currency} busy={busy}
+                    onApply={(s) => onCharges!(deliveryChargeFields(s))} onRemove={() => onCharges!(deliveryChargeFields({ mode: "fixed", value: 0 }))} />
+                </Section>
+              ) : null}
+              {showDiscounts ? (
+                <Section id="discount" title="Discount" summary={manualOff > 0 ? `-${formatMoney(manualOff, currency)}` : "None"} open={openSection === "discount"} onToggle={toggle}>
+                  <DiscountsPanel part="discounts" cart={cart} currency={currency} online={online} busy={busy} locked={discountsLocked} totalDiscountMinor={base.discount_minor} onRun={onDiscount!} />
+                </Section>
+              ) : null}
+              {showLoyalty ? (
+                <Section id="loyalty" title="Loyalty points" summary={loyaltyLine ? `-${formatMoney(loyaltyLine.amount_minor ?? 0, currency)}` : cart.customer ? "Not used" : "Needs a customer (F3)"} open={openSection === "loyalty"} onToggle={toggle}>
+                  <DiscountsPanel part="loyalty" cart={cart} currency={currency} online={online} busy={busy} locked={discountsLocked} totalDiscountMinor={base.discount_minor} onRun={onDiscount!} />
+                </Section>
+              ) : null}
+              {showTip ? (
+                <Section id="tip" title="Tip" summary={tip ? formatMoney(tip, currency) : "None"} open={openSection === "tip"} onToggle={toggle}>
+                  <div className="flex flex-wrap gap-2"><MoneyInput value={tip} onChange={setTip} className="h-12 w-40" aria-label="Tip amount" />{[0, 5000, 10000, 20000].map((v) => <button key={v} onClick={() => setTip(v)} className={cn("min-h-12 rounded-lg border px-4 text-sm", tip === v ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>{v ? formatMoney(v, currency) : "None"}</button>)}</div>
+                </Section>
               ) : null}
             </div>
           ) : null}
-          {onDiscount ? <DiscountsPanel cart={cart} currency={currency} online={online} busy={busy} locked={discountsLocked} totalDiscountMinor={base.discount_minor} onRun={onDiscount} /> : null}
-          <Field label="Tip"><div className="flex gap-2"><MoneyInput value={tip} onChange={setTip} className="h-12" />{[0, 5000, 10000, 20000].map((v) => <button key={v} onClick={() => setTip(v)} className={cn("min-h-12 rounded-lg border px-3 text-sm", tip === v ? "border-primary bg-primary-soft" : "bg-card")}>{v ? formatMoney(v, currency) : "None"}</button>)}</div></Field>
         </div>
         <div className="flex min-h-0 flex-col rounded-lg bg-muted p-4">
           <div className="text-sm text-fg-secondary">{paidBefore ? "Amount due" : "Total due"}</div>
@@ -292,8 +328,7 @@ function ChargeControl({ label, state, netMinor, currency, busy, onApply, onRemo
     setValue(m === "fixed" ? amount : netMinor > 0 ? Number(((amount / netMinor) * 100).toFixed(2)) : 0);
   };
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-lg border p-2">
-      <span className="w-32 text-sm font-medium">{label}</span>
+    <div className="flex flex-wrap items-center gap-2">
       <div role="group" aria-label={`${label} mode`} className="flex overflow-hidden rounded-full border border-border-strong">
         {(["percent", "fixed"] as const).map((m) => (
           <button key={m} type="button" aria-pressed={mode === m} onClick={() => switchMode(m)} className={cn("h-10 px-3 text-sm font-medium", mode === m ? "bg-sidebar-active-bg text-sidebar-active" : "text-fg hover:bg-fg/8", m === "fixed" && "border-l border-border-strong")}>{m === "percent" ? "%" : "Rs"}</button>
@@ -307,6 +342,20 @@ function ChargeControl({ label, state, netMinor, currency, busy, onApply, onRemo
         <Button size="sm" variant="secondary" disabled={!dirty || busy} onClick={() => onApply({ mode, value })}>Apply</Button>
         <Button size="sm" variant="ghost" disabled={busy || (state.value === 0 && !dirty)} onClick={onRemove}>Remove</Button>
       </div>
+    </div>
+  );
+}
+
+/** One extra on the payment screen (service charge, discount, loyalty, tip): a row with its current value that opens to edit. */
+function Section({ id, title, summary, open, onToggle, children }: { id: string; title: string; summary: string; open: boolean; onToggle: (id: string) => void; children: React.ReactNode }) {
+  return (
+    <div>
+      <button type="button" aria-expanded={open} aria-controls={`pay-${id}`} onClick={() => onToggle(id)} className="flex min-h-12 w-full items-center gap-3 px-3 text-left hover:bg-muted">
+        <span className="flex-1 font-medium">{title}</span>
+        <span className="text-sm text-fg-secondary"><span>{summary}</span></span>
+        <ChevronDown className={cn("h-4 w-4 shrink-0 text-fg-muted transition-transform", open && "rotate-180")} />
+      </button>
+      {open ? <div id={`pay-${id}`} className="px-3 pb-3 pt-1">{children}</div> : null}
     </div>
   );
 }

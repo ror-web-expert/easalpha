@@ -275,6 +275,11 @@ module Api
         order = Order.includes(items: :modifiers).find(params[:id])
         raise Api::Errors::Conflict.new("order.not_editable", "This order can no longer be changed") unless order.editable?
         day_lock_guard!(order.business_day) # an open order left on a day locked by force changes no more, as in Builder#update!
+        # The owner can switch discounts off for the tills (Settings, Point of Sale, Payment Screen). Loyalty points and the
+        # regular discount have their own switches and paths, so they are not stopped here.
+        unless current_business.setting("pos.payment.discounts")
+          raise Api::Errors::Conflict.new("discount.disabled", "Discounts are switched off. The owner can turn them on in Settings, Point of Sale, Payment Screen.")
+        end
         # Review 3.9: every discount change is logged with the order's discount and total before and after.
         before = { discount_minor: order.discount_minor, total_minor: order.total_minor }
         if params[:voucher_code].present?

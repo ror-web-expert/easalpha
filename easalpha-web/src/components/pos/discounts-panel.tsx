@@ -25,6 +25,9 @@ interface Props {
   /** Total discount in force locally (product discounts plus the applied lines), for the "Item discounts" row. */
   totalDiscountMinor: number;
   onRun: DiscountRunner;
+  /** Which part to draw. "all" is the whole card with its own heading; "discounts" (codes and a discount by hand) and
+   *  "loyalty" are drawn bare, for the payment screen's own sections, which carry the heading. */
+  part?: "all" | "discounts" | "loyalty";
 }
 
 /**
@@ -34,7 +37,9 @@ interface Props {
  * a points entry and the redemption options as buttons (disabled while the customer lacks the points). Everything here
  * needs the server, so offline the controls are disabled with a note.
  */
-export function DiscountsPanel({ cart, currency, online, busy, locked, totalDiscountMinor, onRun }: Props) {
+export function DiscountsPanel({ cart, currency, online, busy, locked, totalDiscountMinor, onRun, part = "all" }: Props) {
+  const showDiscounts = part !== "loyalty";
+  const showLoyalty = part !== "discounts";
   const [coupon, setCoupon] = useState("");
   const [voucher, setVoucher] = useState("");
   const [voucherErr, setVoucherErr] = useState<string | null>(null);
@@ -51,15 +56,15 @@ export function DiscountsPanel({ cart, currency, online, busy, locked, totalDisc
 
   // The customer's balance comes from the server (GET /customers/:id/loyalty); refreshed after each redemption.
   useEffect(() => {
-    if (!online || !customerId) { setLoyalty(null); return; }
+    if (!showLoyalty || !online || !customerId) { setLoyalty(null); return; }
     let live = true;
     getCustomerLoyalty(customerId).then((l) => { if (live) setLoyalty(l); }).catch(() => { if (live) setLoyalty(null); });
     return () => { live = false; };
-  }, [online, customerId, hasLoyalty]);
+  }, [showLoyalty, online, customerId, hasLoyalty]);
   useEffect(() => {
-    if (!online) return;
+    if (!showLoyalty || !online) return;
     listRedemptionOptions().then(setOptions).catch(() => setOptions([]));
-  }, [online]);
+  }, [showLoyalty, online]);
 
   const applyVoucherCode = async () => {
     const code = voucher.trim();
@@ -121,13 +126,16 @@ export function DiscountsPanel({ cart, currency, online, busy, locked, totalDisc
   const ctx = { points: balance, hasCustomer: !!customerId, alreadyRedeemed: hasLoyalty, online, productIds };
   const pointsOk = !disabled && !!customerId && !hasLoyalty && balance !== null && balance > 0 && Number(points) > 0 && Number(points) <= balance;
 
+  const note = !online ? (part === "loyalty" ? "Loyalty points need the internet." : part === "discounts" ? "Discounts need the internet." : "Vouchers and loyalty need the internet.") : locked ? "Locked once a payment is taken." : null;
   return (
-    <div className="space-y-3 rounded-lg border p-3">
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold">Discounts</span>
-        {!online ? <span className="text-xs text-fg-muted">Vouchers and loyalty need the internet.</span> : locked ? <span className="text-xs text-fg-muted">Locked once a payment is taken.</span> : null}
-      </div>
-      {rows.length ? (
+    <div className={cn("space-y-3", part === "all" && "rounded-lg border p-3")}>
+      {part === "all" ? (
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-semibold">Discounts</span>
+          {note ? <span className="text-xs text-fg-muted">{note}</span> : null}
+        </div>
+      ) : note ? <p className="text-xs text-fg-muted">{note}</p> : null}
+      {showDiscounts && rows.length ? (
         <ul className="space-y-1 text-sm">
           {rows.map((r) => (
             <li key={r.key} className="flex items-center justify-between gap-2">
@@ -145,23 +153,10 @@ export function DiscountsPanel({ cart, currency, online, busy, locked, totalDisc
           ))}
         </ul>
       ) : null}
-      <div className="grid gap-2 sm:grid-cols-2">
-        <Field label="Coupon code" error={couponErr ?? undefined}>
-          <form onSubmit={(e) => { e.preventDefault(); applyCouponCode(); }} className="flex gap-1">
-            <Input value={coupon} onChange={(e) => { setCoupon(e.target.value.toUpperCase()); setCouponErr(null); }} placeholder="Promotion coupon" className="h-11 font-mono uppercase" disabled={disabled} aria-label="Coupon code" />
-            <Button type="submit" variant="secondary" size="lg" className="h-11" disabled={disabled || !coupon.trim()}><Tag className="h-4 w-4" /> Apply</Button>
-          </form>
-        </Field>
-        <Field label="Voucher code" error={voucherErr ?? undefined} hint={hasVoucher ? "One voucher per order. Remove it to use another." : undefined}>
-          <form onSubmit={(e) => { e.preventDefault(); applyVoucherCode(); }} className="flex gap-1">
-            <Input value={voucher} onChange={(e) => { setVoucher(e.target.value.toUpperCase()); setVoucherErr(null); }} placeholder="Personal or public code" className="h-11 font-mono uppercase" disabled={disabled || hasVoucher} aria-label="Voucher code" />
-            <Button type="submit" variant="secondary" size="lg" className="h-11" disabled={disabled || hasVoucher || !voucher.trim()}><Ticket className="h-4 w-4" /> Apply</Button>
-          </form>
-        </Field>
-      </div>
-      <div className="space-y-2 border-t pt-2" role="group" aria-label="Discount">
+      {showDiscounts ? (<>
+      <div className="space-y-2" role="group" aria-label="Discount">
         <div className="flex items-center justify-between text-sm">
-          <span className="font-medium">Discount</span>
+          {part === "all" ? <span className="font-medium">Discount</span> : null}
           <span className="text-xs text-fg-muted">Above your limit a manager&apos;s PIN is asked for.</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -183,9 +178,25 @@ export function DiscountsPanel({ cart, currency, online, busy, locked, totalDisc
           <Button type="submit" variant="secondary" size="lg" className="h-11" disabled={!manualOk}><Percent className="h-4 w-4" /> Apply</Button>
         </form>
       </div>
-      <div className="space-y-2 border-t pt-2">
+      <div className="grid gap-2 border-t pt-2 sm:grid-cols-2">
+        <Field label="Coupon code" error={couponErr ?? undefined}>
+          <form onSubmit={(e) => { e.preventDefault(); applyCouponCode(); }} className="flex gap-1">
+            <Input value={coupon} onChange={(e) => { setCoupon(e.target.value.toUpperCase()); setCouponErr(null); }} placeholder="Promotion coupon" className="h-11 font-mono uppercase" disabled={disabled} aria-label="Coupon code" />
+            <Button type="submit" variant="secondary" size="lg" className="h-11" disabled={disabled || !coupon.trim()}><Tag className="h-4 w-4" /> Apply</Button>
+          </form>
+        </Field>
+        <Field label="Voucher code" error={voucherErr ?? undefined} hint={hasVoucher ? "One voucher per order. Remove it to use another." : undefined}>
+          <form onSubmit={(e) => { e.preventDefault(); applyVoucherCode(); }} className="flex gap-1">
+            <Input value={voucher} onChange={(e) => { setVoucher(e.target.value.toUpperCase()); setVoucherErr(null); }} placeholder="Personal or public code" className="h-11 font-mono uppercase" disabled={disabled || hasVoucher} aria-label="Voucher code" />
+            <Button type="submit" variant="secondary" size="lg" className="h-11" disabled={disabled || hasVoucher || !voucher.trim()}><Ticket className="h-4 w-4" /> Apply</Button>
+          </form>
+        </Field>
+      </div>
+      </>) : null}
+      {showLoyalty ? (
+      <div className={cn("space-y-2", part === "all" && "border-t pt-2")}>
         <div className="flex items-center justify-between text-sm">
-          <span className="font-medium">Loyalty points</span>
+          <span className="font-medium">{part === "all" ? "Loyalty points" : "Points"}</span>
           {!customerId ? <span className="text-xs text-fg-muted">Attach a customer (F3) to use points.</span>
             : !online ? <span className="text-xs text-fg-muted">Balance available when online.</span>
             : loyalty ? <span className="text-xs text-fg-secondary">{cart.customer?.name} has <strong className="tabular">{loyalty.points}</strong> points{loyalty.value_minor ? ` (worth ${formatMoney(loyalty.value_minor, currency)})` : ""}</span>
@@ -216,7 +227,8 @@ export function DiscountsPanel({ cart, currency, online, busy, locked, totalDisc
           </>
         ) : null}
       </div>
-      {lines.some(discountLocked) ? <p className="text-xs text-fg-muted">{discountLabel(lines.find(discountLocked)!)} was applied by the system from this customer&apos;s recent orders. It cannot be edited here.</p> : null}
+      ) : null}
+      {showDiscounts && lines.some(discountLocked) ? <p className="text-xs text-fg-muted">{discountLabel(lines.find(discountLocked)!)} was applied by the system from this customer&apos;s recent orders. It cannot be edited here.</p> : null}
     </div>
   );
 }

@@ -214,9 +214,17 @@ export function priceFor(product: Product, orderType: string, variant?: Variant 
   return variant ? variant.price_minor : product.base_price_minor;
 }
 
+/** Settings, Charges & Tax, Tax: off means no tax on any new line (the server prices it the same, TaxRate.for_sale). */
+export function taxEnabled(settings: BusinessSettings | Record<string, unknown> | undefined | null): boolean {
+  const v = settingValue<unknown>(settings, "tax.enabled", true);
+  return v !== false && v !== "false";
+}
+
 export function taxFor(product: Product | null, catalog: Catalog | null): { rate: number; inclusive: boolean } {
-  const rates: TaxRate[] = catalog?.tax_rates ?? [];
-  const t = (product?.tax_rate_id ? rates.find((r) => r.id === product.tax_rate_id) : null) ?? rates.find((r) => r.is_default && r.active) ?? null;
+  if (!taxEnabled(catalog?.business.settings)) return { rate: 0, inclusive: false };
+  // Only active rates are charged: a sync can bring an inactive one into the cache, and the product then falls back to the default.
+  const rates: TaxRate[] = (catalog?.tax_rates ?? []).filter((r) => r.active !== false);
+  const t = (product?.tax_rate_id ? rates.find((r) => r.id === product.tax_rate_id) : null) ?? rates.find((r) => r.is_default) ?? null;
   return { rate: t?.rate ?? 0, inclusive: t?.inclusive ?? false };
 }
 

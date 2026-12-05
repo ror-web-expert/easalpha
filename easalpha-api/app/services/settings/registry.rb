@@ -57,6 +57,10 @@ module Settings
       [ "pos.order_behavior.direct_unpaid_orders", "point_of_sale", "Order Behavior", "boolean", false, "Skip the payment screen for cashiers allowed to place unpaid orders directly; admins always qualify; reopened orders always use it" ],
       [ "pos.order_behavior.default_payment_method", "point_of_sale", "Order Behavior", "string", "cash", "Method the payment screen pre-selects; reopened orders open on their original method" ],
       [ "pos.lock_minutes", "point_of_sale", "Order Behavior", "integer", 5, "Minutes of no activity before the till locks; 0 never" ],
+      # What the till's payment screen offers besides taking the money. Loyalty points follow Settings, Loyalty points.
+      [ "pos.payment.service_charge_editable", "point_of_sale", "Payment Screen", "boolean", true, "Cashiers can change or remove the service charge on the payment screen" ],
+      [ "pos.payment.discounts", "point_of_sale", "Payment Screen", "boolean", true, "Discounts on the payment screen: a discount given by hand, coupon codes and voucher codes (off: the till hides them and the server refuses them)" ],
+      [ "pos.payment.tip", "point_of_sale", "Payment Screen", "boolean", true, "Ask for a tip on the payment screen" ],
       [ "pos.notifications.new_order_sound", "point_of_sale", "POS Notifications", "boolean", true, "Sound on the POS when a web or app order arrives" ],
       [ "pos.notifications.show_badges", "point_of_sale", "POS Notifications", "boolean", true, "Show badges for new orders and messages" ],
       [ "pos.kds.new_order_sound", "point_of_sale", "KDS Alerts", "boolean", false, "Sound when a new Pending order arrives, while the KDS page is open" ],
@@ -98,6 +102,7 @@ module Settings
       [ "charges.service_charge.mode", "charges_tax", "Service Charge", "string", "percent", "How the service charge is worked out: a percent of the bill or a fixed amount" ],
       [ "charges.service_charge.value", "charges_tax", "Service Charge", "number", 0, "Pre-filled on the POS payment page; zero or blank disables" ],
       [ "charges.service_charge.order_types", "charges_tax", "Service Charge", "json", [ "dine_in" ], "Order types the default applies to" ],
+      [ "tax.enabled", "charges_tax", "Tax", "boolean", true, "Charge tax on orders. Off: new orders carry no tax and the till hides the tax choice; your tax rates stay saved for later" ],
       [ "charges.delivery_charge.mode", "charges_tax", "Delivery Charge", "string", "fixed", "How the delivery charge is worked out: a percent of the bill or a fixed amount" ],
       [ "charges.delivery_charge.value", "charges_tax", "Delivery Charge", "number", 0, "Pre-filled on the delivery order page; zero or blank disables; zones may override" ],
       [ "tax.pra.environment", "charges_tax", "PRA e-IMS", "string", "sandbox", "PRA environment: Sandbox while testing, Production for real invoices" ],

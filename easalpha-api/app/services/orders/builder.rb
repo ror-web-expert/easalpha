@@ -294,13 +294,13 @@ module Orders
         raise Api::Errors.approval_required([ "items.open" ], "Open items need the items.open permission", code: "permission.denied") unless can?("items.open")
         oi = line[:open_item]
         OrderItem.new(order: order, name_snapshot: oi[:name].presence || "Open item", unit_price_minor: oi[:price_minor].to_i, quantity: (line[:quantity].presence || 1).to_d,
-                      open_item: true, tax_rate_snapshot: default_tax&.rate || 0, tax_inclusive_snapshot: default_tax&.inclusive || false, notes: line[:notes], course: (line[:course].presence || 1).to_i, sort_order: idx, station_id: line[:station_id])
+                      open_item: true, tax_rate_snapshot: tax_for(nil)&.rate || 0, tax_inclusive_snapshot: tax_for(nil)&.inclusive || false, notes: line[:notes], course: (line[:course].presence || 1).to_i, sort_order: idx, station_id: line[:station_id])
       else
         product = Product.includes(:product_prices, :variants, :tax_rate).find(line[:product_id])
         raise Api::Errors::Unprocessable.new("product.inactive", "#{product.name} is not available") unless product.active && product.archived_at.nil?
         variant = line[:variant_id].present? ? product.variants.find { |v| v.id == line[:variant_id] } : nil
         price = product.price_for(order_type: order.order_type, variant: variant, branch_id: @branch.id)
-        tax = product.tax_rate || default_tax
+        tax = tax_for(product.tax_rate)
         item = OrderItem.new(order: order, product: product, variant: variant, name_snapshot: variant ? "#{product.name} (#{variant.name})" : product.name,
                              unit_price_minor: price, quantity: (line[:quantity].presence || 1).to_d, unit: product.sold_by_weight ? product.weight_unit : nil,
                              tax_rate_snapshot: tax&.rate || 0, tax_inclusive_snapshot: tax&.inclusive || false, notes: line[:notes],
@@ -344,7 +344,7 @@ module Orders
         qty = option.quantity.to_d.positive? ? option.quantity : (c[:quantity].presence || 1).to_d
         components << { product_id: product.id, variant_id: c[:variant_id].presence || option.variant_id, quantity: qty, name: product.name, station_id: product.station_id || product.category.station_id }
       end
-      tax = deal.tax_rate || default_tax
+      tax = tax_for(deal.tax_rate)
       OrderItem.new(order: order, deal: deal, name_snapshot: deal.name, unit_price_minor: deal.price_minor, quantity: (line[:quantity].presence || 1).to_d,
                     tax_rate_snapshot: tax&.rate || 0, tax_inclusive_snapshot: tax&.inclusive || false, notes: line[:notes], course: (line[:course].presence || 1).to_i,
                     sort_order: idx, deal_components: components, station_id: components.map { |c| c[:station_id] }.compact.first)
@@ -362,6 +362,7 @@ module Orders
     # SPEC: tax rates are linked to finance accounts; the cashier picks No Tax or the rate. Re-snapshots every line.
     def self.apply_tax_choice!(order, tax_rate: nil, none: false)
       raise Api::Errors::Conflict.new("order.not_editable", "This order can no longer be changed") unless order.editable?
+      raise Api::Errors::Conflict.new("tax.disabled", "Tax is switched off in Settings, Charges & Tax") if !none && !TaxRate.enabled?(order.business)
       Order.transaction do
         order.items.reject(&:cancelled?).each do |i|
           i.tax_rate_snapshot = none ? 0 : tax_rate.rate
@@ -413,8 +414,10 @@ module Orders
       raise Api::Errors.approval_required([ "prices.override" ], "A manager PIN is required to override a price") unless can?("prices.override")
     end
 
-    def default_tax
-      @default_tax ||= TaxRate.active.find_by(is_default: true)
+    # The item's own rate while active, else the default; none at all while the owner has tax switched off.
+    def tax_for(own)
+      @tax_for ||= {}
+      @tax_for.fetch(own&.id) { @tax_for[own&.id] = TaxRate.for_sale(own, @branch.business) }
     end
   end
 end

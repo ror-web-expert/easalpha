@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachDiscounts, computeTotals, displaySettings, lineDiscount, lineTotals, productDiscountFields, type CartLine } from "./pricing";
+import { attachDiscounts, computeTotals, displaySettings, lineDiscount, lineTotals, productDiscountFields, taxFor, type CartLine } from "./pricing";
 import type { Catalog, Product } from "./types";
 
 // Mirrors easalpha-api Product#discount_minor_for and Orders::Pricing: the product discount comes off the line first,
@@ -106,5 +106,22 @@ describe("displaySettings", () => {
     expect(displaySettings({ "catalog.display.tile_size": "huge" }).tileSize).toBe("small");
     expect(displaySettings({ "catalog.display.columns": "2" }).columns).toBe(3);
     expect(displaySettings({ "catalog.display.columns": "x" }).columns).toBe(4);
+  });
+});
+
+describe("taxFor (Settings, Charges & Tax, Tax)", () => {
+  const rate = (id: string, r: number, over: Record<string, unknown> = {}) => ({ id, name: id, rate: r, inclusive: false, is_default: false, active: true, ...over });
+  const cat = (settings: Record<string, unknown>, tax_rates: unknown[]) => ({ business: { settings }, tax_rates }) as unknown as Parameters<typeof taxFor>[1];
+  const product = { tax_rate_id: "pra" } as unknown as Parameters<typeof taxFor>[0];
+
+  it("charges the product's own rate while tax is on", () => {
+    expect(taxFor(product, cat({}, [rate("pra", 16), rate("std", 5, { is_default: true })]))).toEqual({ rate: 16, inclusive: false });
+  });
+  it("charges nothing once the owner switches tax off", () => {
+    expect(taxFor(product, cat({ "tax.enabled": false }, [rate("pra", 16, { is_default: true })]))).toEqual({ rate: 0, inclusive: false });
+  });
+  it("falls back to the default when the product's rate is inactive, as the server does", () => {
+    expect(taxFor(product, cat({}, [rate("pra", 16, { active: false }), rate("std", 5, { is_default: true })]))).toEqual({ rate: 5, inclusive: false });
+    expect(taxFor(product, cat({}, [rate("pra", 16, { active: false, is_default: true })]))).toEqual({ rate: 0, inclusive: false });
   });
 });
