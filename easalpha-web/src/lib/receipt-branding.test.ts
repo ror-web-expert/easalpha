@@ -41,8 +41,9 @@ describe("the printed receipt", () => {
     header: "Halal food since 1998", footer: "Come again", language: "en", paper: "58",
     order: { id: "o1", serial: 1, label: "1", order_type: "walk_in", table: null, business_day: "2026-11-06", placed_at: null, paid_at: "2026-11-06T16:41:00Z", cashier: "Owner", customer: null, guest_name: null, notes: null },
     lines: [{ name: "Chai", quantity: "1", unit_price_minor: 8000, modifiers: [], line_total_minor: 8000, discount_minor: 0, notes: null }],
-    totals: { subtotal_minor: 8000, discount_minor: 0, service_charge_minor: 0, tax_minor: 0, tax_lines: [], delivery_charge_minor: 0, rounding_minor: 0, tip_minor: 0, total_minor: 8000, paid_minor: 8000, due_minor: 0 },
-    payments: [{ method: "cash", amount_minor: 8000, tendered_minor: 8000, change_minor: 0, reference: null }],
+    // A taxed sale: only a receipt that carries tax prints the registration (5 Dec 2026).
+    totals: { subtotal_minor: 8000, discount_minor: 0, service_charge_minor: 0, tax_minor: 1280, tax_lines: [{ rate: 16, inclusive: false, taxable_minor: 8000, tax_minor: 1280 }], delivery_charge_minor: 0, rounding_minor: 0, tip_minor: 0, total_minor: 9280, paid_minor: 9280, due_minor: 0 },
+    payments: [{ method: "cash", amount_minor: 9280, tendered_minor: 9280, change_minor: 0, reference: null }],
     refunds: [], khata: null, tax_invoice: { number: null, qr: null, status: "pending" }, feedback_whatsapp: null,
   };
   it("carries the header and footer and no token, and wraps at 32 characters on 58 mm paper", () => {

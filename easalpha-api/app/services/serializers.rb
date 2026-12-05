@@ -84,7 +84,7 @@ module Serializers
   end
 
   def checklist_item(i)
-    { id: i.id, key: i.key, title: i.title, done: i.done_at.present?, done_at: i.done_at, plan_feature_off: i.plan_feature_off, sort_order: i.sort_order }
+    { id: i.id, key: i.key, title: i.title, done: i.done?, done_at: i.done_at, plan_feature_off: i.plan_feature_off, sort_order: i.sort_order }
   end
 
   def notification(n)

@@ -3,7 +3,7 @@ import type { ZReport } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
-import { zCashRows } from "@/lib/z-report-rows";
+import { zCashRows, zHeaderRows, zMethodLabel, zSalesRows } from "@/lib/z-report-rows";
 import { Stat } from "@/components/ui";
 
 export function ZReportView({ z, currency, hideExpected }: { z: ZReport; currency?: string; hideExpected?: boolean }) {
@@ -11,25 +11,22 @@ export function ZReportView({ z, currency, hideExpected }: { z: ZReport; currenc
   const os = z.cash?.over_short_minor;
   return (
     <div className="space-y-4 text-sm">
+      {z.business_name || z.branch_name ? <div className="text-sm font-semibold">{[z.business_name, z.branch_name].filter(Boolean).join(" · ")}</div> : null}
       <div className="grid grid-cols-2 gap-x-6 text-xs text-fg-secondary">
-        <div>Cashier <b className="text-fg">{z.cashier ?? "-"}</b></div>
-        <div>Day <b className="text-fg">{z.business_day}</b></div>
+        {zHeaderRows(z).map((h) => <div key={h.label}>{h.label} <b className="text-fg">{h.value}</b></div>)}
         <div>Opened <b className="text-fg">{formatDateTime(z.opened_at)}</b></div>
         <div>Closed <b className="text-fg">{formatDateTime(z.closed_at)}</b></div>
       </div>
       <section>
         <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-fg-secondary">Sales</h4>
-        <Stat label="Gross" value={m(z.sales?.gross_minor)} />
-        <Stat label="Discounts" value={`-${m(z.sales?.discount_minor)}`} tone="danger" />
-        <Stat label="Service charge" value={m(z.sales?.service_charge_minor)} />
-        <Stat label="Tax" value={m(z.sales?.tax_minor)} />
-        <Stat label="Rounding" value={m(z.sales?.rounding_minor)} />
-        <Stat label="Tips" value={m(z.sales?.tips_minor)} />
-        <Stat label="Net sales" value={<b>{m(z.sales?.net_minor)}</b>} />
+        {/* Rows that add up to Net sales; tax inside the prices follows as "Includes tax" (lib/z-report-rows). */}
+        {zSalesRows(z.sales).map((r) => (
+          <Stat key={r.key} label={r.label} value={r.key === "net_minor" ? <b>{m(r.minor)}</b> : r.key === "discount_minor" ? `-${m(Math.abs(r.minor))}` : m(r.minor)} tone={r.key === "discount_minor" ? "danger" : undefined} />
+        ))}
       </section>
       <section>
         <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-fg-secondary">By payment method</h4>
-        {Object.entries(z.by_payment_method ?? {}).map(([k, v]) => <Stat key={k} label={titleCase(k)} value={m(v)} />)}
+        {Object.entries(z.by_payment_method ?? {}).map(([k, v]) => <Stat key={k} label={zMethodLabel(z, k)} value={m(v)} />)}
         {!Object.keys(z.by_payment_method ?? {}).length ? <p className="text-xs text-fg-muted">No payments</p> : null}
       </section>
       <section>

@@ -9,11 +9,12 @@ const h = vi.hoisted(() => ({
   handler: null as null | ((path: string, opts: { method?: string; body?: Record<string, unknown> }) => unknown),
   calls: [] as { path: string; body: Record<string, unknown> | undefined }[],
   branchTax: null as Record<string, unknown> | null,
+  settings: {} as Record<string, unknown>,
 }));
 vi.mock("@/lib/db", () => ({ db: { customers: { put: async () => undefined, toArray: async () => [], clear: async () => undefined, bulkPut: async () => undefined, bulkDelete: async () => undefined }, transaction: async (_m: string, _t: unknown, fn: () => Promise<void>) => fn() }, kvGet: async () => undefined, kvSet: async () => undefined }));
 vi.mock("@/lib/sync", () => ({ isOnline: () => h.online, noteNetworkFailure: () => {}, enqueue: async (r: (typeof h.queued)[number]) => { h.queued.push(r); } }));
 vi.mock("@/lib/api", async () => ({ ...(await vi.importActual<typeof import("@/lib/api")>("@/lib/api")), api: async (path: string, opts: { method?: string; body?: Record<string, unknown> } = {}) => { h.calls.push({ path, body: opts.body }); return h.handler!(path, opts); } }));
-vi.mock("@/store/catalog", () => ({ useCatalogStore: { getState: () => ({ catalog: { business: { name: "Beaconhouse Canteen", currency: "PKR", settings: {}, logo_key: null }, branch: { name: "Main", address: "12 Mall Road", city: "Lahore", phone: null, tax_registration: h.branchTax } }, paymentMethods: [{ id: "m1", code: "cash", name: "Cash", kind: "cash", active: true, works_offline: true, needs_reference: false, sort_order: 0, payment_account_id: null }] }) } }));
+vi.mock("@/store/catalog", () => ({ useCatalogStore: { getState: () => ({ catalog: { business: { name: "Beaconhouse Canteen", currency: "PKR", settings: h.settings, logo_key: null }, branch: { name: "Main", address: "12 Mall Road", city: "Lahore", phone: null, tax_registration: h.branchTax } }, paymentMethods: [{ id: "m1", code: "cash", name: "Cash", kind: "cash", active: true, works_offline: true, needs_reference: false, sort_order: 0, payment_account_id: null }] }) } }));
 vi.mock("@/store/device", () => ({ useDeviceStore: { getState: () => ({ session: { membership: { id: "m-ayesha" }, user: { name: "Ayesha" } }, branch: null, business: { phone: "042-111" } }) } }));
 
 import { ApiError } from "@/lib/api";
@@ -112,5 +113,17 @@ describe("accountPaymentReceipt", () => {
     const receipt = accountPaymentReceipt(r);
     expect(receipt.branch.tax_registration).toEqual({ authority: "pra", ntn: "1234567-8", pos_id: "POS-9" });
     expect(JSON.stringify(receipt)).not.toContain("pra-secret-token");
+  });
+
+  it("prints no tax registration while the business has switched tax off", async () => {
+    h.online = false;
+    h.branchTax = { authority: "pra", ntn: "1234567-8", pos_id: "POS-9" };
+    h.settings = { "tax.enabled": false };
+    try {
+      const r = await receiveCustomerPayment({ id: "sadia", name: "Sadia Akhtar", khata_no: 32, balance_minor: 194_500 }, { amount_minor: 50_000, method_code: "cash" });
+      expect(accountPaymentReceipt(r).branch.tax_registration).toBeNull();
+    } finally {
+      h.settings = {};
+    }
   });
 });

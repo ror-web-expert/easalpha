@@ -20,7 +20,7 @@ export default function TaxInvoicesPage() {
   const s = summary.data;
   return (
     <>
-      <PageHeader icon={FileCheck2} title="Tax invoices" description={s ? (s.registered ? `Registered with ${(s.registration?.authority ?? "").toUpperCase()} · POS ${s.registration?.pos_id ?? "-"}` : "Not registered: set the authority on the branch to start issuing invoices.") : ""} />
+      <PageHeader icon={FileCheck2} title="Tax invoices" description={s ? (s.tax_enabled === false ? "Tax is switched off (Settings, Charges & Tax): orders carry no tax and none are sent to the tax authority." : s.registered ? `Registered with ${(s.registration?.authority ?? "").toUpperCase()} · POS ${s.registration?.pos_id ?? "-"}` : "Not registered: set the authority on the branch to start issuing invoices.") : ""} />
       <Cards>
         <SummaryCard label="Queued" value={s?.queued ?? 0} sub={s?.oldest_pending_at ? `Oldest ${formatDateTime(s.oldest_pending_at)}` : ""} tone="info" />
         <SummaryCard label="Failed" value={s?.failed ?? 0} tone={s?.failed ? "danger" : "neutral"} />

@@ -117,7 +117,7 @@ function DashboardBoard() {
         {cards ? <SummaryCard size="compact" label="Products" value={cards.total_products} sub="Active in the catalog" icon={Package} tone="neutral" /> : <SummaryCardSkeleton size="compact" />}
         {x ? <SummaryCard size="compact" label="Shifts open" value={x.shifts_open ?? 0} sub={x.day_locked ? `${formatDate(x.business_day)} · locked` : `${formatDate(x.business_day)} · open`} icon={x.day_locked ? Lock : Wallet} tone="neutral" /> : <SummaryCardSkeleton size="compact" />}
         {x ? <SummaryCard size="compact" label="Needs attention" value={x.needs_attention ?? 0} sub="Records that failed to sync" icon={AlertTriangle} tone={x.needs_attention ? "danger" : "neutral"} /> : <SummaryCardSkeleton size="compact" />}
-        {x ? <SummaryCard size="compact" label="Tax queue" value={`${x.tax_queue?.queued ?? 0} queued`} sub={`${x.tax_queue?.failed ?? 0} failed`} icon={FileCheck2} tone={x.tax_queue?.failed ? "danger" : "neutral"} /> : <SummaryCardSkeleton size="compact" />}
+        {x?.tax_enabled === false ? null : x ? <SummaryCard size="compact" label="Tax queue" value={`${x.tax_queue?.queued ?? 0} queued`} sub={`${x.tax_queue?.failed ?? 0} failed`} icon={FileCheck2} tone={x.tax_queue?.failed ? "danger" : "neutral"} /> : <SummaryCardSkeleton size="compact" />}
       </Cards>
       {cards ? (
         <>

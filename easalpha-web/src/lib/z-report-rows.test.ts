@@ -1,6 +1,39 @@
 import { describe, expect, it } from "vitest";
-import { zCashRows, zCashTotal } from "./z-report-rows";
-import type { ZReportCash } from "./types";
+import { zCashRows, zCashTotal, zHeaderRows, zMethodLabel, zSalesRows } from "./z-report-rows";
+import type { ZReport, ZReportCash } from "./types";
+
+describe("zSalesRows: the SALES block adds up to Net sales", () => {
+  it("adds delivery and only the tax on top, showing tax inside the prices as Includes tax", () => {
+    const sales: ZReport["sales"] = { gross_minor: 100000, discount_minor: 5000, service_charge_minor: 2000, delivery_minor: 10000, tax_minor: 18800, tax_exclusive_minor: 5000, tax_inclusive_minor: 13800,
+      rounding_minor: -200, tips_minor: 1000, net_minor: 112800 };
+    const rows = zSalesRows(sales);
+    expect(rows.map((r) => r.label)).toEqual(["Gross", "Discounts", "Service charge", "Delivery", "Tax", "Rounding", "Tips", "Net sales", "Includes tax"]);
+    const summed = rows.filter((r) => !r.info && r.key !== "net_minor").reduce((s, r) => s + r.minor, 0);
+    expect(summed).toBe(sales.net_minor);
+    expect(rows.find((r) => r.key === "tax_minor")?.minor).toBe(5000);
+    expect(rows.at(-1)).toMatchObject({ label: "Includes tax", minor: 13800, info: true });
+  });
+  it("leaves out Delivery and Includes tax when there were none, and reads a report stored before the split", () => {
+    expect(zSalesRows({ gross_minor: 1000, discount_minor: 0, service_charge_minor: 0, delivery_minor: 0, tax_minor: 0, tax_exclusive_minor: 0, tax_inclusive_minor: 0, rounding_minor: 0, tips_minor: 0, net_minor: 1000 }).map((r) => r.label))
+      .toEqual(["Gross", "Discounts", "Service charge", "Tax", "Rounding", "Tips", "Net sales"]);
+    const old = zSalesRows({ gross_minor: 1000, discount_minor: 0, service_charge_minor: 0, tax_minor: 160, rounding_minor: 0, tips_minor: 0, net_minor: 1160 });
+    expect(old.find((r) => r.key === "tax_minor")?.minor).toBe(160);
+    expect(old.some((r) => r.info)).toBe(false);
+  });
+});
+
+describe("zHeaderRows and zMethodLabel", () => {
+  it("lists till, shift, cashier and the day as a date", () => {
+    expect(zHeaderRows({ till: "Front till", shift_number: 2, cashier: "Ali", business_day: "2026-12-05" })).toEqual([
+      { label: "Till", value: "Front till" }, { label: "Shift", value: "#2" }, { label: "Cashier", value: "Ali" }, { label: "Day", value: "5 Dec 2026" },
+    ]);
+    expect(zHeaderRows({ cashier: null, business_day: "2026-12-05" }).map((r) => r.label)).toEqual(["Cashier", "Day"]);
+  });
+  it("names a method by its name, else its code", () => {
+    expect(zMethodLabel({ payment_method_names: { Easypaisa: "EasyPaisa" } }, "Easypaisa")).toBe("EasyPaisa");
+    expect(zMethodLabel({}, "jazz_cash")).toBe("Jazz Cash");
+  });
+});
 
 // The shift the API's spec walks (drawer_shift_spec.rb): float, two cash sales and a delivery, a manager's refund,
 // khata in and out, an expense, a drop, a payout, cash in and out.

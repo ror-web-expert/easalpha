@@ -15,7 +15,7 @@ module Api
       end
 
       def summary
-        render json: Tax::Invoicer.queue_summary(branch_id: current_branch.id).merge(registered: Tax::Invoicer.registered?(current_branch), registration: current_branch.tax_registration.except("token"))
+        render json: Tax::Invoicer.queue_summary(branch_id: current_branch.id).merge(tax_enabled: TaxRate.enabled?(current_business), registered: Tax::Invoicer.registered?(current_branch), registration: current_branch.tax_registration.except("token"))
       end
 
       def retry

@@ -100,10 +100,12 @@ export const SAMPLE_PAID_AT = "2026-10-11T13:42:00+05:00";
  * with change. Header, footer and language come from the draft; the business block comes from the session so the
  * preview shows the real name and logo. Amounts are in minor units (paisa).
  */
-export function sampleReceipt(business: SampleBusiness, draft: ReceiptDraft, branch?: SampleBranch | null): Receipt {
+export function sampleReceipt(business: SampleBusiness, draft: ReceiptDraft, branch?: SampleBranch | null, opts: { tax?: boolean } = {}): Receipt {
   const karahi = 120_000, naan = 6_000, raita = 8_000;
   const subtotal = karahi * 1 + naan * 4 + raita;      // 1,200 + 240 + 80 = 1,520
-  const tax = Math.round(subtotal * 0.16);              // 243.20
+  // With the Charge tax switch off the sample carries no tax, so the preview prints as the till will: no tax row,
+  // no registration lines.
+  const tax = opts.tax === false ? 0 : Math.round(subtotal * 0.16); // 243.20
   const total = subtotal + tax;                         // 1,763.20
   const tendered = 200_000;
   return {
@@ -117,7 +119,7 @@ export function sampleReceipt(business: SampleBusiness, draft: ReceiptDraft, bra
       { name: "Roghni Naan", quantity: "4", unit_price_minor: naan, modifiers: [], line_total_minor: naan * 4, discount_minor: 0, notes: null },
       { name: "Raita", quantity: "1", unit_price_minor: raita, modifiers: [], line_total_minor: raita, discount_minor: 0, notes: null },
     ],
-    totals: { subtotal_minor: subtotal, discount_minor: 0, service_charge_minor: 0, tax_minor: tax, tax_lines: [{ rate: 16, inclusive: false, taxable_minor: subtotal, tax_minor: tax }], delivery_charge_minor: 0, rounding_minor: 0, tip_minor: 0, total_minor: total, paid_minor: total, due_minor: 0 },
+    totals: { subtotal_minor: subtotal, discount_minor: 0, service_charge_minor: 0, tax_minor: tax, tax_lines: tax ? [{ rate: 16, inclusive: false, taxable_minor: subtotal, tax_minor: tax }] : [], delivery_charge_minor: 0, rounding_minor: 0, tip_minor: 0, total_minor: total, paid_minor: total, due_minor: 0 },
     payments: [{ method: "cash", amount_minor: total, tendered_minor: tendered, change_minor: tendered - total, reference: null }],
     refunds: [], khata: null,
     tax_invoice: { number: null, qr: null, status: "not_registered" },

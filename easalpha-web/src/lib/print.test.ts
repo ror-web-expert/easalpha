@@ -20,12 +20,13 @@ const receipt: Receipt = {
 const texts = (lines: PrintLine[]) => lines.filter((l): l is Extract<PrintLine, { text: string }> => "text" in l).map((l) => l.text);
 
 describe("receiptLines", () => {
-  it("starts with the store block (name, phones, registrations), says RECEIPT, lists the order facts and ends with a cut", () => {
+  it("starts with the store block (name, phones), says RECEIPT, lists the order facts and ends with a cut", () => {
     const lines = receiptLines(receipt, { settings: { "store.secondary_phone": "021-2222222" } });
     expect(lines[0]).toEqual({ text: "Karachi Grill", align: "center", bold: true, size: 2 });
     const t = texts(lines);
     expect(t).toContain("0300-1234567 | 021-2222222");
-    expect(t).toContain("NTN 1234567-8");
+    // No tax on the order: not a tax document, so no registration lines (owner's report, 5 Dec 2026)
+    expect(t).not.toContain("NTN 1234567-8");
     expect(lines).toContainEqual({ text: "RECEIPT", align: "center", bold: true });
     expect(lines.find((l) => "text" in l && l.text.startsWith("Receipt "))).toMatchObject({ bold: true, text: expect.stringMatching(/R-0007$/) });
     expect(t.find((x) => x.startsWith("Order"))).toMatch(/A-42  Dine In$/);
@@ -95,12 +96,38 @@ describe("receiptLines", () => {
     const lines = receiptLines(taxed, { settings: { "pos.receipt.policy": "Exchange within 24 hours with this receipt" } });
     const t = texts(lines);
     expect(lines).toContainEqual({ text: "TAX INVOICE", align: "center", bold: true });
+    expect(t).toContain("NTN 1234567-8");
     expect(t.find((x) => x.startsWith("Tax 16% on Rs 1,070"))).toMatch(/Rs 171$/);
     expect(t.find((x) => x.startsWith("Till"))).toMatch(/Front till$/);
     expect(t).toContain("hello@karachigrill.pk");
     expect(t).toContain("FBR invoice FBR-123");
     expect(lines).toContainEqual({ qr: "QR-PAYLOAD" });
     expect(t).toContain("Exchange within 24 hours with this receipt");
+  });
+  it("with tax switched off prints RECEIPT, no NTN / STRN / POS ID and no fiscal invoice, whatever the receipt still carries", () => {
+    // An order paid with tax off carries no tax; an older server (or a cached receipt) may still send the PRA block.
+    const untaxed: Receipt = { ...receipt, branch: { ...receipt.branch, tax_registration: { authority: "pra", ntn: "1234567-8", strn: "32-77-8761-234-56", pos_id: "123456" } },
+      tax_invoice: { number: "PRA-SB-0001", qr: "PRA-QR", status: "accepted", authority: "pra" } };
+    const lines = receiptLines(untaxed);
+    const t = texts(lines);
+    expect(lines).toContainEqual({ text: "RECEIPT", align: "center", bold: true });
+    expect(lines).not.toContainEqual(expect.objectContaining({ text: "TAX INVOICE" }));
+    expect(t.some((x) => /NTN|STRN|POS ID|PRA invoice|Tax invoice pending/.test(x))).toBe(false);
+    expect(lines).not.toContainEqual({ qr: "PRA-QR" });
+    expect(t.some((x) => x.startsWith("Tax"))).toBe(false); // no Rs 0 tax row either
+    expect(texts(receiptLines({ ...untaxed, tax_invoice: { number: null, qr: null, status: "pending" } }))).not.toContain("Tax invoice pending");
+  });
+  it("prints the payment method's name, and the account balance as of the sale, an advance as in credit", () => {
+    const paid: Receipt = { ...receipt, payments: [{ method: "Bank", method_name: "Bank transfer", amount_minor: 117700, tendered_minor: null, change_minor: 0, reference: null }],
+      refunds: [{ method: "Easypaisa", method_name: "EasyPaisa", amount_minor: 1000, reason: "cold" }], khata: { balance_minor: -50000 } };
+    const t = texts(receiptLines(paid));
+    expect(t.find((x) => x.startsWith("Bank transfer"))).toMatch(/Rs 1,177$/);
+    expect(t.find((x) => x.startsWith("Refund EasyPaisa"))).toMatch(/-Rs 10$/);
+    expect(t.find((x) => x.startsWith("Account balance"))).toMatch(/Rs 500 in credit$/);
+    expect(t.find((x) => x.startsWith("Account balance"))).not.toMatch(/-Rs/);
+    expect(texts(receiptLines({ ...paid, khata: { balance_minor: 120000 } })).find((x) => x.startsWith("Account balance"))).toMatch(/ Rs 1,200$/);
+    // A receipt from before method names were sent still reads the code
+    expect(texts(receiptLines({ ...receipt, payments: [{ ...receipt.payments[0], method: "jazz_cash" }] })).some((x) => x.startsWith("Jazz Cash"))).toBe(true);
   });
   it("adds the footer QR from settings and sizes rows for 58 mm paper", () => {
     const lines = receiptLines(receipt, { settings: { "pos.receipt.footer_qr_url": "https://g.page/r/abc/review", "pos.receipt.paper": "58" } });
@@ -162,6 +189,25 @@ describe("zReportLines", () => {
     expect(t.find((x) => x.startsWith("Drops to safe"))).toMatch(/-Rs 200$/);
     expect(t.find((x) => x.startsWith("Expected"))).toMatch(/Rs 840$/);
     expect(t.find((x) => x.startsWith("Over"))).toMatch(/Rs 0$/);
+  });
+  it("heads the slip with business, branch, till, shift and the day as a date, prints method names, and its SALES rows add up to Net", () => {
+    // Inclusive menu: Rs 1,000 gross holds Rs 138 tax; Rs 100 delivery and Rs 50 exclusive tax on top; Rs 2 rounding.
+    const full: ZReport = { ...z, business_name: "Karachi Grill", branch_name: "DHA", till: "Front till", shift_number: 2, business_day: "2026-12-05",
+      sales: { gross_minor: 100000, discount_minor: 5000, service_charge_minor: 2000, delivery_minor: 10000, tax_minor: 18800, tax_exclusive_minor: 5000, tax_inclusive_minor: 13800, rounding_minor: 200, tips_minor: 1000, net_minor: 113200 },
+      by_payment_method: { Bank: 60000, Easypaisa: 53200 }, payment_method_names: { Bank: "Bank transfer", Easypaisa: "EasyPaisa" } };
+    const lines = zReportLines(full, { currency: "PKR" });
+    const t = texts(lines);
+    expect(t.slice(0, 3)).toEqual(["Karachi Grill", "DHA", "Z REPORT"]);
+    expect(t.find((x) => x.startsWith("Till"))).toMatch(/Front till$/);
+    expect(t.find((x) => x.startsWith("Shift"))).toMatch(/#2$/);
+    expect(t.find((x) => x.startsWith("Day"))).toMatch(/5 Dec 2026$/);
+    expect(t.some((x) => x.includes("2026-12-05"))).toBe(false);
+    const sales = t.slice(t.indexOf("SALES") + 1, t.findIndex((x) => x.startsWith("Net sales")) + 2);
+    expect(sales.map((x) => x.replace(/\s+-?Rs.*$/, ""))).toEqual(["Gross", "Discounts", "Service charge", "Delivery", "Tax", "Rounding", "Tips", "Net sales", "Includes tax"]);
+    expect(t.find((x) => x.startsWith("Tax"))).toMatch(/Rs 50$/);
+    expect(t.find((x) => x.startsWith("Includes tax"))).toMatch(/Rs 138$/);
+    expect(t.find((x) => x.startsWith("Bank transfer"))).toMatch(/Rs 600$/);
+    expect(t.find((x) => x.startsWith("EasyPaisa"))).toMatch(/Rs 532$/);
   });
 });
 

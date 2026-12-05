@@ -11,8 +11,8 @@ import { titleCase } from "@/lib/utils";
 import { settingValue } from "@/lib/pricing";
 import { formatQty } from "@/components/pos/receipt";
 import { billRows } from "./bill";
-import { itemCount, modifierNote, phoneLine, receiptTitle, registrationLines, savingsLine, taxRowLabel, unitPriceNote } from "./receipt-format";
-import { zCashRows } from "./z-report-rows";
+import { accountBalanceText, itemCount, modifierNote, paymentMethodLabel, phoneLine, receiptRegistrationLines, receiptTitle, registrationLines, savingsLine, taxInvoiceBlock, taxRowLabel, unitPriceNote } from "./receipt-format";
+import { zCashRows, zHeaderRows, zMethodLabel, zSalesRows } from "./z-report-rows";
 import { loadSymbol, type CodeSymbol } from "@/components/admin/barcode-labels";
 
 export type PrintLine =
@@ -133,8 +133,9 @@ export function row(leftIn: string, rightIn: string, width: number, bold = false
 const text = (t: string, extra: Partial<Extract<PrintLine, { text: string }>> = {}): PrintLine => ({ text: t, ...extra });
 const center = (t: string, extra: Partial<Extract<PrintLine, { text: string }>> = {}): PrintLine => ({ text: t, align: "center", ...extra });
 
-/** The store block at the top of every printout: name, legal name, branch, address, phones, email, registrations and the header. */
-function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string | null }, width: number, secondaryPhone: string | null): PrintLine[] {
+/** The store block at the top of every printout: name, legal name, branch, address, phones, email, the tax registrations
+ *  given (none on a receipt without tax) and the header. */
+function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string | null }, width: number, secondaryPhone: string | null, registrations: string[]): PrintLine[] {
   const lines: PrintLine[] = [];
   const centred = (t: string | null | undefined, extra: Partial<Extract<PrintLine, { text: string }>> = {}) => { if (t) lines.push(...wrap(t, width).map((x) => center(x, extra))); };
   lines.push(center(r.business?.name ?? "", { bold: true, size: 2 }));
@@ -143,7 +144,7 @@ function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string 
   if (r.branch?.address) centred(`${r.branch.address}${r.branch.city ? `, ${r.branch.city}` : ""}`);
   centred(phoneLine(r.branch?.phone ?? r.business?.phone ?? null, secondaryPhone));
   if (r.business?.email) centred(r.business.email);
-  for (const reg of registrationLines(r.branch?.tax_registration)) centred(reg);
+  for (const reg of registrations) centred(reg);
   centred(r.header);
   return lines;
 }
@@ -162,7 +163,7 @@ export function receiptLines(r: Receipt, opts: { settings?: BusinessSettings | n
   const lines: PrintLine[] = [];
   const centred = (t: string | null | undefined, extra: Partial<Extract<PrintLine, { text: string }>> = {}) => { if (t) lines.push(...wrap(t, width).map((x) => center(x, extra))); };
   if (r.duplicate) lines.push(center("DUPLICATE", { bold: true }));
-  lines.push(...storeBlock(r, width, rs.secondaryPhone), { divider: true });
+  lines.push(...storeBlock(r, width, rs.secondaryPhone, receiptRegistrationLines(r)), { divider: true });
   lines.push(center(receiptTitle(r), { bold: true }));
   lines.push({ divider: true });
   // The order facts: label left, value right
@@ -201,21 +202,21 @@ export function receiptLines(r: Receipt, opts: { settings?: BusinessSettings | n
   lines.push({ divider: true });
   // Payments
   for (const p of r.payments ?? []) {
-    lines.push(...row(titleCase(p.method), m(p.amount_minor), width));
+    lines.push(...row(paymentMethodLabel(p), m(p.amount_minor), width));
     // Only a cash-kind method carries a tendered amount, whatever its code (Cash, cash on delivery).
     if (p.tendered_minor) lines.push(...row("  Cash tendered", m(p.tendered_minor), width), ...row("  Change", m(p.change_minor ?? 0), width, true));
     if (p.reference) lines.push(text(`  Ref ${p.reference}`));
   }
   if (t?.due_minor) lines.push(...row("BALANCE DUE", m(t.due_minor), width, true));
   else if (r.payments?.length) lines.push(center("PAID", { bold: true }));
-  for (const rf of r.refunds ?? []) lines.push(...row(`Refund ${titleCase(rf.method)}`, `-${m(rf.amount_minor)}`, width));
+  for (const rf of r.refunds ?? []) lines.push(...row(`Refund ${paymentMethodLabel(rf)}`, `-${m(rf.amount_minor)}`, width));
   centred(savingsLine(r));
-  if (r.khata) lines.push(...row("Account balance", m(r.khata.balance_minor), width));
-  // Tax invoice
-  if (r.tax_invoice?.number || r.tax_invoice?.status === "pending" || r.tax_invoice?.qr) lines.push({ divider: true });
-  if (r.tax_invoice?.number) centred(`${(r.tax_invoice.authority ?? "FBR").toUpperCase()} invoice ${r.tax_invoice.number}`);
-  else if (r.tax_invoice?.status === "pending") centred("Tax invoice pending");
-  if (r.tax_invoice?.qr) lines.push({ qr: r.tax_invoice.qr });
+  if (r.khata) lines.push(...row("Account balance", accountBalanceText(r.khata.balance_minor, m), width));
+  // Tax invoice: only on a receipt that carries tax
+  const fiscal = taxInvoiceBlock(r);
+  if (fiscal.text || fiscal.qr) lines.push({ divider: true });
+  centred(fiscal.text);
+  if (fiscal.qr) lines.push({ qr: fiscal.qr });
   // The receipt number as a barcode: a scan at the till opens the order for a reprint, refund or reopen
   if (rs.barcode && r.receipt_number) lines.push({ divider: true }, { barcode: r.receipt_number });
   lines.push({ divider: true });
@@ -252,8 +253,9 @@ export function paymentReceiptLines(p: AccountPaymentReceipt, opts: { settings?:
   const width = opts.width ?? paperWidth(rs.paper);
   const c = p.business?.currency ?? "PKR";
   const m = (v: number | null | undefined) => formatMoney(v, c);
-  const balance = (v: number) => (v < 0 ? `${m(-v)} in credit` : m(v));
-  const lines: PrintLine[] = [...storeBlock(p, width, rs.secondaryPhone), { divider: true }, center("ACCOUNT PAYMENT", { bold: true }), { divider: true }];
+  const balance = (v: number) => accountBalanceText(v, m);
+  // Not a sale, so not a tax document: the registration prints only while the business charges tax.
+  const lines: PrintLine[] = [...storeBlock(p, width, rs.secondaryPhone, registrationLines(p.branch?.tax_registration)), { divider: true }, center("ACCOUNT PAYMENT", { bold: true }), { divider: true }];
   if (p.number != null && p.number !== "") lines.push(...row("Receipt", String(p.number), width, true));
   lines.push(...row("Date", formatDateTime(p.received_at), width));
   if (p.cashier) lines.push(...row("Cashier", p.cashier, width));
@@ -275,14 +277,19 @@ export function paymentReceiptLines(p: AccountPaymentReceipt, opts: { settings?:
 export function zReportLines(z: ZReport, opts: { currency?: string; settings?: BusinessSettings | null; width?: number } = {}): PrintLine[] {
   const width = opts.width ?? paperWidth(receiptSettings(opts.settings).paper);
   const m = (v: number | null | undefined) => formatMoney(v, opts.currency);
-  const lines: PrintLine[] = [center("Z REPORT", { bold: true, size: 2 })];
-  lines.push(...row("Cashier", z.cashier ?? "-", width), ...row("Day", z.business_day, width), ...row("Opened", formatDateTime(z.opened_at), width), ...row("Closed", formatDateTime(z.closed_at), width));
+  const lines: PrintLine[] = [];
+  // Whose report it is: business and branch, then till, shift, cashier and the day as the other dates read ("5 Dec 2026").
+  if (z.business_name) lines.push(...wrap(z.business_name, width).map((t) => center(t, { bold: true })));
+  if (z.branch_name) lines.push(...wrap(z.branch_name, width).map((t) => center(t)));
+  lines.push(center("Z REPORT", { bold: true, size: 2 }));
+  zHeaderRows(z).forEach((h) => lines.push(...row(h.label, h.value, width)));
+  lines.push(...row("Opened", formatDateTime(z.opened_at), width), ...row("Closed", formatDateTime(z.closed_at), width));
   lines.push({ divider: true }, text("SALES", { bold: true }));
-  lines.push(...row("Gross", m(z.sales?.gross_minor), width), ...row("Discounts", `-${m(z.sales?.discount_minor)}`, width), ...row("Service charge", m(z.sales?.service_charge_minor), width),
-    ...row("Tax", m(z.sales?.tax_minor), width), ...row("Rounding", m(z.sales?.rounding_minor), width), ...row("Tips", m(z.sales?.tips_minor), width), ...row("Net sales", m(z.sales?.net_minor), width, true));
+  // The rows add up to Net sales; tax inside the prices is an "includes tax" line after it (lib/z-report-rows).
+  zSalesRows(z.sales).forEach((r) => lines.push(...row(r.label, r.minor < 0 ? `-${m(-r.minor)}` : m(r.minor), width, r.key === "net_minor")));
   lines.push({ divider: true }, text("BY PAYMENT METHOD", { bold: true }));
   const pm = Object.entries(z.by_payment_method ?? {});
-  if (pm.length) pm.forEach(([k, v]) => lines.push(...row(titleCase(k), m(v), width))); else lines.push(text("No payments"));
+  if (pm.length) pm.forEach(([k, v]) => lines.push(...row(zMethodLabel(z, k), m(v), width))); else lines.push(text("No payments"));
   lines.push({ divider: true }, text("BY ORDER TYPE", { bold: true }));
   Object.entries(z.by_order_type ?? {}).forEach(([k, v]) => lines.push(...row(titleCase(k), m(v), width)));
   lines.push({ divider: true }, text("ORDERS", { bold: true }));

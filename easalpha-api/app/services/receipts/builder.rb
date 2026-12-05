@@ -7,10 +7,13 @@ module Receipts
       business = order.business
       branch = order.branch
       receipt = Receipts::Branding.for(business, branch: branch) # the pos.receipt.* settings (S6)
+      # Only a sale that carries tax is a tax document: an order with none (the Charge tax switch off) prints RECEIPT,
+      # without the NTN / STRN / POS ID lines or a fiscal invoice (owner's report, 5 Dec 2026).
+      taxed = Tax::Invoicer.taxed?(order)
       {
         receipt_number: order.receipt_number, duplicate: duplicate, printed_at: Time.current,
         business: { name: business.name, legal_name: business.legal_name, phone: business.phone, email: business.email, logo_key: business.logo_key, currency: business.currency },
-        branch: { name: branch.name, address: branch.address, city: branch.city, phone: branch.phone, tax_registration: branch.public_tax_registration },
+        branch: { name: branch.name, address: branch.address, city: branch.city, phone: branch.phone, tax_registration: taxed ? branch.public_tax_registration : nil },
         header: receipt["header"], footer: receipt["footer"], language: receipt["language"] || "en", paper: receipt["paper"] || "80",
         order: { id: order.id, serial: order.serial, label: order.label, order_type: order.order_type, table: order.dining_table&.code, business_day: order.business_day,
                  placed_at: order.placed_at, paid_at: order.paid_at, cashier: Membership.unscoped.find_by(id: order.completed_by_membership_id || order.taken_by_membership_id)&.user&.name,
@@ -21,12 +24,31 @@ module Receipts
         lines: order.active_items.map { |i| { name: i.name_snapshot, quantity: i.quantity.to_s("F"), unit: i.unit, unit_price_minor: i.unit_price_minor, label_price_minor: i.label_priced? ? i.label_price_minor : nil, modifiers: i.modifiers.map { |m| { name: m.name_snapshot, price_minor: m.price_minor_snapshot } }, line_subtotal_minor: i.line_subtotal_minor, line_total_minor: i.line_total_minor, discount_minor: i.line_discount_minor, notes: i.notes } },
         totals: { subtotal_minor: order.subtotal_minor, discount_minor: order.discount_minor, service_charge_minor: order.service_charge_minor, tax_minor: order.tax_minor,
                   tax_lines: tax_lines(order), delivery_charge_minor: order.delivery_charge_minor, rounding_minor: order.rounding_minor, tip_minor: order.tip_minor, total_minor: order.total_minor, paid_minor: order.paid_minor, due_minor: order.due_minor },
-        payments: order.payments.where(status: "captured").includes(received_by: :user).map { |p| { id: p.id, method: p.method_code, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor, change_minor: p.change_minor, reference: p.reference, received_at: p.received_at, received_by: p.received_by&.user&.name } },
-        refunds: order.refunds.map { |r| { method: r.payment_method.code, amount_minor: r.amount_minor, reason: r.reason } },
-        khata: order.customer && Payment.by_method_kind("khata").where(order_id: order.id).exists? ? { balance_minor: order.customer.balance_minor } : nil,
-        tax_invoice: (inv = TaxInvoice.find_by(order_id: order.id)) ? { number: inv.invoice_number, qr: inv.qr_payload, status: inv.status, authority: inv.authority } : { number: nil, qr: nil, status: Tax::Invoicer.registered?(branch) ? "pending" : "not_registered" },
+        # method is the code (the till matches on it); method_name is what prints ("Bank transfer", not "Bank").
+        payments: order.payments.where(status: "captured").includes(:payment_method, received_by: :user).map { |p| { id: p.id, method: p.method_code, method_name: p.payment_method&.name, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor, change_minor: p.change_minor, reference: p.reference, received_at: p.received_at, received_by: p.received_by&.user&.name } },
+        refunds: order.refunds.includes(:payment_method).map { |r| { method: r.payment_method.code, method_name: r.payment_method.name, amount_minor: r.amount_minor, reason: r.reason } },
+        khata: khata(order),
+        tax_invoice: tax_invoice(order, branch, taxed),
         feedback_whatsapp: business.phone
       }
+    end
+
+    # An account sale: the customer's balance just after this sale was put on the account, from the ledger, so a reprint
+    # next week still shows the balance as of the sale (it printed the balance at print time). Negative is in credit.
+    def khata(order)
+      return nil unless order.customer
+      charges = Payment.by_method_kind("khata").where(order_id: order.id, status: "captured").pluck(:id)
+      return nil if charges.empty?
+      entries = Customers::Ledger.entries(order.customer, items: false)
+      at = entries.rindex { |e| e[:kind] == "charge" && charges.include?(e[:ref]) }
+      { balance_minor: at ? entries[at][:balance_minor] : order.customer.balance_minor }
+    end
+
+    def tax_invoice(order, branch, taxed)
+      return { number: nil, qr: nil, status: "not_taxed" } unless taxed
+      inv = TaxInvoice.find_by(order_id: order.id)
+      return { number: inv.invoice_number, qr: inv.qr_payload, status: inv.status, authority: inv.authority } if inv
+      { number: nil, qr: nil, status: Tax::Invoicer.registered?(branch) ? "pending" : "not_registered" }
     end
 
     # Tax already inside the line prices (an inclusive rate): shown as "includes tax", never added to the total.

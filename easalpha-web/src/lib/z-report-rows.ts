@@ -1,7 +1,9 @@
 // The cash drawer block of a Z report, shared by the till's dialog, the admin shift page (ZReportView) and the
 // printed slip (zReportLines), so all three list the same rows and those rows add up to Expected (QA B8, review
 // contracts#3: refunds, expenses, khata and supplier money were in Expected but on none of the three).
-import type { ZReportCash } from "@/lib/types";
+import type { ZReport, ZReportCash } from "@/lib/types";
+import { formatDate } from "@/lib/dates";
+import { titleCase } from "@/lib/utils";
 
 /** One drawer row: signed, money into the drawer positive and money out negative. */
 export interface ZCashRow { key: keyof ZReportCash; label: string; minor: number }
@@ -34,3 +36,45 @@ export function zCashRows(cash: Partial<ZReportCash> | null | undefined): ZCashR
 
 /** What the rows add up to: Expected, for a Z report built from the drawer ledger. */
 export const zCashTotal = (rows: ZCashRow[]) => rows.reduce((s, r) => s + r.minor, 0);
+
+/** One SALES row. info rows (tax inside the prices) follow Net sales and are not part of the sum. */
+export interface ZSalesRow { key: string; label: string; minor: number; info?: boolean }
+
+/**
+ * The SALES block of a Z report, for the screen and the slip alike: Gross - Discounts + Service charge + Delivery +
+ * Tax (added on top) + Rounding + Tips = Net sales, as the orders' totals are made (Orders::Pricing). Tax already
+ * inside inclusive prices is in Gross, so it follows as "Includes tax", as the bill does (lib/bill.ts). The Tax row was
+ * all tax, counted twice on inclusive menus, and there was no Delivery row although Net held the delivery charges.
+ * A Z report stored before the split has no delivery or inclusive figures: its Tax row stays all tax.
+ */
+export function zSalesRows(s: Partial<ZReport["sales"]> | null | undefined): ZSalesRow[] {
+  const v = s ?? {};
+  const n = (x: number | null | undefined) => Number(x ?? 0) || 0;
+  const split = v.tax_exclusive_minor !== undefined && v.tax_exclusive_minor !== null;
+  const rows: ZSalesRow[] = [
+    { key: "gross_minor", label: "Gross", minor: n(v.gross_minor) },
+    { key: "discount_minor", label: "Discounts", minor: -n(v.discount_minor) || 0 },
+    { key: "service_charge_minor", label: "Service charge", minor: n(v.service_charge_minor) },
+  ];
+  if (n(v.delivery_minor)) rows.push({ key: "delivery_minor", label: "Delivery", minor: n(v.delivery_minor) });
+  rows.push(
+    { key: "tax_minor", label: "Tax", minor: split ? n(v.tax_exclusive_minor) : n(v.tax_minor) },
+    { key: "rounding_minor", label: "Rounding", minor: n(v.rounding_minor) },
+    { key: "tips_minor", label: "Tips", minor: n(v.tips_minor) },
+    { key: "net_minor", label: "Net sales", minor: n(v.net_minor) },
+  );
+  if (split && n(v.tax_inclusive_minor)) rows.push({ key: "tax_inclusive_minor", label: "Includes tax", minor: n(v.tax_inclusive_minor), info: true });
+  return rows;
+}
+
+/** The facts under the title: till, shift number, cashier and the business day as dates read elsewhere ("5 Dec 2026"). */
+export function zHeaderRows(z: Pick<ZReport, "till" | "shift_number" | "cashier" | "business_day">): { label: string; value: string }[] {
+  const rows: { label: string; value: string }[] = [];
+  if (z.till) rows.push({ label: "Till", value: z.till });
+  if (z.shift_number) rows.push({ label: "Shift", value: `#${z.shift_number}` });
+  rows.push({ label: "Cashier", value: z.cashier ?? "-" }, { label: "Day", value: formatDate(z.business_day) || z.business_day || "-" });
+  return rows;
+}
+
+/** A payment method as the report prints it: its name ("Bank transfer"), else the code made readable. */
+export const zMethodLabel = (z: Pick<ZReport, "payment_method_names">, code: string): string => z.payment_method_names?.[code]?.trim() || titleCase(code);
