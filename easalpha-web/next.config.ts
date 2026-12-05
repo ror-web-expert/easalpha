@@ -100,6 +100,10 @@ const nextConfig: NextConfig = {
     }, {
       source: PUBLIC_PAGES,
       headers: PUBLIC_HEADERS,
+    }, {
+      // Translated public pages (the Urdu guide).
+      source: "/ur/:path*",
+      headers: PUBLIC_HEADERS,
     }, ...["/admin", "/admin/:path*", "/super", "/super/:path*", "/login"].map((source) => ({ source, headers: APP_HEADERS }))];
   },
   // The self-hosted Umami (deploy/docker-compose.yml) answers at /stats: its UI, its tracker script and its collector,

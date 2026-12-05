@@ -3,7 +3,7 @@ import Image from "next/image";
 import { Mail, MapPin, MessageCircle, Phone } from "lucide-react";
 import { CONTACT, telLink, whatsappLink, type SiteContact } from "./site-helpers";
 import { trackAttrs } from "@/lib/analytics";
-import { TOPIC_GUIDES, TYPE_GUIDES } from "./guides";
+import { GUIDE_KINDS, TOPIC_GUIDES, TYPE_GUIDES, guidesOfKind } from "./guides";
 
 const COLUMNS = [
   { title: "Product", links: [{ href: "/features", label: "Features" }, { href: "/pricing", label: "Pricing" }, { href: "/download", label: "Download the desktop app" }, { href: "/apps", label: "Open an app screen" }, { href: "/login", label: "Log in" }, { href: "/signup", label: "Start free", track: trackAttrs("cta_start_free_click", { where: "footer_links" }) }] },
@@ -39,6 +39,19 @@ export function SiteFooter({ contact = CONTACT }: { contact?: SiteContact }) {
             <li><a href={`mailto:${contact.email}`} className={`flex items-center gap-2.5 ${link}`}><Mail className="h-4 w-4 text-[#FF7A1A]" />{contact.email}</a></li>
             <li className="flex items-start gap-2.5 text-white/70"><MapPin className="mt-1 h-4 w-4 shrink-0 text-[#FF7A1A]" />{contact.address}</li>
           </ul>
+        </div>
+      </div>
+      {/* Every other guide, by group, so each page is one link from anywhere on the site. */}
+      <div className="border-t border-white/10">
+        <div className="mx-auto grid max-w-6xl gap-6 px-4 py-8 sm:px-6 md:grid-cols-3">
+          {GUIDE_KINDS.filter((k) => k.kind !== "topic" && k.kind !== "type").map((k) => (
+            <div key={k.kind}>
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-[#FF7A1A]">{k.title}</h3>
+              <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1">
+                {guidesOfKind(k.kind).map((g) => <li key={g.slug}><Link href={`/${g.slug}`} className={link}>{g.nav}</Link></li>)}
+              </ul>
+            </div>
+          ))}
         </div>
       </div>
       <div className="border-t border-white/10">

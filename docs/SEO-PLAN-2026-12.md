@@ -79,12 +79,21 @@ and what the product does. Mark real volumes here once Search Console is verifie
 
 | Phase | Work | Status |
 |---|---|---|
-| **1** | Technical fixes (robots `/canteen`, real sitemap dates); guide list split into topic guides and restaurant types; footer, hub and homepage list both; 4 restaurant-type pages: cafe, fast food, bakery, canteen | **Started 5 Dec 2026** |
-| 2 | Pakistan money pages: POS price guide, best restaurant POS in Pakistan, provincial tax pages, 6 to 8 city pages each with its own province's tax and real local detail (no copy-paste doorway pages) | Next |
-| 3 | Feature pages: QR ordering, delivery and riders, khata, accounting, payroll, WhatsApp, multi-branch, tables and reservations | |
-| 4 | More restaurant types (pizza, fine dining, cloud kitchen, food court, BBQ, juice, hotel) | |
-| 5 | International comparison and alternative pages; Urdu versions of the top 5 Pakistan pages with `hreflang="ur-PK"`; a blog for "how to" queries (food cost, opening a restaurant in Pakistan, FBR registration steps) | |
-| Ongoing | Off-site: Search Console + Bing Webmaster, Google Business Profile for the Gulberg office, listings on Capterra, G2, GetApp and Software Advice, outreach to the Pakistani "best POS" list authors, customer reviews, a monthly Search Console review to move pages toward queries that already show impressions | |
+| **1** | Technical fixes (robots `/canteen`, real sitemap dates); guide groups; footer, hub and homepage; cafe, fast food, bakery and canteen pages | **Live 5 Dec 2026 (d6329ba)** |
+| **2** | Pakistan: POS price guide, best restaurant POS in Pakistan (six local systems, facts from their own sites), Lahore (PRA), Karachi (SRB), Islamabad (ICT, with Rawalpindi under PRA), Peshawar (KPRA). Separate PRA/SRB/KPRA pages were dropped: the provincial connections reuse the FBR adapter and stay in sandbox until a restaurant's credentials are set, so the province detail lives on the city pages | **Done 6 Dec 2026** |
+| **3** | Features: QR ordering, delivery and riders, khata, WhatsApp, accounting, payroll, multi-branch, tables and reservations | **Done 6 Dec 2026** |
+| **4** | Types: pizza, fine dining, cloud kitchen, BBQ and desi, juice and ice cream. Food court and hotel were dropped (no multi-vendor till, no room charge) | **Done 6 Dec 2026** |
+| **5** | Toast, Square for Restaurants and Loyverse alternatives (sources listed and dated on each page), food cost formula, how to choose a POS, and `/ur/restaurant-pos-pakistan` with hreflang both ways. A blog section and more Urdu pages wait for a native reviewer | **Done 6 Dec 2026** |
+| Ongoing | Search Console + Bing Webmaster, Google Business Profile for the Gulberg office, listings on Capterra, G2, GetApp and Software Advice, outreach to the Pakistani "best POS" list authors, customer reviews, a monthly Search Console review; re-check competitor facts and provincial tax rates every quarter | Owner |
+
+### Product gaps found while writing (6 Dec 2026)
+
+Pages say plainly what is missing; these are product decisions, not copy:
+- Table move, merge and assign waiter, fingerprint attendance scanning, and branch-specific prices exist in the API with no screen; inter-branch stock transfers are not offered (sections are per branch).
+- Saving a product in the admin may drop existing branch prices (the form does not send `branch_id`).
+- "WhatsApp from your own number" is listed as Business-only but every plan can link its own number; monthly message allowances are counted but not enforced; the receipt message links to `/r/<order>`, which has no page.
+- No push alert exists for a till that stays offline; the claim was removed from the homepage, features page and offline guide.
+- Split payment exists; splitting one bill by item does not.
 
 ## 6. Decisions for the owner
 

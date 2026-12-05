@@ -12,7 +12,7 @@ import { PLANS, TRIAL_DAYS, formatMoney } from "@/components/site/site-helpers";
 const SLUG = "restaurant-pos-pakistan";
 const guide = guideBySlug(SLUG)!;
 
-export const metadata: Metadata = pageMetadata({ title: "Restaurant POS in Pakistan: FBR, Urdu, khata", description: "Restaurant POS for Pakistan: FBR and PRA e-invoices with a QR receipt, JazzCash and EasyPaisa, Urdu names, khata and a till that sells through load-shedding.", path: `/${SLUG}` });
+export const metadata: Metadata = pageMetadata({ title: "Restaurant POS in Pakistan: FBR, Urdu, khata", description: "Restaurant POS for Pakistan: FBR and PRA e-invoices with a QR receipt, JazzCash and EasyPaisa, Urdu names, khata and a till that sells through load-shedding.", path: `/${SLUG}`, extra: { alternates: { canonical: `/${SLUG}`, languages: { en: `/${SLUG}`, "ur-PK": `/ur/${SLUG}`, "x-default": `/${SLUG}` } } } });
 
 const price = (i: number) => formatMoney(PLANS[i].pricePkrMinor, "PKR");
 

@@ -71,8 +71,8 @@ export default function FastFoodPosSystemPage() {
           <FeatureRow flip eyebrow="Stock" title="Buns, patties and oil that add up" text="Each burger's recipe deducts the bun, the patty, the cheese, the sauce and the box when the order completes. Waste goes in with a reason, and the gap between what you should have used and what you did shows up after each stock count, so a missing tray of chicken is a number, not a feeling."
             bullets={["Recipe deduction on completion, packaging per order type", "Waste with reasons, transfers between sections", "Actual against theoretical between two counts"]}
             shot={SHOTS.deduction} caption="Deduction Health" href="/restaurant-inventory-software" hrefLabel="How inventory works" />
-          <FeatureRow eyebrow="Owner" title="Every branch from your phone" text="The dashboard shows today's sales, orders and expenses by branch, with charts by hour. Push notifications arrive for day close, cancellations and a till that has gone offline, so an owner with three outlets knows what happened at each without phoning the managers."
-            bullets={["Up to 20 branches on the Business plan", "Push alerts for day close, cancellations and offline tills", "Grand Report of sales, discounts, tax and payments"]}
+          <FeatureRow eyebrow="Owner" title="Every branch from your phone" text="The dashboard shows today's sales, orders and expenses by branch, with charts by hour. Push notifications arrive with the daily summary, low and negative stock, a cash shortage at shift close and big voids, so an owner with three outlets knows what happened at each without phoning the managers."
+            bullets={["Up to 20 branches on the Business plan", "Push alerts for the daily summary, low stock, cash short and big voids", "Grand Report of sales, discounts, tax and payments"]}
             shot={SHOTS.dashboard} caption="Dashboard" />
         </div>
       </Section>

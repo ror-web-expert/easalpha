@@ -38,7 +38,7 @@ const PAKISTAN = [
   { icon: BookOpen, title: "Customer credit done properly", text: "Each customer is a ledger account with a credit (khata) number, a credit limit, aging and a statement you can send with one tap." },
   { icon: Languages, title: "A second language on receipts", text: "Names for categories, products and modifiers in a second language, Urdu, Arabic or any other, print on receipts and show on the till and storefront." },
   { icon: Banknote, title: "Any currency, local wallets", text: "PKR, USD, AED, GBP or any other currency. Payment accounts for cash, cards, bank and mobile wallets such as JazzCash and EasyPaisa. Every payment posts to double-entry accounts automatically." },
-  { icon: Bell, title: "Push alerts for owners", text: "A push when a day closes, a till stays offline too long, stock runs low or an order is cancelled." },
+  { icon: Bell, title: "Push alerts for owners", text: "A push with the daily summary, when stock runs low, a cash drawer is short at shift close, a big void is approved or an online order arrives." },
 ];
 
 const SURFACES = [
@@ -226,10 +226,10 @@ export default function HomePage() {
 
       {/* Restaurant types */}
       <Section id="restaurant-types" tone="tint">
-        <SectionHeading eyebrow="Your kind of restaurant" title="One system, set up for the way you serve" text="Cafes, fast food counters, bakeries and factory canteens each use the same account differently. Each page shows the screens and settings that matter for that business, in Pakistan or anywhere else." />
-        <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <SectionHeading eyebrow="Your kind of restaurant" title="One system, set up for the way you serve" text="Cafes, fast food counters, pizza shops, fine dining, cloud kitchens, BBQ restaurants, juice bars, bakeries and factory canteens each use the same account differently. Each page shows the screens and settings that matter for that business, in Pakistan or anywhere else." />
+        <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {TYPE_GUIDES.map((g, i) => (
-            <Reveal as="li" key={g.slug} delay={(i % 4) * 70} className={`flex ${CARD}`}>
+            <Reveal as="li" key={g.slug} delay={(i % 3) * 70} className={`flex ${CARD}`}>
               <Link href={`/${g.slug}`} className="flex flex-1 flex-col p-6">
                 <span className="text-lg font-bold text-[#0B1F3A]">{g.title}</span>
                 <span className="mt-2 flex-1 text-[15px] leading-relaxed text-slate-600">{g.short}</span>
