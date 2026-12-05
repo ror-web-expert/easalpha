@@ -1,5 +1,4 @@
 import type { NextConfig } from "next";
-import { GUIDES } from "./src/components/site/guides";
 
 const API_ORIGIN = (() => { try { return new URL(process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001/api/v1").origin; } catch { return "http://localhost:3001"; } })();
 // Cloudflare, in front of easalpha.com, injects its Web Analytics beacon into every page; the policy allows that one
@@ -52,9 +51,21 @@ const APP_HEADERS = [
 ];
 
 /** The marketing pages and the sign-up page; app screens are everything else. */
-// The guide and restaurant-type pages come from the same list as the sitemap and footer, so a new page gets the
-// public policy without being added here too.
-const PUBLIC_PAGES = `/(features|pricing|download|contact|privacy|terms|signup|guides|${GUIDES.map((g) => g.slug).join("|")})`;
+// The guide pages (src/components/site/guides.ts). Written out here because the production image ships next.config.ts
+// without src/, so importing the list crashed the server at start (6 Dec 2026); src/test/next-config-guides.test.ts
+// fails when this list and GUIDES differ.
+export const GUIDE_SLUGS = [
+  "restaurant-pos-pakistan", "fbr-pos-integration", "offline-pos-system", "kitchen-display-system",
+  "restaurant-inventory-software", "cafe-pos-system", "fast-food-pos-system", "bakery-pos-system",
+  "canteen-management-system", "pizza-pos-system", "fine-dining-pos-system", "cloud-kitchen-pos",
+  "bbq-restaurant-pos", "juice-shop-pos", "qr-menu-ordering", "restaurant-delivery-software", "customer-khata-app",
+  "whatsapp-receipts", "restaurant-accounting-software", "restaurant-payroll-software",
+  "multi-branch-restaurant-pos", "table-management-system", "pos-software-price-pakistan",
+  "best-restaurant-pos-pakistan", "restaurant-pos-lahore", "restaurant-pos-karachi", "restaurant-pos-islamabad",
+  "restaurant-pos-peshawar", "toast-alternative", "square-for-restaurants-alternative", "loyverse-alternative",
+  "restaurant-food-cost-formula", "how-to-choose-a-restaurant-pos",
+];
+const PUBLIC_PAGES = `/(features|pricing|download|contact|privacy|terms|signup|guides|${GUIDE_SLUGS.join("|")})`;
 const PUBLIC_HEADERS = [
   { key: "Content-Security-Policy", value: CSP },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
