@@ -115,7 +115,8 @@ test("raw commands: PowerShell with the printer in the environment on Windows, l
   assert.deepEqual(rawCommand("darwin", "", "/tmp/j", "/x"), { file: "lp", args: ["-o", "raw", "/tmp/j"] });
 });
 
-test("raw print hands the exact ESC/POS bytes to the OS queue and cleans up the job file", async () => {
+// The stand-in is a shell script for `lp`; Windows sends through PowerShell instead (its command is checked above).
+test("raw print hands the exact ESC/POS bytes to the OS queue and cleans up the job file", { skip: process.platform === "win32" }, async () => {
   // A stand-in `lp` that copies the job where the test can read it.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ea-lp-"));
   const got = path.join(dir, "got.bin");
