@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Session } from "@/lib/types";
 import { api } from "@/lib/api";
 import { useAuthStore } from "@/store/auth";
-import { AdjustBalanceDialog, KhataLimitField, OpeningBalanceDialog } from "./customer-accounts";
+import { AdjustBalanceDialog, ChargeProductsDialog, KhataLimitField, OpeningBalanceDialog } from "./customer-accounts";
 
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api")>()), api: vi.fn() }));
 
@@ -143,5 +143,47 @@ describe("KhataLimitField", () => {
     await user.selectOptions(screen.getByRole("combobox"), "off");
     expect(seen.at(-1)).toBe(0);
     expect(screen.queryByLabelText("Credit limit")).toBeNull();
+  });
+});
+
+describe("ChargeProductsDialog", () => {
+  const burger = { id: "p1", name: "Burger", base_price_minor: 45_000, active: true, sku: null, variants: [] };
+  const preview = { lines: [{ product_id: "p1", name: "Burger", quantity: "2.0", unit_price_minor: 45_000, line_total_minor: 104_400 }], subtotal_minor: 90_000, discount_minor: 0, tax_minor: 14_400,
+    service_charge_minor: 0, total_minor: 104_400, balance_before_minor: 150_000, balance_after_minor: 254_400, credit_limit_minor: null, business_day: "2026-10-12", limit_message: null as string | null };
+  const route = (limitMessage: string | null = null) => vi.mocked(api).mockImplementation(async (path: string) => {
+    if (path === "/products") return { data: [burger], next_cursor: null };
+    if (path.endsWith("/charges/preview")) return { ...preview, limit_message: limitMessage };
+    return { order: { id: "o1", label: "#12", total_minor: 104_400 }, customer: {} };
+  });
+  const posts = () => vi.mocked(api).mock.calls.filter(([p]) => p === "/customers/c1/charges");
+
+  it("says why it cannot be saved until a product is picked, shows the server's prices, and posts the lines", async () => {
+    vi.setSystemTime(new Date(2026, 9, 12, 12, 0));
+    route();
+    const user = userEvent.setup();
+    withClient(<ChargeProductsDialog customer={customer} open onClose={() => {}} />);
+    expect(screen.getByText("Pick at least one product to charge.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Charge/ })).toBeDisabled();
+    await user.click(screen.getByPlaceholderText("Search product"));
+    await user.click(await screen.findByRole("button", { name: /Burger/ }));
+    await user.click(screen.getByRole("button", { name: "One more Burger" }));
+    expect(await screen.findByText("Owes Rs 2,544")).toBeInTheDocument();
+    expect(screen.queryByText("Pick at least one product to charge.")).toBeNull();
+    const save = screen.getByRole("button", { name: "Charge Rs 1,044" });
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    await waitFor(() => expect(posts()).toHaveLength(1));
+    expect(posts()[0][1]?.body).toMatchObject({ lines: [{ product_id: "p1", quantity: 2 }] });
+  });
+
+  it("shows the server's khata limit message and keeps Save off", async () => {
+    vi.setSystemTime(new Date(2026, 9, 12, 12, 0));
+    route("This would take Ali Raza past the khata limit of Rs 2,000.");
+    const user = userEvent.setup();
+    withClient(<ChargeProductsDialog customer={customer} open onClose={() => {}} />);
+    await user.click(screen.getByPlaceholderText("Search product"));
+    await user.click(await screen.findByRole("button", { name: /Burger/ }));
+    expect(await screen.findByText("This would take Ali Raza past the khata limit of Rs 2,000.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Charge Rs/ })).toBeDisabled();
   });
 });

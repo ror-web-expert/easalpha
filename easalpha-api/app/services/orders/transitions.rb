@@ -3,7 +3,9 @@ module Orders
   module Transitions
     module_function
 
-    def place!(order, actor:, device: nil)
+    # kitchen: false places an order nothing is cooked for (a khata charge entered in the admin, Customers::Charges):
+    # no kitchen ticket, and its lines are served at once, so the kitchen display never shows them.
+    def place!(order, actor:, device: nil, kitchen: true)
       raise Api::Errors::Conflict.new("order.empty", "Add at least one item before sending") if order.active_items.empty?
       raise Api::Errors::Conflict.new("order.status", "Order is #{order.status}") unless order.status.in?(%w[draft held])
       require_customer!(order)
@@ -12,9 +14,9 @@ module Orders
         order.serial ||= OrderSerial.next!(branch_id: order.branch_id, business_day: order.business_day)
         order.placed_at ||= Time.current
         change!(order, "placed", actor: actor, device: device)
-        order.items.each { |i| i.update!(status: "sent", sent_at: Time.current) if i.status == "pending" }
+        order.items.each { |i| i.update!(status: kitchen ? "sent" : "served", sent_at: Time.current) if i.status == "pending" }
         # A canteen meal is served from the day's plan at the counter, not cooked to order: no kitchen ticket.
-        Kitchen::Tickets.create_for!(order, kind: "new", items: order.active_items) unless order.source == "kiosk" && MealClaim.exists?(order_id: order.id)
+        Kitchen::Tickets.create_for!(order, kind: "new", items: order.active_items) if kitchen && !(order.source == "kiosk" && MealClaim.exists?(order_id: order.id))
         Story.record!(order, "punched", actor: actor, device: device, amount_after: order.total_minor)
         SetupChecklistItem.complete!("first_order")
       end

@@ -430,3 +430,33 @@ export function templateCsv(khata: boolean): string {
   const t = templateTable(khata);
   return toCsv(t.columns, t.rows);
 }
+
+// ---- Charging products to a khata (POST /customers/:id/charges) ----
+
+/** A product picked in Charge products: what the dialog shows and what it sends. */
+export interface ChargeLine { product_id: string; name: string; unit_price_minor: number; quantity: number; active: boolean }
+
+/** Adds a product, or one more of it when it is already on the list. */
+export function addChargeLine(lines: ChargeLine[], p: { id: string; name: string; base_price_minor: number; active: boolean }): ChargeLine[] {
+  if (lines.some((l) => l.product_id === p.id)) return lines.map((l) => (l.product_id === p.id ? { ...l, quantity: l.quantity + 1 } : l));
+  return [...lines, { product_id: p.id, name: p.name, unit_price_minor: p.base_price_minor, quantity: 1, active: p.active }];
+}
+
+/** One more or one fewer; a line stepped below 1 is removed. */
+export function stepChargeLine(lines: ChargeLine[], productId: string, by: number): ChargeLine[] {
+  return lines.flatMap((l) => (l.product_id !== productId ? [l] : l.quantity + by < 1 ? [] : [{ ...l, quantity: l.quantity + by }]));
+}
+
+/** What the API takes. */
+export function chargeLinesBody(lines: ChargeLine[]): { product_id: string; quantity: number }[] {
+  return lines.map((l) => ({ product_id: l.product_id, quantity: l.quantity }));
+}
+
+/** Why the charge cannot be saved yet, or null. Shown under the Save button. */
+export function chargeProblem(lines: ChargeLine[], opts: { future?: boolean; previewError?: string | null; limitMessage?: string | null } = {}): string | null {
+  if (!lines.length) return "Pick at least one product to charge.";
+  const off = lines.find((l) => !l.active);
+  if (off) return `${off.name} is switched off. Turn it on in Products first, or remove it from the list.`;
+  if (opts.future) return "The date cannot be in the future.";
+  return opts.previewError || opts.limitMessage || null;
+}

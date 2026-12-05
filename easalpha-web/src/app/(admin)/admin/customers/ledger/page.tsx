@@ -3,7 +3,7 @@ import { Fragment, Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { BookOpen, Download, FileText, SlidersHorizontal } from "lucide-react";
+import { BookOpen, Download, FileText, ShoppingCart, SlidersHorizontal } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { Customer, Ledger, LedgerEntry } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { Cards, PageHeader } from "@/components/admin/page";
 import { CustomerPicker } from "@/components/admin/customers-picker";
 import { balanceLabel } from "@/components/admin/marketing-helpers";
-import { AdjustBalanceDialog, BillActions, OpeningBalanceDialog, PeriodPicker, ReverseAdjustmentDialog, useAdjustments, type ReversibleAdjustment } from "@/components/admin/customer-accounts";
+import { AdjustBalanceDialog, BillActions, ChargeProductsDialog, OpeningBalanceDialog, PeriodPicker, ReverseAdjustmentDialog, useAdjustments, type ReversibleAdjustment } from "@/components/admin/customer-accounts";
 import {
   ALL_TIME, billLines, canReverseEntry, entryDay, entryDetails, entryKindLabel, entryKindVariant, entryRef, isAllTime, ledgerRows, periodError, periodLabel, periodQuery, signedMoney,
   type LedgerRow, type Period,
@@ -60,6 +60,7 @@ function LedgerScreen() {
   const [selected, setSelected] = useState<string | null>(null);
   const [adjusting, setAdjusting] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [charging, setCharging] = useState(false);
   const [reversing, setReversing] = useState<ReversibleAdjustment | null>(null);
   const bad = periodError(period);
   const q = useQuery({ queryKey: ["ledger", customer?.id, period.from, period.to], queryFn: () => api<Ledger>(`/customers/${customer!.id}/ledger`, { query: periodQuery(period) }), enabled: !!customer && !bad });
@@ -113,6 +114,7 @@ function LedgerScreen() {
                 {openOpening ? (
                   <span className="text-xs text-fg-muted">Old balance {formatMoney(Math.abs(openOpening.amount_minor))}{openOpening.amount_minor < 0 ? " in advance" : ""} on {formatDate(openOpening.effective_on)} ({openOpening.label})</span>
                 ) : adjustments.data ? <Button size="sm" variant="secondary" onClick={() => setOpening(true)}>Old balance (from register)</Button> : null}
+                <Button size="sm" variant="secondary" onClick={() => setCharging(true)}><ShoppingCart className="h-4 w-4" /> Charge products</Button>
               </div>
               {billPeriod ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -161,6 +163,7 @@ function LedgerScreen() {
           <AdjustBalanceDialog customer={c} open={adjusting} onClose={() => setAdjusting(false)} />
           <OpeningBalanceDialog customer={c} open={opening} onClose={() => setOpening(false)} firstEntryOn={adjustments.data?.first_entry_on} />
           <ReverseAdjustmentDialog adjustment={reversing} onClose={() => setReversing(null)} />
+          <ChargeProductsDialog customer={c} open={charging} onClose={() => setCharging(false)} />
         </>
       ) : null}
       <OrderDrawer id={selected} onClose={() => setSelected(null)} />

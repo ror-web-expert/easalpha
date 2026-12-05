@@ -1,9 +1,10 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Copy, Download, ExternalLink, Eye, Send } from "lucide-react";
+import { AlertTriangle, Copy, Download, ExternalLink, Eye, Minus, Plus, Send, Trash2 } from "lucide-react";
 import { api, API_URL, ApiError, errorCode, errorMessage } from "@/lib/api";
-import type { BillRunResult, Customer, CustomerAdjustment, CustomerBill, DuplicateCustomer } from "@/lib/types";
+import type { BillRunResult, Customer, CustomerAdjustment, CustomerBill, DuplicateCustomer, Order } from "@/lib/types";
+import { ProductPicker } from "@/components/admin/recipe-form";
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
 import { businessDayFor } from "@/lib/business-day";
@@ -14,7 +15,7 @@ import { toast } from "@/store/toast";
 import { useApproval } from "@/components/approval";
 import { Badge, Button, ConfirmDialog, Dialog, EmptyRow, ErrorState, Field, Input, Loading, MoneyInput, Select, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import {
-  accountPhones, balanceText, billEntryLabel, billFileName, billLines, closingMessage, duplicateQuery, effectiveDay, entryDay, entryDetails, entryKindLabel, entryKindVariant, isApprovalCancelled,
+  accountPhones, addChargeLine, balanceText, chargeLinesBody, chargeProblem, stepChargeLine, type ChargeLine, billEntryLabel, billFileName, billLines, closingMessage, duplicateQuery, effectiveDay, entryDay, entryDetails, entryKindLabel, entryKindVariant, isApprovalCancelled,
   isFutureDay, khataLimitError, oldBalanceDay, MIN_KHATA_LIMIT, openingAmount, periodError, periodFor, periodLabel, periodQuery, presetOf, runStatusLabel, runStatusVariant, sendErrorText, signedAmount, signedMoney,
   type Direction, type DuplicateFields, type Period, type PeriodPreset,
 } from "./customer-accounts-helpers";
@@ -186,6 +187,101 @@ export function AdjustBalanceDialog({ customer, open, onClose }: { customer: Acc
           <Field label="Reason" hint="Required. Shown on the ledger and the bill."><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={direction === "increase" ? "Mess fee for November" : "Discount agreed, charged twice"} /></Field>
           <Field label="Date" error={future ? "The date cannot be in the future" : undefined}><Input type="date" value={on || today} max={today} onChange={(e) => setOn(e.target.value)} /></Field>
           {amount > 0 ? <p className="text-xs text-fg-muted">Balance after: <span className="font-medium text-fg tabular">{balanceText(customer.balance_minor + signed)}</span></p> : null}
+        </div>
+      </Dialog>
+      {dialog}
+    </>
+  );
+}
+
+/** POST /customers/:id/charges/preview: the lines as the server prices them, nothing saved. */
+interface ChargePreview {
+  lines: { product_id: string; name: string; quantity: string; unit_price_minor: number; line_total_minor: number }[];
+  subtotal_minor: number; discount_minor: number; tax_minor: number; service_charge_minor: number; total_minor: number;
+  balance_before_minor: number; balance_after_minor: number; credit_limit_minor: number | null; business_day: string; limit_message: string | null;
+}
+
+/** Products put on the customer's khata from the admin: a completed sale paid by the khata method, with no kitchen
+ *  ticket, listed on the ledger with its items. The server prices it (the preview) exactly as the till would. */
+export function ChargeProductsDialog({ customer, open, onClose }: { customer: AccountCustomer | null; open: boolean; onClose: () => void }) {
+  const [lines, setLines] = useState<ChargeLine[]>([]);
+  const [note, setNote] = useState("");
+  const [on, setOn] = useState("");
+  useEffect(() => { if (open) { setLines([]); setNote(""); setOn(""); } }, [open]);
+  const today = useBusinessToday();
+  const { submit, busy, dialog } = usePinRetry();
+  const refresh = useRefreshAccounts();
+  const future = isFutureDay(on, today);
+  const body = { lines: chargeLinesBody(lines), effective_on: effectiveDay(on, today) };
+  const previewable = open && !!customer && lines.length > 0 && lines.every((l) => l.active) && !future;
+  const preview = useQuery({
+    queryKey: ["charge_preview", customer?.id, body],
+    queryFn: () => api<ChargePreview>(`/customers/${customer!.id}/charges/preview`, { method: "POST", body }),
+    enabled: previewable, placeholderData: keepPreviousData, retry: false,
+  });
+  if (!customer) return null;
+  const priced = previewable ? preview.data : undefined;
+  const lineTotal = (l: ChargeLine) => priced?.lines.find((p) => p.product_id === l.product_id)?.line_total_minor ?? l.unit_price_minor * l.quantity;
+  const total = priced?.total_minor ?? lines.reduce((a, l) => a + l.unit_price_minor * l.quantity, 0);
+  const problem = chargeProblem(lines, { future, previewError: previewable && preview.isError ? errorMessage(preview.error) : null, limitMessage: priced?.limit_message });
+  const waiting = previewable && (preview.isFetching || !priced);
+  const save = async () => {
+    const out = await submit(
+      (pin) => api<{ order: Order; customer: Customer }>(`/customers/${customer.id}/charges`, { method: "POST", body: { ...body, note: note.trim() || undefined, approver_pin: pin } }),
+      { label: `Charge ${formatMoney(total)} to ${customer.name}'s khata`, failure: "Could not charge the khata" },
+    );
+    if (out) {
+      toast.success(`Charged ${formatMoney(out.order.total_minor)} to ${customer.name}'s khata (Order ${out.order.label})`);
+      refresh();
+      onClose();
+    }
+  };
+  return (
+    <>
+      <Dialog open={open} onClose={onClose} title="Charge products" size="lg"
+        description={`${customer.name}: ${balanceText(customer.balance_minor)}. The products are sold to ${customer.name} on account, priced as at the till, and listed on the ledger. Nothing goes to the kitchen; stock is deducted.`}
+        footer={
+          <div className="flex w-full flex-col items-end gap-1">
+            <div className="flex gap-2"><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={!!problem || waiting} onClick={save}>Charge {formatMoney(total)}</Button></div>
+            {problem ? <p className="max-w-md text-right text-xs text-danger" role="status">{problem}</p> : null}
+          </div>
+        }>
+        <div className="space-y-3">
+          <Field label="Add a product"><ProductPicker value={null} onPick={(p) => setLines((ls) => addChargeLine(ls, p))} autoFocus /></Field>
+          {lines.length ? (
+            <Table>
+              <THead><TR><TH>Product</TH><TH className="text-center">Qty</TH><TH className="text-right">Price</TH><TH /></TR></THead>
+              <TBody>
+                {lines.map((l) => (
+                  <TR key={l.product_id}>
+                    <TD><span className="font-medium">{l.name}</span>{!l.active ? <Badge variant="danger" className="ml-2">Switched off</Badge> : null}</TD>
+                    <TD>
+                      <div className="flex items-center justify-center gap-1">
+                        <Button variant="ghost" size="icon-sm" aria-label={`One fewer ${l.name}`} onClick={() => setLines((ls) => stepChargeLine(ls, l.product_id, -1))}><Minus className="h-4 w-4" /></Button>
+                        <span className="w-8 text-center tabular">{l.quantity}</span>
+                        <Button variant="ghost" size="icon-sm" aria-label={`One more ${l.name}`} onClick={() => setLines((ls) => stepChargeLine(ls, l.product_id, 1))}><Plus className="h-4 w-4" /></Button>
+                      </div>
+                    </TD>
+                    <TD className="text-right tabular">{formatMoney(lineTotal(l))}</TD>
+                    <TD className="text-right"><Button variant="ghost" size="icon-sm" aria-label={`Remove ${l.name}`} onClick={() => setLines((ls) => ls.filter((x) => x.product_id !== l.product_id))}><Trash2 className="h-4 w-4" /></Button></TD>
+                  </TR>
+                ))}
+              </TBody>
+            </Table>
+          ) : <p className="text-sm text-fg-muted">Search for a product above. Pick it again to add one more.</p>}
+          {lines.length ? (
+            <div className="space-y-1 rounded-md border bg-card px-3 py-2 text-sm">
+              {priced && priced.tax_minor > 0 ? <div className="flex justify-between text-fg-muted"><span>Tax</span><span className="tabular">{formatMoney(priced.tax_minor)}</span></div> : null}
+              {priced && priced.discount_minor > 0 ? <div className="flex justify-between text-fg-muted"><span>Discount</span><span className="tabular">-{formatMoney(priced.discount_minor)}</span></div> : null}
+              {priced && priced.service_charge_minor > 0 ? <div className="flex justify-between text-fg-muted"><span>Service charge</span><span className="tabular">{formatMoney(priced.service_charge_minor)}</span></div> : null}
+              <div className="flex justify-between font-medium"><span>Total{priced ? "" : " (before tax)"}</span><span className="tabular">{formatMoney(total)}</span></div>
+              <div className="flex justify-between text-fg-muted"><span>Balance after</span><span className="font-medium text-fg tabular">{balanceText(customer.balance_minor + total)}</span></div>
+            </div>
+          ) : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Note" hint="Optional. Kept on the order."><Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Office lunch, mess items" /></Field>
+            <Field label="Date" error={future ? "The date cannot be in the future" : undefined}><Input type="date" value={on || today} max={today} onChange={(e) => setOn(e.target.value)} /></Field>
+          </div>
         </div>
       </Dialog>
       {dialog}

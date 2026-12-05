@@ -16,7 +16,10 @@ module Payments
     # left to pay is skipped. Either is written to the audit log with what the till sent.
     # internal: the system paying with an internal method (the canteen claim's company share); a user's payment, online
     # or from the sync queue, never may, since it moves no money (final round, item 14).
-    def call(payments:, tip_minor: 0, offline: false, internal: false)
+    # business_day: the day the money is dated to when it is not now (a khata charge entered in the admin for a past
+    # day, Customers::Charges); the caller has made sure it is not in the future.
+    def call(payments:, tip_minor: 0, offline: false, internal: false, business_day: nil)
+      @business_day = business_day
       lines = Array(payments).map { |p| p.to_h.with_indifferent_access }
       existing = lines.map { |l| l[:id].presence && own_payment(l[:id]) }
       return Result.new(order: @order, payments: existing.compact, change_minor: 0) if lines.any? && existing.all?
@@ -163,6 +166,7 @@ module Payments
     # time window) or now. Never the shift's opening day, which misdated a sale on a shift past the cutoff and refused
     # every payment on a shift opened on a day locked since (review ledger#2); the shift still chooses the drawer.
     def money_day(line)
+      return @business_day if @business_day
       at = line[:client_created_at].present? ? (Orders::ClientTime.clamp(line[:client_created_at], table_name: "payments", record_id: line[:id].presence) rescue nil) : nil
       @order.branch.business_day_for(at || Time.current)
     end
