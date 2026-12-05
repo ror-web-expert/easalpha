@@ -109,7 +109,7 @@ RSpec.describe "Customer khata charges", type: :request do
     charge!({ lines: [ { product_id: m[:burger].id, quantity: 1 }, { product_id: m[:chai].id, quantity: 1 } ] })
     expect(response).to have_http_status(:conflict)
     expect(error_code).to eq("khata.over_limit")
-    expect(error_message).to eq("This would take Ali past the khata limit of Rs 1,000 (the balance would be Rs 1,114.8). Raise the limit on the customer or take a payment first.")
+    expect(error_message).to eq("This would take Ali past the khata limit of Rs 1,000 (the balance would be Rs 1,115). Raise the limit on the customer or take a payment first.")
     within(biz) do
       expect(Order.where(customer_id: ali.id)).to be_empty
       expect(KitchenTicket.count).to eq(0)

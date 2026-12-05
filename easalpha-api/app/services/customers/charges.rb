@@ -122,7 +122,7 @@ module Customers
     end
 
     def limit_message(customer, total)
-      rs = ->(minor) { "Rs #{Customers::Notify.rupees(minor)}" }
+      rs = ->(minor) { "Rs #{Customers::Notify.rupees((minor / 100.0).round * 100)}" } # whole rupees, as the till shows money
       "This would take #{customer.name} past the khata limit of #{rs.(customer.credit_limit_minor)} (the balance would be #{rs.(customer.balance_minor + total)}). " \
         "Raise the limit on the customer or take a payment first."
     end

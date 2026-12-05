@@ -22,7 +22,7 @@ class AuditLog < ApplicationRecord
     "checklist_complete" => "Checklist completed", "rider_float_issue" => "Rider float issued", "rider_float_return" => "Rider float returned",
     "rider_float_spend" => "Rider float spent", "rider_float_adjust" => "Rider float adjusted", "rider_settle" => "Rider settled",
     # Customers and guests
-    "reverse" => "Account adjustment reversed", "loyalty_adjust" => "Loyalty points adjusted", "loyalty_redeem" => "Loyalty points redeemed",
+    "reverse" => "Account adjustment reversed", "khata_charge" => "Products charged to khata", "loyalty_adjust" => "Loyalty points adjusted", "loyalty_redeem" => "Loyalty points redeemed",
     "campaign_send" => "Campaign sent", "qr_accept" => "QR order accepted", "qr_reject" => "QR order rejected",
     "reservation_confirmed" => "Reservation confirmed", "reservation_no_show" => "Reservation no-show",
     "reservation_cancelled" => "Reservation cancelled", "reservation_completed" => "Reservation completed"
