@@ -253,7 +253,7 @@ describe("the waiter on an order (docs/WAITER-ORDERS-PLAN-2026-12.md)", () => {
   it("lets a takeaway through without a waiter when the setting is off", async () => {
     render(<PosPage />);
     fireEvent.click(screen.getByText("Add tea"));
-    expect(screen.getByText("Waiter (F6)")).toBeInTheDocument();
+    expect(screen.getByTitle(/Waiter who took the order/)).toHaveTextContent("Waiter");
     fireEvent.keyDown(window, { key: "F8" });
     expect(await screen.findByText("Pay now")).toBeInTheDocument();
   });

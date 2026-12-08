@@ -34,6 +34,20 @@ export function OrderTypeSwitch({ value, onChange, allowed }: { value: OrderType
   );
 }
 
+/** One order-panel tool: icon, a full word (or the chosen name), and the key that opens it. Filled when something is chosen. */
+function ToolButton({ icon: Icon, label, hint, active, missing, tone = "primary", onClick, title }: { icon: React.ComponentType<{ className?: string }>; label: React.ReactNode; hint?: string; active?: boolean; missing?: boolean; tone?: "primary" | "accent"; onClick: () => void; title?: string }) {
+  return (
+    <button type="button" onClick={onClick} title={title} className={cn(
+      "flex h-11 min-w-0 items-center gap-2 rounded-lg border bg-card px-2.5 text-sm font-medium transition-colors",
+      active ? (tone === "accent" ? "border-accent bg-accent-soft text-accent-ink" : "border-primary bg-primary-soft text-primary-ink") : missing ? "border-dashed border-danger text-danger hover:bg-danger-soft" : "text-fg hover:bg-muted",
+    )}>
+      <Icon className="h-4 w-4 shrink-0" />
+      <span className="min-w-0 flex-1 truncate text-left">{label}</span>
+      {hint ? <span className={cn("shrink-0 rounded border px-1 font-mono text-[10px] leading-4", active ? "border-current/30 opacity-70" : "border-border bg-muted text-fg-muted")}>{hint}</span> : null}
+    </button>
+  );
+}
+
 interface Props {
   cart: Cart; currency?: string; settings?: Record<string, unknown>;
   onQty: (key: string, q: number) => void; onEditLine: (l: CartLine) => void; onOverride: (l: CartLine) => void; onRemove: (key: string) => void;
@@ -75,13 +89,18 @@ export function OrderPanel({ cart, currency, settings, onQty, onEditLine, onOver
           <Button variant="ghost" size="sm" onClick={onNew} title="New order (F1)">New</Button>
         </div>
       </div>
-      <div className="flex gap-1 border-b p-2">
-        <button onClick={onCustomer} className={cn("flex h-11 min-w-0 flex-1 items-center gap-1.5 rounded-md border px-2 text-sm", cart.customer ? "border-primary bg-primary-soft" : "hover:bg-muted")}><User className="h-4 w-4 shrink-0" /><span className="truncate">{cart.customer?.name ?? "Customer (F3)"}</span></button>
-        {onWaiter ? <button onClick={onWaiter} className={cn("flex h-11 min-w-0 flex-1 items-center gap-1.5 rounded-md border px-2 text-sm", cart.waiter_id ? "border-primary bg-primary-soft" : waiterRequired ? "border-dashed border-danger text-danger hover:bg-danger-soft" : "hover:bg-muted")} title={waiterRequired && !cart.waiter_id ? "This order needs the waiter who took it (F6)" : "Waiter who took the order (F6)"}><Users className="h-4 w-4 shrink-0" /><span className="truncate">{cart.waiter_name ?? "Waiter (F6)"}</span></button> : null}
-        {cart.order_type === "dine_in" ? <button onClick={onTable} className={cn("flex h-11 items-center gap-1.5 rounded-md border px-3 text-sm", cart.table_id ? "border-primary bg-primary-soft" : "hover:bg-muted")}><Grid3X3 className="h-4 w-4" />{cart.table_code ?? "Table"}</button> : null}
-        {/* Review 3.3: the two icon buttons say what they are. */}
-        <button onClick={onNotes} className={cn("flex h-11 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md border text-[10px] font-medium leading-none", cart.notes ? "border-primary bg-primary-soft" : "hover:bg-muted")} title="Order notes"><StickyNote className="h-4 w-4 shrink-0" />Notes</button>
-        <button onClick={onStaffMeal} className={cn("flex h-11 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md border text-[10px] font-medium leading-none", cart.is_staff_meal ? "border-accent bg-accent-soft" : "hover:bg-muted")} title={cart.is_staff_meal ? "Staff meal is on: tap to charge this order normally" : "Staff meal: the bill shows a Staff meal line and the total becomes zero"}><BadgePercent className="h-4 w-4 shrink-0" />Staff</button>
+      {/* Two rows of full words (owner, 8 Dec 2026: "Cust..." and "Wait..." were truncated): who the order is for and who
+          took it on the first, where and how on the second. A row with one button fills the width. */}
+      <div className="space-y-1.5 border-b p-2">
+        <div className={cn("grid gap-1.5", onWaiter ? "grid-cols-2" : "grid-cols-1")}>
+          <ToolButton icon={User} label={cart.customer?.name ?? "Customer"} hint="F3" active={!!cart.customer} onClick={onCustomer} title="Customer (F3)" />
+          {onWaiter ? <ToolButton icon={Users} label={cart.waiter_name ?? "Waiter"} hint="F6" active={!!cart.waiter_id} missing={waiterRequired && !cart.waiter_id} onClick={onWaiter} title={waiterRequired && !cart.waiter_id ? "This order needs the waiter who took it (F6)" : "Waiter who took the order (F6)"} /> : null}
+        </div>
+        <div className={cn("grid gap-1.5", cart.order_type === "dine_in" ? "grid-cols-3" : "grid-cols-2")}>
+          {cart.order_type === "dine_in" ? <ToolButton icon={Grid3X3} label={cart.table_code ?? "Table"} active={!!cart.table_id} onClick={onTable} title="Table" /> : null}
+          <ToolButton icon={StickyNote} label="Notes" active={!!cart.notes} onClick={onNotes} title="Order notes" />
+          <ToolButton icon={BadgePercent} label={<>Staff<span className="hidden xl:inline"> meal</span></>} active={cart.is_staff_meal} tone="accent" onClick={onStaffMeal} title={cart.is_staff_meal ? "Staff meal is on: tap to charge this order normally" : "Staff meal: the bill shows a Staff meal line and the total becomes zero"} />
+        </div>
       </div>
       {cart.order_type === "delivery" && onAddress ? (
         <div className="border-b px-2 pb-2">
