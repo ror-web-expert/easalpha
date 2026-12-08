@@ -41,7 +41,7 @@ module Customers
     def balances(customer_ids = nil, before: nil)
       upto = ->(scope, column) { before ? scope.where(column => ...before) : scope }
       charged = upto.(khata_payments(customer_ids), :business_day).group(:customer_id).sum(:amount_minor)
-      refunded = upto.(khata_refunds(customer_ids), :business_day).group("orders.customer_id").sum(:amount_minor)
+      refunded = upto.(khata_refunds(customer_ids), :business_day).group(Arel.sql(REFUND_CUSTOMER)).sum(:amount_minor)
       paid = upto.(account_payments(customer_ids), :business_day).group(:customer_id).sum(Arel.sql("CASE WHEN direction = 'received' THEN -amount_minor ELSE amount_minor END"))
       adjusted = upto.(account_adjustments(customer_ids), :effective_on).group(:customer_id).sum(:amount_minor)
       (charged.keys | refunded.keys | paid.keys | adjusted.keys).index_with { |id| charged[id].to_i - refunded[id].to_i + paid[id].to_i + adjusted[id].to_i }
@@ -64,17 +64,20 @@ module Customers
 
     # Each kind of row comes back as [customer id, entry].
     def charges(ids, from, to, items)
-      dated(khata_payments(ids), :business_day, from, to).preload(items ? { order: :items } : :order).map do |p|
+      rows = dated(khata_payments(ids), :business_day, from, to).preload(items ? { order: :items } : :order).to_a
+      # payers: how many people paid a share of the order (a group order split between students); 1 for an ordinary sale.
+      payers = Payment.where(order_id: rows.map(&:order_id).uniq, status: "captured").where.not(customer_id: nil).group(:order_id).count("DISTINCT customer_id")
+      rows.map do |p|
         # order_total_minor: a part-paid order (Rs 700 cash, Rs 300 on account) charges only the account part.
         [ p.customer_id, { at: p.received_at, date: p.business_day, kind: "charge", amount_minor: p.amount_minor, order_id: p.order_id, order_label: p.order.label, order_total_minor: p.order.total_minor,
-                           items: items ? item_list(p.order) : nil, business_day: p.business_day, ref: p.id } ]
+                           payers: [ payers[p.order_id].to_i, 1 ].max, items: items ? item_list(p.order) : nil, business_day: p.business_day, ref: p.id } ]
       end
     end
 
     def refunds(ids, from, to)
       dated(khata_refunds(ids), :business_day, from, to).preload(:order).map do |r|
-        [ r.order.customer_id, { at: r.refunded_at, date: r.business_day, kind: "refund", amount_minor: -r.amount_minor, order_id: r.order_id, order_label: r.order.label, reason: r.reason,
-                                 business_day: r.business_day, ref: r.id } ]
+        [ r.customer_id || r.order.customer_id, { at: r.refunded_at, date: r.business_day, kind: "refund", amount_minor: -r.amount_minor, order_id: r.order_id, order_label: r.order.label, reason: r.reason,
+                                                   business_day: r.business_day, ref: r.id } ]
       end
     end
 
@@ -95,10 +98,16 @@ module Customers
     end
 
     # The rows behind each kind of entry, for some customers (nil: all). The entries and the SQL sums share them, so
-    # both count the same rows. A refund belongs to the customer on its order. Charges and refunds go by the method's
-    # kind, as the till and Payments::Processor do: a second khata method's sales are on the account too.
+    # both count the same rows. A charge belongs to the person on the payment (a split order puts each share on its own
+    # payer); a refund to the person on it, or to the order's customer for refunds from before refunds named one.
+    # Charges and refunds go by the method's kind, as the till and Payments::Processor do: a second khata method's sales
+    # are on the account too.
+    REFUND_CUSTOMER = "COALESCE(refunds.customer_id, orders.customer_id)".freeze
     def khata_payments(ids) = only(Payment.by_method_kind("khata").where(status: "captured"), :customer_id, ids)
-    def khata_refunds(ids) = only(Refund.by_method_kind("khata").joins(:order), "orders.customer_id", ids)
+    def khata_refunds(ids)
+      scope = Refund.by_method_kind("khata").joins(:order)
+      ids ? scope.where("#{REFUND_CUSTOMER} IN (?)", ids) : scope
+    end
     def account_payments(ids) = only(CustomerPayment.all, :customer_id, ids)
     def account_adjustments(ids) = only(CustomerAdjustment.all, :customer_id, ids)
     def only(scope, column, ids) = ids ? scope.where(column => ids) : scope

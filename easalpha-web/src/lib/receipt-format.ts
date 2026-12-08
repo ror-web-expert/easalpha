@@ -33,6 +33,18 @@ export function taxInvoiceBlock(r: Pick<Receipt, "totals" | "tax_invoice">): { t
 /** What a payment or refund prints: the method's name ("Bank transfer"), else its code made readable for older receipts. */
 export const paymentMethodLabel = (p: { method: string; method_name?: string | null }): string => p.method_name?.trim() || titleCase(p.method);
 
+/** "Khata (account) · Ali Raza" on a split bill: the method and who paid that part; just the method on an ordinary sale. */
+export const paymentLineLabel = (p: { method: string; method_name?: string | null; payer?: { name: string } | null }): string => (p.payer?.name ? `${paymentMethodLabel(p)} · ${p.payer.name}` : paymentMethodLabel(p));
+
+/** The accounts a split bill went on, one line each: "Ali Raza (Khata 12)", the share and the balance text. Empty on an ordinary account sale (the single Account balance row says it). */
+export function khataAccountLines(khata: { balance_minor: number; accounts?: { name: string; khata_no: string | number | null; amount_minor: number; balance_minor: number }[] } | null | undefined, orderCustomer: { name: string } | null | undefined, money: (minor: number) => string): { label: string; share: string; balance: string }[] {
+  const accounts = khata?.accounts ?? [];
+  // One account, and it is the order's customer's: the ordinary sale, said by the single row. Anything else (several
+  // accounts, or a share on someone who is not the order's customer, the order perhaps naming nobody) is listed by name.
+  if (accounts.length === 0 || (accounts.length === 1 && !!orderCustomer && accounts[0].name === orderCustomer.name)) return [];
+  return accounts.map((a) => ({ label: a.khata_no ? `${a.name} (Khata ${a.khata_no})` : a.name, share: money(a.amount_minor), balance: accountBalanceText(a.balance_minor, money) }));
+}
+
 /** An account balance as a receipt words it: "Rs 1,200" owed, "Rs 500 in credit" for an advance (as the account-payment slip). */
 export const accountBalanceText = (minor: number, money: (minor: number) => string): string => (minor < 0 ? `${money(-minor)} in credit` : money(minor));
 

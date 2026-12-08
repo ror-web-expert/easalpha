@@ -263,10 +263,12 @@ module Orders
       raise Api::Errors::Unprocessable.new("order.address", "That address is not one of this order's customer's addresses")
     end
 
-    # Khata taken on this order sits on its customer's account, and a refund of it would credit whoever the order names
-    # then: once any is captured, the customer stays (review of 6 Nov 2026, R24).
+    # Khata taken on this order for its customer sits on that customer's account, and a refund of it would credit whoever
+    # the order names then: once any is captured, the customer stays (review of 6 Nov 2026, R24). A share a split order
+    # put on someone else's account names that person on the payment itself, so it does not pin the order's customer.
     def lock_customer!
-      khata = Payment.where(order_id: order.id, status: "captured", payment_method_id: PaymentMethod.where(kind: "khata").select(:id)).sum(:amount_minor)
+      return if order.customer_id_was.blank?
+      khata = Payment.where(order_id: order.id, status: "captured", customer_id: order.customer_id_was, payment_method_id: PaymentMethod.where(kind: "khata").select(:id)).sum(:amount_minor)
       return unless khata.positive?
       owner = Customer.find_by(id: order.customer_id_was)&.name || "the customer"
       raise Api::Errors::Conflict.new("order.customer_locked", "Rs #{Customers::Notify.rupees(khata)} of #{order.label} is on #{owner}'s account, so its customer cannot be changed")

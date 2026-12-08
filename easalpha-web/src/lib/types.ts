@@ -354,10 +354,11 @@ export interface PaymentMethod {
 export interface Payment {
   id: ID; order_id: ID; method_code: string; amount_minor: number; tendered_minor: number | null; change_minor: number; tip_minor: number;
   reference: string | null; card_terminal_ref: string | null; status: string; received_by_membership_id: ID | null; shift_id: ID | null;
-  business_day: string; received_at: string;
+  business_day: string; received_at: string; /** whose part (split bill); absent before 8 Dec 2026 */ customer_id?: ID | null;
 }
-export interface PaymentInput { id?: ID; method_code: string; amount_minor: number; tendered_minor?: number; reference?: string; card_terminal_ref?: string; client_created_at?: string }
-export interface Refund { id: ID; order_id: ID; method_code: string; amount_minor: number; reason: string; by_membership_id: ID | null; approved_by_membership_id: ID | null; business_day: string; refunded_at: string }
+/** customer_id: whose part of a split bill this is (a group order, one part per person); a khata part goes on that person's own account. Left out: the order's customer. */
+export interface PaymentInput { id?: ID; method_code: string; amount_minor: number; tendered_minor?: number; reference?: string; card_terminal_ref?: string; client_created_at?: string; customer_id?: ID; /** till only, for the local receipt; never sent */ customer_name?: string }
+export interface Refund { id: ID; order_id: ID; method_code: string; amount_minor: number; reason: string; by_membership_id: ID | null; approved_by_membership_id: ID | null; business_day: string; refunded_at: string; /** whose account a khata refund credited */ customer_id?: ID | null }
 export interface PaymentAccount {
   id: ID; branch_id: ID | null; name: string; kind: string; is_default: boolean; cashier_membership_id: ID | null; shift_id: ID | null;
   opening_balance_minor: number; current_balance_minor: number; active: boolean; bank_name: string | null; account_no: string | null;
@@ -389,10 +390,11 @@ export interface Receipt {
   totals: { subtotal_minor: number; discount_minor: number; service_charge_minor: number; tax_minor: number; tax_lines: { rate: number; inclusive: boolean; taxable_minor: number; tax_minor: number }[];
     delivery_charge_minor: number; rounding_minor: number; tip_minor: number; total_minor: number; paid_minor: number; due_minor: number };
   /** method is the method's code; method_name what prints ("Bank transfer"), absent on receipts from before 5 Dec 2026. */
-  payments: { method: string; method_name?: string | null; amount_minor: number; tendered_minor: number | null; change_minor: number; reference: string | null }[];
-  refunds: { method: string; method_name?: string | null; amount_minor: number; reason: string }[];
-  /** The account balance as of this sale (negative: in credit). */
-  khata: { balance_minor: number } | null;
+  /** payer: who paid this part of a split bill (a group order names a person on every part); absent on an ordinary sale. */
+  payments: { method: string; method_name?: string | null; amount_minor: number; tendered_minor: number | null; change_minor: number; reference: string | null; customer_id?: ID | null; payer?: { name: string; khata_no: string | number | null } | null }[];
+  refunds: { method: string; method_name?: string | null; amount_minor: number; reason: string; /** a sharer's account the refund went back to */ payer?: string | null }[];
+  /** The account balance as of this sale (negative: in credit); accounts: every account a share of a split bill went on, with its share and balance (absent before 8 Dec 2026). */
+  khata: { balance_minor: number; accounts?: { customer_id: ID; name: string; khata_no: string | number | null; amount_minor: number; balance_minor: number }[] } | null;
   tax_invoice: { number: string | null; qr: string | null; status: string; authority?: string | null };
   feedback_whatsapp: string | null;
 }
@@ -488,7 +490,7 @@ export interface BillRun {
 export interface CustomerBillsResponse { from: string; to: string; due_on: string | null; rows: CustomerBillsRow[]; totals: { customers: number; due_minor: number; charges_minor: number; payments_minor: number }; last_run: BillRun | null }
 export interface CustomerGroup { id: ID; name: string; discount_percent: number; customer_count: number | null; archived_at: string | null }
 export interface LedgerEntry {
-  at: string; kind: string; amount_minor: number; order_id?: ID; order_label?: string; /** charge: the whole order, when part of it was paid another way */ order_total_minor?: number; business_day: string; ref: ID; number?: string | number; method?: string | null; reference?: string | null; balance_minor: number;
+  at: string; kind: string; amount_minor: number; order_id?: ID; order_label?: string; /** charge: the whole order, when part of it was paid another way */ order_total_minor?: number; /** charge: how many people paid a share of the order (a group order); 1 or absent for an ordinary sale */ payers?: number; business_day: string; ref: ID; number?: string | number; method?: string | null; reference?: string | null; balance_minor: number;
   /** The date the entry counts on (adjustments: their effective date). */
   date?: string;
   /** charge: "2x Chai, 1x Samosa"; adjustments: label, reason and reversal links; payments: method name. */

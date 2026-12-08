@@ -422,7 +422,7 @@ async function sendChangesMadeDuringPush(row: QueueItem) {
   const tip = Math.max(0, Number(now.tip_minor ?? 0) - Number(sent.tip_minor ?? 0));
   const added = payments(now).filter((p): p is Record<string, unknown> & { id: string } => typeof p.id === "string" && !sentIds.has(p.id));
   for (const [i, p] of added.entries()) {
-    await queue("payment", p.id, { order_id: row.id, method_code: p.method_code, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor, reference: p.reference, client_created_at: p.client_created_at, tip_minor: i === 0 ? tip : 0 });
+    await queue("payment", p.id, { order_id: row.id, method_code: p.method_code, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor, reference: p.reference, client_created_at: p.client_created_at, customer_id: p.customer_id, tip_minor: i === 0 ? tip : 0 });
   }
 }
 

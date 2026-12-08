@@ -221,14 +221,14 @@ describe("PaymentDialog extras (Settings, Point of Sale, Payment Screen)", () =>
   it("shows every extra closed, each with its value, when the owner has them on", () => {
     settings({ "charges.service_charge.value": 5, "charges.service_charge.order_types": ["dine_in"], loyalty_enabled: true });
     render(<PaymentDialog open cart={order({ order_type: "dine_in" })} {...props} />);
-    expect(extras()).toEqual(["Service charge", "Discount", "Loyalty points", "Tip"]);
+    expect(extras()).toEqual(["Split the bill", "Service charge", "Discount", "Loyalty points", "Tip"]);
     expect(screen.queryByLabelText("Discount reason")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Discount/ }));
     expect(screen.getByLabelText("Discount reason")).toBeTruthy();
   });
 
   it("hides the service charge when none is set, and discounts, loyalty and tip when switched off", () => {
-    settings({ "charges.service_charge.value": 0, "pos.payment.discounts": false, "pos.payment.tip": false, loyalty_enabled: false });
+    settings({ "charges.service_charge.value": 0, "pos.payment.discounts": false, "pos.payment.tip": false, "pos.payment.split_bill": false, loyalty_enabled: false });
     render(<PaymentDialog open cart={order({ order_type: "dine_in" })} {...props} />);
     expect(screen.queryByTestId("payment-extras")).toBeNull();
   });
@@ -236,6 +236,6 @@ describe("PaymentDialog extras (Settings, Point of Sale, Payment Screen)", () =>
   it("hides the service charge from the cashier when the owner does not let them change it", () => {
     settings({ "charges.service_charge.value": 5, "pos.payment.service_charge_editable": "false" });
     render(<PaymentDialog open cart={order({ order_type: "dine_in" })} {...props} />);
-    expect(extras()).toEqual(["Discount", "Tip"]);
+    expect(extras()).toEqual(["Split the bill", "Discount", "Tip"]);
   });
 });

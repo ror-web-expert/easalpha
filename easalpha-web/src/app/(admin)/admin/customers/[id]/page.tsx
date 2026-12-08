@@ -158,7 +158,7 @@ export default function CustomerDetailPage() {
       ) : null}
       <Tabs value={activeTab} onChange={setTab} items={[
         ...(khata ? [{ value: "ledger" as const, label: "Ledger", count: ledger.data?.entries.length }] : []),
-        { value: "orders" as const, label: "Orders", count: c.orders_count },
+        { value: "orders" as const, label: "Orders", count: orders.rows.length }, // includes bills they only shared
         { value: "loyalty" as const, label: "Loyalty", count: c.loyalty_points },
       ]} className="mb-4 w-fit" />
       {activeTab === "ledger" ? (

@@ -4,17 +4,38 @@ module Payments
     # What was put on the customer's account goes back to the account: refunding it in cash or by card would pay out money
     # the customer never paid (QA 6 Nov 2026). Cash, card, wallet and bank are interchangeable (a card sale refunded in
     # cash is fine), and an account refund of a cash sale is store credit, allowed when the order has a customer.
-    def self.check_method!(order, method, amount_minor)
+    # Returns the customer an account refund credits (nil for a money refund).
+    def self.check_method!(order, method, amount_minor, customer_id: nil)
       on_account = ->(scope) { scope.joins(:payment_method).where(payment_methods: { kind: "khata" }) }
       paid = Payment.where(order_id: order.id, status: "captured")
       back = Refund.where(order_id: order.id)
-      if method.khata?
-        raise Api::Errors::Conflict.new("refund.method", "Order #{order.label} has no customer to credit") if order.customer_id.blank?
-        return
-      end
+      return khata_customer!(order, customer_id, amount_minor) if method.khata?
       other = (paid.sum(:amount_minor) - on_account.(paid).sum(:amount_minor)) - (back.sum(:amount_minor) - on_account.(back).sum(:amount_minor))
-      return if amount_minor <= other
+      return nil if amount_minor <= other
       raise Api::Errors::Conflict.new("refund.method", other.positive? ? "Only #{other / 100} of order #{order.label} was paid in money; refund the rest to the customer's account" : "Order #{order.label} was put on the customer's account: refund it to the account, not in money")
+    end
+
+    # Whose account an account refund credits. Named: that person; else the order's customer; else, when one person's
+    # account took the order (a group order with no customer on the order itself), that person. A sharer who is not the
+    # order's customer gets back at most what their share put on their account, less what already went back to them;
+    # the order's own customer may also take a money sale back as credit on the account, as before.
+    def self.khata_customer!(order, customer_id, amount_minor)
+      charged = Payment.by_method_kind("khata").where(order_id: order.id, status: "captured").group(:customer_id).sum(:amount_minor)
+      returned = Refund.by_method_kind("khata").where(order_id: order.id).group(:customer_id).sum(:amount_minor)
+      id = customer_id.presence || order.customer_id || (charged.size == 1 ? charged.keys.first : nil)
+      if id.blank?
+        names = Customer.where(id: charged.keys).order(:name).pluck(:name)
+        raise Api::Errors::Conflict.new("refund.customer", "Order #{order.label} is on #{names.size} accounts (#{names.join(', ')}): say whose account this refund goes to") if names.any?
+        raise Api::Errors::Conflict.new("refund.method", "Order #{order.label} has no customer to credit")
+      end
+      customer = Customer.find_by(id: id) or raise Api::Errors::Conflict.new("refund.customer", "That person is not one of your customers")
+      return customer if customer.id == order.customer_id
+      raise Api::Errors::Conflict.new("refund.customer", "No part of order #{order.label} is on #{customer.name}'s account") unless charged.key?(customer.id)
+      left = charged[customer.id] - returned[customer.id].to_i
+      if amount_minor > left
+        raise Api::Errors::Conflict.new("refund.too_much", "Only Rs #{Customers::Notify.rupees(left)} of order #{order.label} is left on #{customer.name}'s account", details: { refundable_minor: left })
+      end
+      customer
     end
 
     # The money an order still holds: what was captured less what went back. paid_minor is not that once a settled
@@ -38,7 +59,9 @@ module Payments
 
     # internal: the system refunding by an internal method (a cancelled canteen meal's company share); a user's refund,
     # online or from the sync queue, never may (final round, item 14).
-    def self.call(order, amount_minor:, method_code:, reason:, actor:, approver: nil, device: nil, shift: nil, id: nil, internal: false)
+    # customer_id: for an account refund of a split order, whose account the money goes back to (Payments::Processor
+    # put each person's share on their own account); left out, the order's customer.
+    def self.call(order, amount_minor:, method_code:, reason:, actor:, approver: nil, device: nil, shift: nil, id: nil, internal: false, customer_id: nil)
       method = PaymentMethod.active.find_by!(code: method_code)
       raise Api::Errors::Unprocessable.new("refund.method_internal", "#{method.name} is the system's own method: refund in cash, by card, wallet or bank, or to the account") if method.internal? && !internal
       refund = nil
@@ -61,14 +84,14 @@ module Payments
           raise Api::Errors::Conflict.new("refund.too_much", "Refund exceeds what was paid: Rs #{Customers::Notify.rupees(captured - refunded)} is left to refund on #{order.label}",
                                           details: { refundable_minor: captured - refunded })
         end
-        check_method!(order, method, amount_minor)
-        refund = Refund.create!(id: id, order: order, branch_id: order.branch_id, payment_method: method, payment_account: method.payment_account, amount_minor: amount_minor,
+        credited = check_method!(order, method, amount_minor, customer_id: customer_id) # the customer an account refund goes back to
+        refund = Refund.create!(id: id, order: order, branch_id: order.branch_id, payment_method: method, payment_account: method.payment_account, amount_minor: amount_minor, customer_id: credited&.id,
                                 reason: reason, by_membership_id: actor&.id, approved_by_membership_id: approver&.id, shift_id: shift&.id, business_day: day, refunded_at: Time.current)
         account = method.cash? && shift&.drawer_account ? shift.drawer_account : method.payment_account
         refund.update_column(:payment_account_id, account.id) if account
         account&.post!(kind: "refund", amount_minor: -amount_minor, business_day: refund.business_day, ref: refund, description: "Refund #{order.label}: #{reason}", by: actor, shift_id: shift&.id, branch_id: order.branch_id)
-        if method.khata? && order.customer_id
-          customer = Customer.lock.find(order.customer_id)
+        if method.khata? && credited
+          customer = Customer.lock.find(credited.id)
           customer.update!(balance_minor: customer.balance_minor - amount_minor)
           Finance::Journal.khata_refund!(refund) # khata has no payment account, so the journal is posted here
         end
@@ -99,7 +122,7 @@ module Payments
         # The customer's spend counted the order when it was first paid in full (paid_at); a part payment going back on an
         # order never completed was never counted.
         Customer.where(id: order.customer_id).update_all([ "net_spent_minor = net_spent_minor - ?", amount_minor ]) if order.customer_id && order.paid_at
-        AuditLog.record(action: "refund", record: order, after: { amount_minor: amount_minor, method: method.code, reason: reason, full: full }, approved_by: approver&.user)
+        AuditLog.record(action: "refund", record: order, after: { amount_minor: amount_minor, method: method.code, reason: reason, full: full, **(credited ? { customer_id: credited.id, customer: credited.name } : {}) }, approved_by: approver&.user)
       end
       Realtime.order_changed(order)
       refund

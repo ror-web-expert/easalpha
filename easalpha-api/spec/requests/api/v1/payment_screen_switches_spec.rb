@@ -17,7 +17,7 @@ RSpec.describe "Payment screen switches", type: :request do
   it "lists the three switches on the Point of Sale screen, all on by default" do
     get "/api/v1/settings", headers: headers
     keys = json[:groups][:point_of_sale][:screens][:"Payment Screen"].index_by { |k| k[:key] }
-    expect(keys.keys).to contain_exactly("pos.payment.service_charge_editable", "pos.payment.discounts", "pos.payment.tip")
+    expect(keys.keys).to contain_exactly("pos.payment.service_charge_editable", "pos.payment.discounts", "pos.payment.tip", "pos.payment.split_bill")
     expect(keys.values.map { |k| k[:value] }).to all(be(true))
   end
 

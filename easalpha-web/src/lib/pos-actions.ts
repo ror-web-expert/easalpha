@@ -395,7 +395,9 @@ export async function payOrder(cart: Cart, payments: PaymentInput[], tip_minor =
   const cash = roundsCash(payments.map((p) => p.method_code), methods);
   // Ids are fixed before anything is sent: a payment the server took but answered too late (a timeout counts as
   // offline) is queued under the same id, and the server skips it instead of recording it twice.
-  let pays = payments.map((p) => ({ ...p, id: p.id ?? uuid() }));
+  let pays = payments.map((p) => { const q = { ...p, id: p.id ?? uuid() }; delete q.customer_name; return q; });
+  // Who paid each part of a split bill, by payment id: the local receipt prints the names; the server has the ids.
+  const payerNames = new Map(pays.map((p, i) => [p.id, payments[i].customer_name]).filter((e): e is [string, string] => !!e[1]));
   let current = cart;
   let synced = false;
   // A staff meal has nothing to pay: the order is completed instead (the server refuses an empty payment list).
@@ -446,7 +448,7 @@ export async function payOrder(cart: Cart, payments: PaymentInput[], tip_minor =
         // A manager's PIN (a role without payments.take) goes with the payment it approves, not only the save before it.
         const res = await api<PaymentResult>(`/orders/${current.id}/payments`, { method: "POST", auth: "pos", body: { payments: pays, tip_minor, ...(approver_pin ? { approver_pin } : {}) } });
         const prev = await db.orders.get(current.id);
-        const local = await saveLocal({ ...serverToLocal(res.order, prev), payments: [...(prev?.payments ?? []), ...res.payments.map((p) => ({ id: p.id, method_code: p.method_code, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor ?? undefined, change_minor: p.change_minor, reference: p.reference ?? undefined, client_created_at: p.received_at }))] });
+        const local = await saveLocal({ ...serverToLocal(res.order, prev), payments: [...(prev?.payments ?? []), ...res.payments.map((p) => ({ id: p.id, method_code: p.method_code, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor ?? undefined, change_minor: p.change_minor, reference: p.reference ?? undefined, client_created_at: p.received_at, customer_id: p.customer_id ?? undefined, customer_name: payerNames.get(p.id) }))] });
         const receipt = res.receipt ?? buildLocalReceipt(local);
         const next = { ...localToCart(local), ...reopenFields(res.order), customer: cart.customer, address_text: cart.address_text, zone_name: cart.zone_name };
         return { receipt, change_minor: res.change_minor, offline: false, local, cart: next };
@@ -479,22 +481,26 @@ export async function payOrder(cart: Cart, payments: PaymentInput[], tip_minor =
     const ch = isCash ? Math.max((tendered ?? 0) - applied, 0) : 0;
     change += ch;
     due -= applied;
-    newPayments.push({ id: p.id, method_code: p.method_code, amount_minor: applied, tendered_minor: tendered, change_minor: ch, reference: p.reference, client_created_at: now });
+    newPayments.push({ id: p.id, method_code: p.method_code, amount_minor: applied, tendered_minor: tendered, change_minor: ch, reference: p.reference, client_created_at: now, customer_id: p.customer_id, customer_name: payerNames.get(p.id) });
   }
   const paid = prev.paid_minor + newPayments.reduce((s, p) => s + p.amount_minor, 0);
   const status = paid >= totals.total_minor ? "paid" : prev.status === "draft" || prev.status === "held" ? "placed" : prev.status;
   const local = await saveLocal({ ...prev, ...totals, cash_rounding_minor: totals.cash_rounding_minor ?? 0, paid_minor: paid, payments: [...prev.payments, ...newPayments], status, payment_status: paid >= totals.total_minor ? "paid" : paid > 0 ? "partial" : "unpaid", receipt_number: prev.receipt_number ?? (paid >= totals.total_minor ? `${prev.till_serial ?? prev.label}` : null) });
   // Payments ride along only with an order still queued as new; a queued order_update (same id) does not carry them.
-  const merged = await patchQueued(current.id, (p) => ({ ...p, status: "placed", payments: [...((p.payments as unknown[]) ?? []), ...newPayments.map((np) => ({ id: np.id, method_code: np.method_code, amount_minor: np.amount_minor, tendered_minor: np.tendered_minor, reference: np.reference, client_created_at: np.client_created_at }))], tip_minor: ((p.tip_minor as number) ?? 0) + tip_minor, ...(staffMeal ? { complete: true } : {}) }), "order");
+  const merged = await patchQueued(current.id, (p) => ({ ...p, status: "placed", payments: [...((p.payments as unknown[]) ?? []), ...newPayments.map((np) => ({ id: np.id, method_code: np.method_code, amount_minor: np.amount_minor, tendered_minor: np.tendered_minor, reference: np.reference, client_created_at: np.client_created_at, customer_id: np.customer_id }))], tip_minor: ((p.tip_minor as number) ?? 0) + tip_minor, ...(staffMeal ? { complete: true } : {}) }), "order");
   if (!merged) {
     // The server has the order: a queued update carries `complete` for a staff meal, and each payment goes as its own
     // record. The tip rides on the first one only: Payments::Processor adds it per record (two splits doubled it).
     if (staffMeal) await patchQueued(current.id, (p) => ({ ...p, complete: true }), "order_update");
     for (const [i, np] of newPayments.entries()) {
-      await enqueue({ type: "payment", id: np.id, membership_id: membershipId ?? undefined, payload: { order_id: current.id, method_code: np.method_code, amount_minor: np.amount_minor, tendered_minor: np.tendered_minor, reference: np.reference, client_created_at: np.client_created_at, tip_minor: i === 0 ? tip_minor : 0 } });
+      await enqueue({ type: "payment", id: np.id, membership_id: membershipId ?? undefined, payload: { order_id: current.id, method_code: np.method_code, amount_minor: np.amount_minor, tendered_minor: np.tendered_minor, reference: np.reference, client_created_at: np.client_created_at, customer_id: np.customer_id, tip_minor: i === 0 ? tip_minor : 0 } });
     }
   }
-  if (local.customer_id) await noteOfflineSale(local.customer_id, newPayments, local.payment_status === "paid", now);
+  // Each person whose account took a part of a split bill is noted with their own share; the order itself is the host's.
+  const byPayer = new Map<string, LocalPayment[]>();
+  for (const p of newPayments) { const id = p.customer_id ?? local.customer_id; if (id) byPayer.set(id, [...(byPayer.get(id) ?? []), p]); }
+  if (local.customer_id && !byPayer.has(local.customer_id)) byPayer.set(local.customer_id, []);
+  for (const [id, list] of byPayer) await noteOfflineSale(id, list, id === local.customer_id && local.payment_status === "paid", now);
   // The cart keeps everything the cashier set (customer, discount lines, reopen state); only the payment moved on.
   const next: Cart = { ...current, saved: true, local_only: local.local_only, status: local.status, label: local.label, paid_minor: local.paid_minor, rounding_minor: (local.cash_rounding_minor ?? local.rounding_minor) || undefined, tip_minor: local.tip_minor || undefined };
   return { receipt: buildLocalReceipt(local), change_minor: change, offline: true, local, cart: next };
@@ -536,8 +542,9 @@ export async function voidOrder(id: string, reason: string, approver_pin?: strin
  * `refund_id` is made once per refund dialog and sent with every try: a refund the server took but answered too late
  * (a timeout) and then pressed again is answered with the one it recorded, never booked twice (web-till#5).
  */
-export async function refundOrder(id: string, amount_minor: number, method_code: string, reason: string, approver_pin?: string, refund_id: string = uuid()) {
-  const res = await api<{ order: Order }>(`/orders/${id}/refunds`, { method: "POST", auth: "pos", body: { amount_minor, method_code, reason, approver_pin, refund_id } });
+/** customer_id: on a split bill, whose account a khata refund goes back to (the server asks when it cannot tell). */
+export async function refundOrder(id: string, amount_minor: number, method_code: string, reason: string, approver_pin?: string, refund_id: string = uuid(), customer_id?: string) {
+  const res = await api<{ order: Order }>(`/orders/${id}/refunds`, { method: "POST", auth: "pos", body: { amount_minor, method_code, reason, approver_pin, refund_id, ...(customer_id ? { customer_id } : {}) } });
   const local = await storeServerOrder(res.order);
   return { ...res, local };
 }
@@ -837,8 +844,17 @@ export function buildLocalReceipt(o: LocalOrder, duplicate = false): Receipt {
   // With tax switched off a sale is not a tax document: no registration lines and no fiscal invoice (as Receipts::Builder).
   const taxed = taxEnabled(useCatalogStore.getState().catalog?.business.settings);
   const registered = !!branch?.tax_registration?.authority && branch.tax_registration.authority !== "none";
-  const onAccount = !!o.customer_id && o.payments.some((p) => khataCodes.has(p.method_code));
-  const balance = onAccount ? useCustomerStore.getState().byId.get(o.customer_id!)?.balance_minor ?? readRecentCustomers().find((c) => c.id === o.customer_id)?.balance_minor : undefined;
+  const payerIds = [...new Set(o.payments.map((p) => p.customer_id).filter((id): id is string => !!id))];
+  const split = payerIds.length > 1 || (payerIds.length === 1 && payerIds[0] !== o.customer_id);
+  const saved = (id: string) => useCustomerStore.getState().byId.get(id) ?? readRecentCustomers().find((c) => c.id === id);
+  const nameOf = (p: LocalPayment) => p.customer_name ?? (p.customer_id ? saved(p.customer_id)?.name : undefined) ?? (p.customer_id === o.customer_id ? o.customer_name ?? undefined : undefined);
+  // Every account a khata part went on (the order's customer when the part names nobody), with its share and the
+  // till's saved balance, which the offline sale has just added to. Left out when the till has no balance for them.
+  const accounts = [...o.payments.filter((p) => khataCodes.has(p.method_code)).reduce((m, p) => { const id = p.customer_id ?? o.customer_id; if (id) m.set(id, (m.get(id) ?? 0) + p.amount_minor); return m; }, new Map<string, number>())]
+    .map(([id, amount_minor]) => { const c = saved(id); const bal = c?.balance_minor; return bal == null ? null : { customer_id: id, name: c?.name ?? nameOf({ customer_id: id } as LocalPayment) ?? "", khata_no: c?.khata_no ?? null, amount_minor, balance_minor: bal }; })
+    .filter((a): a is NonNullable<typeof a> => !!a);
+  const own = accounts.find((a) => a.customer_id === o.customer_id) ?? accounts[0];
+  const balance = own?.balance_minor;
   return {
     receipt_number: o.receipt_number, duplicate, printed_at: new Date().toISOString(),
     business: { name: biz?.name ?? "", legal_name: null, phone: useDeviceStore.getState().business?.phone ?? null, email: null, logo_key: catalogLogo ?? useDeviceStore.getState().business?.logo_key ?? null, currency: biz?.currency ?? "PKR" },
@@ -848,8 +864,8 @@ export function buildLocalReceipt(o: LocalOrder, duplicate = false): Receipt {
     // A weighed line prints its weight with the unit, and a scale label says it set the amount (as Receipts::Builder).
     lines: active.map((l) => { const t = lineTotals(l); return { name: l.name, quantity: String(l.quantity), unit: weightUnit(catalog, l), unit_price_minor: l.price_override_minor ?? l.unit_price_minor, label_price_minor: labelPrice(l), modifiers: l.modifiers.map((m) => ({ name: m.name, price_minor: m.price_minor })), line_subtotal_minor: t.line_subtotal_minor, line_total_minor: t.line_total_minor, discount_minor: t.line_discount_minor, notes: l.notes ?? null }; }),
     totals: { subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor, tax_minor: o.tax_minor, tax_lines: [...taxGroups.values()].filter((g) => g.rate), delivery_charge_minor: o.delivery_charge_minor ?? 0, rounding_minor: o.rounding_minor, tip_minor: o.tip_minor, total_minor: o.total_minor, paid_minor: o.paid_minor, due_minor: Math.max(0, o.total_minor - o.paid_minor) },
-    payments: o.payments.map((p) => ({ method: p.method_code, method_name: methods.find((x) => x.code === p.method_code)?.name ?? null, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor ?? null, change_minor: p.change_minor ?? 0, reference: p.reference ?? null })),
-    refunds: [], khata: balance == null ? null : { balance_minor: balance },
+    payments: o.payments.map((p) => ({ method: p.method_code, method_name: methods.find((x) => x.code === p.method_code)?.name ?? null, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor ?? null, change_minor: p.change_minor ?? 0, reference: p.reference ?? null, customer_id: p.customer_id ?? null, payer: split && nameOf(p) ? { name: nameOf(p)!, khata_no: p.customer_id ? saved(p.customer_id)?.khata_no ?? null : null } : null })),
+    refunds: [], khata: balance == null ? null : { balance_minor: balance, accounts },
     tax_invoice: { number: null, qr: null, status: !taxed ? "not_taxed" : registered ? "pending" : "not_registered" },
     feedback_whatsapp: useDeviceStore.getState().business?.phone ?? null,
   };

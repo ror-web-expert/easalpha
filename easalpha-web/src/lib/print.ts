@@ -11,7 +11,7 @@ import { titleCase } from "@/lib/utils";
 import { settingValue } from "@/lib/pricing";
 import { formatQty } from "@/components/pos/receipt";
 import { billRows } from "./bill";
-import { accountBalanceText, itemCount, modifierNote, paymentMethodLabel, phoneLine, receiptRegistrationLines, receiptTitle, registrationLines, savingsLine, taxInvoiceBlock, taxRowLabel, unitPriceNote } from "./receipt-format";
+import { accountBalanceText, itemCount, khataAccountLines, modifierNote, paymentLineLabel, paymentMethodLabel, phoneLine, receiptRegistrationLines, receiptTitle, registrationLines, savingsLine, taxInvoiceBlock, taxRowLabel, unitPriceNote } from "./receipt-format";
 import { zCashRows, zHeaderRows, zMethodLabel, zSalesRows } from "./z-report-rows";
 import { loadSymbol, type CodeSymbol } from "@/components/admin/barcode-labels";
 
@@ -206,7 +206,7 @@ export function receiptLines(r: Receipt, opts: { settings?: BusinessSettings | n
   lines.push({ divider: true });
   // Payments
   for (const p of r.payments ?? []) {
-    lines.push(...row(paymentMethodLabel(p), m(p.amount_minor), width));
+    lines.push(...row(paymentLineLabel(p), m(p.amount_minor), width)); // "Khata · Ali Raza" on a split bill
     // Only a cash-kind method carries a tendered amount, whatever its code (Cash, cash on delivery).
     if (p.tendered_minor) lines.push(...row("  Cash tendered", m(p.tendered_minor), width), ...row("  Change", m(p.change_minor ?? 0), width, true));
     if (p.reference) lines.push(text(`  Ref ${p.reference}`));
@@ -215,7 +215,12 @@ export function receiptLines(r: Receipt, opts: { settings?: BusinessSettings | n
   else if (r.payments?.length) lines.push(center("PAID", { bold: true }));
   for (const rf of r.refunds ?? []) lines.push(...row(`Refund ${paymentMethodLabel(rf)}`, `-${m(rf.amount_minor)}`, width));
   centred(savingsLine(r));
-  if (r.khata) lines.push(...row("Account balance", accountBalanceText(r.khata.balance_minor, m), width));
+  // A split bill lists each account it went on, with the share and the balance after it; one account prints the single row.
+  const accounts = khataAccountLines(r.khata, r.order?.customer, m);
+  if (accounts.length) {
+    lines.push({ divider: true }, text("ON ACCOUNT", { bold: true }));
+    for (const a of accounts) lines.push(...row(a.label, a.share, width), ...row("  Balance", a.balance, width));
+  } else if (r.khata) lines.push(...row("Account balance", accountBalanceText(r.khata.balance_minor, m), width));
   // Tax invoice: only on a receipt that carries tax
   const fiscal = taxInvoiceBlock(r);
   if (fiscal.text || fiscal.qr) lines.push({ divider: true });

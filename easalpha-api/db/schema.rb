@@ -2084,7 +2084,9 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_08_100000) do
     t.datetime "refunded_at", null: false
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.uuid "customer_id"
     t.index ["business_id"], name: "index_refunds_on_business_id"
+    t.index ["customer_id"], name: "index_refunds_on_customer_id"
     t.index ["order_id"], name: "index_refunds_on_order_id"
     t.index ["payment_account_id"], name: "index_refunds_on_payment_account_id"
     t.index ["payment_method_id"], name: "index_refunds_on_payment_method_id"

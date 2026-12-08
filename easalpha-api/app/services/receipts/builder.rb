@@ -26,23 +26,53 @@ module Receipts
         totals: { subtotal_minor: order.subtotal_minor, discount_minor: order.discount_minor, service_charge_minor: order.service_charge_minor, tax_minor: order.tax_minor,
                   tax_lines: tax_lines(order), delivery_charge_minor: order.delivery_charge_minor, rounding_minor: order.rounding_minor, tip_minor: order.tip_minor, total_minor: order.total_minor, paid_minor: order.paid_minor, due_minor: order.due_minor },
         # method is the code (the till matches on it); method_name is what prints ("Bank transfer", not "Bank").
-        payments: order.payments.where(status: "captured").includes(:payment_method, received_by: :user).map { |p| { id: p.id, method: p.method_code, method_name: p.payment_method&.name, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor, change_minor: p.change_minor, reference: p.reference, received_at: p.received_at, received_by: p.received_by&.user&.name } },
-        refunds: order.refunds.includes(:payment_method).map { |r| { method: r.payment_method.code, method_name: r.payment_method.name, amount_minor: r.amount_minor, reason: r.reason } },
+        payments: payments(order),
+        refunds: order.refunds.includes(:payment_method, :customer).map { |r| refund_row(order, r) },
         khata: khata(order),
         tax_invoice: tax_invoice(order, branch, taxed),
         feedback_whatsapp: business.phone
       }
     end
 
-    # An account sale: the customer's balance just after this sale was put on the account, from the ledger, so a reprint
-    # next week still shows the balance as of the sale (it printed the balance at print time). Negative is in credit.
+    # A refund names the person whose account it credited only when that is not the order's own customer (a split
+    # bill refunded to one sharer); an ordinary refund keeps the old shape.
+    def refund_row(order, r)
+      row = { method: r.payment_method.code, method_name: r.payment_method.name, amount_minor: r.amount_minor, reason: r.reason }
+      row[:payer] = r.customer.name if r.customer && r.customer_id != order.customer_id
+      row
+    end
+
+    # Each payment with, on a split bill, who paid it: a group order names a person on every part (five students, one
+    # bill), so the receipt prints "Khata · Ali Rs 500" under each. An ordinary sale names nobody (the payer is the
+    # order's customer, printed in the order facts).
+    def payments(order)
+      rows = order.payments.where(status: "captured").includes(:payment_method, :customer, received_by: :user).to_a
+      payers = rows.map(&:customer_id).compact.uniq
+      split = payers.size > 1 || (payers.first.present? && payers.first != order.customer_id)
+      rows.map do |p|
+        { id: p.id, method: p.method_code, method_name: p.payment_method&.name, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor, change_minor: p.change_minor, reference: p.reference,
+          received_at: p.received_at, received_by: p.received_by&.user&.name, customer_id: p.customer_id,
+          payer: split && p.customer ? { name: p.customer.name, khata_no: p.customer.khata_no } : nil }
+      end
+    end
+
+    # An account sale: each account's balance just after this sale was put on it, from the ledger, so a reprint next
+    # week still shows the balance as of the sale (it printed the balance at print time). Negative is in credit.
+    # balance_minor is the order's customer's (or, on a group order no part of which is on the order's customer's
+    # account, the first payer's); accounts lists every person whose account took a share, with their share and balance.
     def khata(order)
-      return nil unless order.customer
-      charges = Payment.by_method_kind("khata").where(order_id: order.id, status: "captured").pluck(:id)
+      charges = Payment.by_method_kind("khata").where(order_id: order.id, status: "captured").includes(:customer).to_a
       return nil if charges.empty?
-      entries = Customers::Ledger.entries(order.customer, items: false)
-      at = entries.rindex { |e| e[:kind] == "charge" && charges.include?(e[:ref]) }
-      { balance_minor: at ? entries[at][:balance_minor] : order.customer.balance_minor }
+      accounts = charges.group_by(&:customer).filter_map do |customer, rows|
+        next if customer.nil?
+        ids = rows.map(&:id)
+        entries = Customers::Ledger.entries(customer, items: false)
+        at = entries.rindex { |e| e[:kind] == "charge" && ids.include?(e[:ref]) }
+        { customer_id: customer.id, name: customer.name, khata_no: customer.khata_no, amount_minor: rows.sum(&:amount_minor), balance_minor: at ? entries[at][:balance_minor] : customer.balance_minor }
+      end
+      return nil if accounts.empty?
+      own = accounts.find { |a| a[:customer_id] == order.customer_id } || accounts.first
+      { balance_minor: own[:balance_minor], accounts: accounts }
     end
 
     def tax_invoice(order, branch, taxed)

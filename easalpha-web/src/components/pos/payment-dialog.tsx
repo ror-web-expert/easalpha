@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banknote, ChevronDown, Trash2 } from "lucide-react";
+import { Banknote, ChevronDown, Trash2, Users } from "lucide-react";
 import type { Customer, PaymentInput, PaymentMethod } from "@/lib/types";
 import { api } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
@@ -16,6 +16,8 @@ import { DiscountsPanel, type DiscountRunner } from "./discounts-panel";
 import { moduleOn } from "@/lib/modules";
 import { accountSummary, toCartCustomer } from "@/lib/pos-customers";
 import { CustomerSearch } from "./customer-search";
+import { SplitBillPanel } from "./split-bill";
+import { splitToPayments, type SplitPerson, type SplitRow } from "@/lib/pos-split";
 import { useCatalogStore } from "@/store/catalog";
 import { useSyncStore } from "@/store/sync";
 import { Button, Dialog, Field, Input, MoneyInput, Tabs } from "@/components/ui";
@@ -37,7 +39,8 @@ interface Props {
   onCustomer?: (c: CartCustomer) => void;
 }
 
-interface Split { method: PaymentMethod; amount_minor: number; tendered_minor: number; reference: string }
+/** payer: whose part this is on a split bill (a group order); a khata part goes on that person's own account. Unset: the order's customer. */
+interface Split { method: PaymentMethod; amount_minor: number; tendered_minor: number; reference: string; payer?: SplitPerson | null }
 
 /**
  * SPEC "Order payment behaviour": the screen pre-selects the store's default method (a reopened order opens on its
@@ -60,7 +63,10 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
   const [splits, setSplits] = useState<Split[]>([]);
   // amount and tendered are null until the cashier types them: the amount then follows what is due and the tender
   // follows the amount, so a lower total, a split or a part payment never shows change nobody handed over (QA T1, K2).
-  const [draft, setDraft] = useState<{ method: PaymentMethod | null; amount: number | null; tendered: number | null; reference: string }>({ method: null, amount: null, tendered: null, reference: "" });
+  // payer: a khata part for someone other than the order's customer (one friend of a table putting their share on their
+  // own account); null means the order's customer.
+  const [draft, setDraft] = useState<{ method: PaymentMethod | null; amount: number | null; tendered: number | null; reference: string; payer: SplitPerson | null }>({ method: null, amount: null, tendered: null, reference: "", payer: null });
+  const [pickingPayer, setPickingPayer] = useState(false);
   // Khata only while the owner has customer accounts switched on (Settings, Modules); the API refuses it otherwise.
   const khataOn = moduleOn(useCatalogStore((s) => s.catalog?.business.settings), "customer_accounts");
   const active = useMemo(() => methods.filter((m) => m.active && (m.kind !== "khata" || khataOn)).sort((a, b) => a.sort_order - b.sort_order), [methods, khataOn]);
@@ -99,7 +105,8 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
     const usable = (m: PaymentMethod) => st !== "offline" || m.works_offline;
     const pre = (code ? active.find((m) => m.code === code && usable(m)) : undefined) ?? active.find((m) => m.kind === "cash" && usable(m)) ?? active.find(usable) ?? null;
     // Nothing typed yet: opened again on the same order, the amount and tender show what is due (they were blank, QA T13).
-    setDraft({ method: pre, amount: null, tendered: null, reference: "" });
+    setDraft({ method: pre, amount: null, tendered: null, reference: "", payer: null });
+    setPickingPayer(false);
   }, [open, active]);
   // A new amount due (a split taken, a coupon, a tip, the server's figure) puts the amount back on it; a typed tender stays.
   useEffect(() => { setDraft((d) => (d.amount === null ? d : { ...d, amount: null })); }, [remaining]);
@@ -117,27 +124,38 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
     return () => { live = false; };
   }, [open, accountId, online]);
 
-  const pick = (m: PaymentMethod) => setDraft({ method: m, amount: null, tendered: null, reference: "" });
+  const pick = (m: PaymentMethod) => { setDraft({ method: m, amount: null, tendered: null, reference: "", payer: null }); setPickingPayer(false); };
   const offlineBlocked = status === "offline" && draft.method && !draft.method.works_offline;
-  const khataBlocked = draft.method?.kind === "khata" && !cart.customer;
+  // Whose account a khata part goes on: the person picked for this part, else the order's customer.
+  const payer: SplitPerson | null = draft.payer ?? cart.customer;
+  const khataBlocked = draft.method?.kind === "khata" && !payer;
   const needsRef = !!draft.method?.needs_reference && !draft.reference.trim();
   // Offline the server cannot refuse a sale over the credit limit, and the replay rejects it with the order already
   // created and the sale lost (review item 4): the till refuses it here, from the saved balance and limit. Online the
   // server decides, with the live balance.
-  const khataOverOffline = status === "offline" && draft.method?.kind === "khata" && !!cart.customer && accountSummary(cart.customer, draftAmount).over;
+  const khataOverOffline = status === "offline" && draft.method?.kind === "khata" && !!payer && accountSummary(payer, draftAmount).over;
   const partial = remaining > 0 && amountShown > 0 && amountShown < remaining;
   const addSplit = () => {
     if (!draft.method) return;
     const amt = draftAmount;
     if (amt <= 0) return;
-    setSplits([...splits, { method: draft.method, amount_minor: amt, tendered_minor: isCash ? tenderFor(amt) : 0, reference: draft.reference }]);
-    // The tender typed for this part went with it; the next part starts from its own amount.
-    setDraft((d) => ({ ...d, tendered: null }));
+    setSplits([...splits, { method: draft.method, amount_minor: amt, tendered_minor: isCash ? tenderFor(amt) : 0, reference: draft.reference, payer: draft.method.kind === "khata" ? draft.payer : null }]);
+    // The tender typed for this part went with it; the next part starts from its own amount, on the order's customer again.
+    setDraft((d) => ({ ...d, tendered: null, payer: null }));
   };
-  const toInputs = (list: Split[]): PaymentInput[] => list.map((s) => ({ method_code: s.method.code, amount_minor: s.amount_minor, tendered_minor: s.method.kind === "cash" ? s.tendered_minor : undefined, reference: s.reference || undefined }));
+  // The person on a part is sent only when it is someone's own share (the server takes the order's customer otherwise);
+  // the name stays on the till for its own receipt (payOrder strips it).
+  const toInputs = (list: Split[]): PaymentInput[] => list.map((s) => ({ method_code: s.method.code, amount_minor: s.amount_minor, tendered_minor: s.method.kind === "cash" ? s.tendered_minor : undefined, reference: s.reference || undefined,
+    ...(s.payer ? { customer_id: s.payer.id, customer_name: s.payer.name } : {}) }));
+  // The split-bill panel's parts, one per person, become splits; nothing is left, so Finish takes them all.
+  const takeSplitRows = (rows: SplitRow[]) => {
+    const parts = splitToPayments(rows, methods);
+    setSplits([...splits, ...rows.map((r, i) => ({ method: methods.find((m) => m.code === r.method_code)!, amount_minor: parts[i].amount_minor, tendered_minor: parts[i].tendered_minor ?? 0, reference: r.reference.trim(), payer: r.person }))]);
+    setOpenSection(null);
+  };
   const payAll = async () => {
     let list = splits;
-    if (remaining > 0 && draft.method && amountShown > 0) list = [...splits, { method: draft.method, amount_minor: draftAmount, tendered_minor: isCash ? tenderFor(draftAmount) : 0, reference: draft.reference }];
+    if (remaining > 0 && draft.method && amountShown > 0) list = [...splits, { method: draft.method, amount_minor: draftAmount, tendered_minor: isCash ? tenderFor(draftAmount) : 0, reference: draft.reference, payer: draft.method.kind === "khata" ? draft.payer : null }];
     const sum = list.reduce((s, x) => s + x.amount_minor, 0);
     // No payments with nothing due: the page completes the order instead (a staff meal, or one already paid in full).
     if (sum <= 0 && !(cart.is_staff_meal && total === 0) && !settled) return;
@@ -166,6 +184,8 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
   const showDiscounts = !!onDiscount && allowed("pos.payment.discounts");
   const showLoyalty = !!onDiscount && loyaltyEnabled(settings as unknown as LoyaltySettings);
   const showTip = allowed("pos.payment.tip");
+  // Several people, one bill: offered while something is still to pay (a staff meal has nothing to split).
+  const showSplit = remaining > 0 && !cart.is_staff_meal && allowed("pos.payment.split_bill");
   // One section open at a time, all closed when the screen opens: the cashier sees the methods and the money first.
   const [openSection, setOpenSection] = useState<string | null>(null);
   useEffect(() => { if (open) setOpenSection(null); }, [open]);
@@ -211,18 +231,30 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
                 <div className="space-y-2 rounded-lg bg-warning-soft/50 p-3">
                   <p className="text-sm font-semibold">Whose account is this for?</p>
                   <CustomerSearch autoFocus onPick={(c) => { onCustomer(toCartCustomer(c)); setChangingCustomer(false); }} />
-                  <p className="text-xs text-fg-muted">A new customer: close this, add them with Customer (F3), then pay.</p>
+                  <p className="text-xs text-fg-muted">A new customer: close this, add them with Customer (F3), then pay. Several people sharing the bill: use Split the bill below.</p>
                 </div>
               ) : khataBlocked ? <p className="text-sm text-danger">Khata needs a customer on the order. Close this and pick one (F3).</p> : null}
-              {draft.method.kind === "khata" && cart.customer && !changingCustomer ? (() => {
-                const acct = accountSummary(cart.customer, draftAmount, currency);
+              {draft.method.kind === "khata" && cart.customer && pickingPayer ? (
+                <div className="space-y-2 rounded-lg bg-warning-soft/50 p-3" data-testid="payer-search">
+                  <p className="text-sm font-semibold">Whose account does this part go on?</p>
+                  <CustomerSearch autoFocus onPick={(c) => { setDraft((d) => ({ ...d, payer: { ...toCartCustomer(c), is_walk_in: c.is_walk_in } })); setPickingPayer(false); }} />
+                  <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setPickingPayer(false)}>Keep it on {cart.customer.name}</button>
+                </div>
+              ) : null}
+              {draft.method.kind === "khata" && payer && !changingCustomer && !pickingPayer ? (() => {
+                const acct = accountSummary(payer, draftAmount, currency);
                 const known = [acct.owes, acct.limitText].filter(Boolean).join(" · ");
                 const overText = acct.over && status === "offline" ? `${(acct.overText ?? "").replace(/ The till will refuse it\.$/, "")} With no internet the till cannot put this on account: take another method, or a smaller amount on khata.` : acct.overText;
+                const other = !!draft.payer && draft.payer.id !== cart.customer?.id;
                 return (
                   <div className="space-y-1 rounded-lg border p-3 text-sm">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="min-w-0 truncate"><span className="text-fg-secondary">On account of </span><span className="font-semibold">{cart.customer.name}</span></span>
-                      {onCustomer ? <button type="button" className="shrink-0 text-sm font-medium text-primary hover:underline" onClick={() => setChangingCustomer(true)}>Change</button> : null}
+                      <span className="min-w-0 truncate"><span className="text-fg-secondary">On account of </span><span className="font-semibold">{payer.name}</span>{other ? <span className="text-fg-secondary"> · this part only</span> : null}</span>
+                      <span className="flex shrink-0 gap-3">
+                        {other ? <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setDraft((d) => ({ ...d, payer: null }))}>Back to {cart.customer?.name ?? "the order's customer"}</button> : null}
+                        {!other && cart.customer ? <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setPickingPayer(true)}>Someone else&apos;s account</button> : null}
+                        {!other && onCustomer ? <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setChangingCustomer(true)}>Change</button> : null}
+                      </span>
                     </div>
                     {known || acct.afterText ? <div className="text-fg-secondary">{known}{known && acct.afterText ? " · " : ""}{acct.afterText ? <span className="font-medium text-fg">{acct.afterText}</span> : null}</div> : null}
                     {overText ? <p className="text-danger">{overText}</p> : null}
@@ -233,8 +265,13 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
               {partial ? <Button variant="secondary" className="w-full" size="lg" onClick={addSplit} disabled={needsRef || khataBlocked || !!offlineBlocked || khataOverOffline || amountShown <= 0}>Add {formatMoney(draftAmount, currency)} and split the rest</Button> : null}
             </div>
           ) : null}
-          {showService || showDelivery || showDiscounts || showLoyalty || showTip ? (
+          {showSplit || showService || showDelivery || showDiscounts || showLoyalty || showTip ? (
             <div className="divide-y rounded-lg border" data-testid="payment-extras">
+              {showSplit ? (
+                <Section id="split" title="Split the bill" icon={<Users className="h-4 w-4 text-fg-muted" />} summary={splits.some((s) => s.payer) ? `${new Set(splits.map((s) => s.payer?.id ?? "host")).size} people` : "Several people, one bill"} open={openSection === "split"} onToggle={toggle}>
+                  <SplitBillPanel remainingMinor={remaining} methods={active} currency={currency} offline={status === "offline"} host={cart.customer && !cart.customer.is_walk_in ? cart.customer : null} onApply={takeSplitRows} />
+                </Section>
+              ) : null}
               {showService ? (
                 <Section id="service" title="Service charge" summary={service.value > 0 ? `${chargeDisplay(service, currency)} · ${formatMoney(chargeAmount(service, net), currency)}` : "Removed"} open={openSection === "service"} onToggle={toggle}>
                   <ChargeControl label="Service charge" state={service} netMinor={net} currency={currency} busy={busy}
@@ -296,7 +333,7 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
           </div>
           {splits.length ? (
             <ul className="mt-3 space-y-1 border-t pt-3 text-sm">
-              {splits.map((s, i) => <li key={i} className="flex items-center justify-between"><span>{s.method.name}{s.reference ? ` · ${s.reference}` : ""}</span><span className="flex items-center gap-2 tabular">{formatMoney(s.amount_minor, currency)}<button onClick={() => setSplits(splits.filter((_, j) => j !== i))} aria-label="Remove"><Trash2 className="h-4 w-4 text-danger" /></button></span></li>)}
+              {splits.map((s, i) => <li key={i} className="flex items-center justify-between"><span>{s.method.name}{s.payer ? ` · ${s.payer.name}` : ""}{s.reference ? ` · ${s.reference}` : ""}</span><span className="flex items-center gap-2 tabular">{formatMoney(s.amount_minor, currency)}<button onClick={() => setSplits(splits.filter((_, j) => j !== i))} aria-label="Remove"><Trash2 className="h-4 w-4 text-danger" /></button></span></li>)}
               <li className="flex justify-between font-semibold"><span>Remaining</span><span className="tabular">{formatMoney(remaining, currency)}</span></li>
             </ul>
           ) : null}
@@ -347,10 +384,11 @@ function ChargeControl({ label, state, netMinor, currency, busy, onApply, onRemo
 }
 
 /** One extra on the payment screen (service charge, discount, loyalty, tip): a row with its current value that opens to edit. */
-function Section({ id, title, summary, open, onToggle, children }: { id: string; title: string; summary: string; open: boolean; onToggle: (id: string) => void; children: React.ReactNode }) {
+function Section({ id, title, summary, open, onToggle, icon, children }: { id: string; title: string; summary: string; open: boolean; onToggle: (id: string) => void; icon?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div>
       <button type="button" aria-expanded={open} aria-controls={`pay-${id}`} onClick={() => onToggle(id)} className="flex min-h-12 w-full items-center gap-3 px-3 text-left hover:bg-muted">
+        {icon}
         <span className="flex-1 font-medium">{title}</span>
         <span className="text-sm text-fg-secondary"><span>{summary}</span></span>
         <ChevronDown className={cn("h-4 w-4 shrink-0 text-fg-muted transition-transform", open && "rotate-180")} />

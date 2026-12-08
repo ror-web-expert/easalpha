@@ -14,6 +14,7 @@ import type { Order } from "@/lib/types";
 import { businessDayFor } from "@/lib/business-day";
 import { useDeviceStore, usePosCan } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
+import { useCustomerStore } from "@/store/customers";
 import { useCartStore } from "@/store/cart";
 import { useSyncStore } from "@/store/sync";
 import { api, ApiError, errorMessage } from "@/lib/api";
@@ -35,6 +36,21 @@ const VOID_REASONS = ["Customer left", "Wrong order", "Duplicate", "Kitchen erro
 
 /** A sale the server refused is not paid money of the business: it reads Rejected, never "Paid · Paid" beside it (QA K10). */
 const rejected = (o: LocalOrder) => o.sync_status === "rejected";
+/** The people whose accounts a bill was split on, each with what went on their account (from the till's own copy of the payments). */
+function khataPayers(o: LocalOrder | null): { id: string; name: string; amount_minor: number }[] {
+  if (!o) return [];
+  const khata = new Set((useCatalogStore.getState().paymentMethods ?? []).filter((m) => m.kind === "khata").map((m) => m.code).concat("khata"));
+  const out = new Map<string, { id: string; name: string; amount_minor: number }>();
+  for (const p of o.payments) {
+    if (!khata.has(p.method_code)) continue;
+    const id = p.customer_id ?? o.customer_id;
+    if (!id) continue;
+    const name = p.customer_name ?? (id === o.customer_id ? o.customer_name ?? "Customer" : useCustomerStore.getState().byId.get(id)?.name ?? "Customer");
+    const cur = out.get(id);
+    out.set(id, { id, name, amount_minor: (cur?.amount_minor ?? 0) + p.amount_minor });
+  }
+  return [...out.values()];
+}
 const settledRow = (o: LocalOrder) => ["paid", "closed", "refunded"].includes(o.status) && !rejected(o);
 /**
  * What an order is called here: its label, or, for one the server never numbered (a draft or a held order saved online
@@ -71,7 +87,8 @@ function OrdersScreen() {
   const [sel, setSel] = useState<LocalOrder | null>(null);
   const [voidOpen, setVoidOpen] = useState(false);
   // id: one refund id per opening of the dialog, sent with every try (web-till#5).
-  const [refund, setRefund] = useState<{ id: string; amount: number; method: string; reason: string } | null>(null);
+  // customer_id: on a bill split on several accounts, whose account a khata refund goes back to.
+  const [refund, setRefund] = useState<{ id: string; amount: number; method: string; reason: string; customer_id?: string } | null>(null);
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -150,7 +167,7 @@ function OrdersScreen() {
     if (!sel || !refund) return;
     setBusy(true);
     try {
-      const r = await run((pin) => refundOrder(sel.id, refund.amount, refund.method, refund.reason, pin, refund.id), `Refund ${formatMoney(refund.amount, currency)} of ${orderName(sel)}`);
+      const r = await run((pin) => refundOrder(sel.id, refund.amount, refund.method, refund.reason, pin, refund.id, methods.find((m) => m.code === refund.method)?.kind === "khata" ? refund.customer_id : undefined), `Refund ${formatMoney(refund.amount, currency)} of ${orderName(sel)}`);
       toast.success("Refund recorded");
       setRefund(null);
       // The excess of an open order went back: it is paid in full now, and Complete is offered right here (QA T5).
@@ -261,6 +278,14 @@ function OrdersScreen() {
         {refund ? <div className="space-y-3">
           <Field label="Amount"><MoneyInput value={refund.amount} onChange={(v) => setRefund({ ...refund, amount: v })} className="h-12" /></Field>
           <Field label="Method"><Select value={refund.method} onChange={(e) => setRefund({ ...refund, method: e.target.value })} className="h-12">{methods.filter((m) => m.active).map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}</Select></Field>
+          {methods.find((m) => m.code === refund.method)?.kind === "khata" && khataPayers(sel).length > 1 ? (
+            <Field label="Credit to" hint="This bill was split on several accounts: whose account does it go back to?">
+              <Select value={refund.customer_id ?? ""} onChange={(e) => setRefund({ ...refund, customer_id: e.target.value || undefined })} className="h-12">
+                <option value="">Choose…</option>
+                {khataPayers(sel).map((p) => <option key={p.id} value={p.id}>{p.name} · {formatMoney(p.amount_minor, currency)} on account</option>)}
+              </Select>
+            </Field>
+          ) : null}
           <Field label="Reason"><Input value={refund.reason} onChange={(e) => setRefund({ ...refund, reason: e.target.value })} className="h-12" /></Field>
         </div> : null}
       </Dialog>

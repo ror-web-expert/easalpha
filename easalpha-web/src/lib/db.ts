@@ -4,7 +4,8 @@ import type { SyncRecordType } from "@/lib/types";
 import type { CartLine } from "@/lib/pricing";
 import type { CachedCustomer } from "@/lib/offline-customers";
 
-export interface LocalPayment { id: string; method_code: string; amount_minor: number; tendered_minor?: number; change_minor?: number; reference?: string; client_created_at: string }
+/** customer_id / customer_name: whose part of a split bill (a group order); absent on an ordinary sale (the order's customer). */
+export interface LocalPayment { id: string; method_code: string; amount_minor: number; tendered_minor?: number; change_minor?: number; reference?: string; client_created_at: string; customer_id?: string; customer_name?: string }
 
 /** An order as the till knows it. Server fields are a snapshot; local_only means the server has not accepted it yet. */
 export interface LocalOrder {

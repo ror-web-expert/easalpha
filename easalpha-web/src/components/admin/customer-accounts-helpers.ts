@@ -184,9 +184,10 @@ export function entryRef(e: Pick<LedgerEntry, "order_label" | "label" | "number"
 }
 
 /** The line under the entry: items for a purchase, the reason for an adjustment, the method for a payment. */
-export function entryDetails(e: Pick<LedgerEntry, "kind" | "items" | "reason" | "reverses_label" | "method_name" | "method" | "reference">): string {
+export function entryDetails(e: Pick<LedgerEntry, "kind" | "items" | "reason" | "reverses_label" | "method_name" | "method" | "reference"> & { payers?: number }): string {
   switch (e.kind) {
-    case "charge": return e.items ?? "";
+    // A share of a group order: "Split 4 ways · 5x Chai" (the amount is this person's part; order_total_minor the whole bill).
+    case "charge": return [e.payers && e.payers > 1 ? `Split ${e.payers} ways` : null, e.items].filter(Boolean).join(" · ");
     case "payment":
     case "paid_out": return [e.method_name ?? e.method, e.reference].filter(Boolean).join(" · ");
     case "reversal": return [e.reverses_label ? `Reverses ${e.reverses_label}` : null, e.reason].filter(Boolean).join(": ");

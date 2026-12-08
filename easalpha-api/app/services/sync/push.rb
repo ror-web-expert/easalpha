@@ -308,7 +308,7 @@ module Sync
       order = Order.find(need(payload, :order_id))
       approver = approver_for("orders.refund", actor)
       Payments::Refunder.call(order, amount_minor: payload[:amount_minor].to_i, method_code: payload[:method_code], reason: payload[:reason].to_s, actor: actor, approver: approver, device: @device, id: id,
-                                     shift: Shift.for_till(device: @device, membership: actor, branch: @branch))
+                                     shift: Shift.for_till(device: @device, membership: actor, branch: @branch), customer_id: payload[:customer_id].presence)
       "accepted"
     end
 

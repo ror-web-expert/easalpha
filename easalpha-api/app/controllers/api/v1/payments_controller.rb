@@ -19,13 +19,15 @@ module Api
                        receipt: result.order.payment_status == "paid" ? Receipts::Builder.build(result.order) : nil }, status: :created
       end
 
-      # POST /orders/:order_id/refunds  amount_minor, method_code, reason, approver_pin
+      # POST /orders/:order_id/refunds  amount_minor, method_code, reason, approver_pin, customer_id? (whose account a khata
+      # refund of a split order credits; left out, the order's customer)
       def refund
         require_permission!("orders.create", "orders.refund")
         order = Order.find(params[:id])
         approver = require_approval!("orders.refund")
         refund = Payments::Refunder.call(order, amount_minor: params.require(:amount_minor).to_i, method_code: params.require(:method_code), reason: params.require(:reason),
-                                         actor: current_membership, approver: approver == current_membership ? nil : approver, device: current_device, shift: current_shift, id: params[:refund_id].presence)
+                                         actor: current_membership, approver: approver == current_membership ? nil : approver, device: current_device, shift: current_shift, id: params[:refund_id].presence,
+                                         customer_id: params[:customer_id].presence)
         render json: { refund: PaymentSerializers.refund(refund), order: OrderSerializers.full(order.reload) }, status: :created
       end
 

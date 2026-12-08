@@ -100,7 +100,7 @@ RSpec.describe "Payment methods by kind", type: :request do
     expect(json[:on_account_minor]).to eq(61_480)
     # The receipt shows the balance as of the sale (Rs 522), not after the later Rs 100 refund, so a reprint matches the original.
     get "/api/v1/orders/#{burger[:id]}/receipt", headers: headers
-    expect(json[:khata]).to eq(balance_minor: 52_200)
+    expect(json[:khata]).to include(balance_minor: 52_200)
 
     # Nothing on account moves a money account: the cash sale is all the ledger should hold, refunds included.
     get "/api/v1/finance/reconciliation?business_day=#{today}", headers: headers

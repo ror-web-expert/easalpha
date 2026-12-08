@@ -4,12 +4,12 @@ module PaymentSerializers
   def payment(p)
     { id: p.id, order_id: p.order_id, method_code: p.method_code, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor, change_minor: p.change_minor, tip_minor: p.tip_minor,
       reference: p.reference, card_terminal_ref: p.card_terminal_ref, status: p.status, received_by_membership_id: p.received_by_membership_id, shift_id: p.shift_id,
-      business_day: p.business_day, received_at: p.received_at }
+      business_day: p.business_day, received_at: p.received_at, customer_id: p.customer_id }
   end
 
   def refund(r)
     { id: r.id, order_id: r.order_id, method_code: r.payment_method.code, amount_minor: r.amount_minor, reason: r.reason, by_membership_id: r.by_membership_id,
-      approved_by_membership_id: r.approved_by_membership_id, business_day: r.business_day, refunded_at: r.refunded_at }
+      approved_by_membership_id: r.approved_by_membership_id, business_day: r.business_day, refunded_at: r.refunded_at, customer_id: r.customer_id }
   end
 
   def payment_method(m)

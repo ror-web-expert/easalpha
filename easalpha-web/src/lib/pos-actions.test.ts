@@ -880,7 +880,7 @@ describe("an offline khata sale for a regular customer", () => {
     useCustomerStore.setState({ list: [saved], byId: new Map([["sadia", saved]]), loaded: true });
     const due = payableTotals(cart(), { settings: h.settings, cash: false }).total_minor;
     const r = await payOrder(cart(), [{ method_code: "khata", amount_minor: due }]);
-    expect(r.receipt.khata).toEqual({ balance_minor: 194_500 + due });
+    expect(r.receipt.khata).toMatchObject({ balance_minor: 194_500 + due, accounts: [{ customer_id: "sadia", name: "Sadia Akhtar", amount_minor: due, balance_minor: 194_500 + due }] });
     // A cash sale for the same customer prints no account line.
     const byCash = await payOrder({ ...cart(), id: "khata-2" }, [{ method_code: "cash", amount_minor: due, tendered_minor: due }]);
     expect(byCash.receipt.khata).toBeNull();

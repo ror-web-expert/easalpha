@@ -7,7 +7,7 @@ import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 import { billRows } from "@/lib/bill";
-import { accountBalanceText, itemCount, modifierNote, paymentMethodLabel, phoneLine, receiptRegistrationLines, receiptTitle, savingsLine, taxInvoiceBlock, taxRowLabel, unitPriceNote } from "@/lib/receipt-format";
+import { accountBalanceText, itemCount, khataAccountLines, modifierNote, paymentLineLabel, paymentMethodLabel, phoneLine, receiptRegistrationLines, receiptTitle, savingsLine, taxInvoiceBlock, taxRowLabel, unitPriceNote } from "@/lib/receipt-format";
 import { loadSymbol, svgDataUrl, symbolSvg } from "@/components/admin/barcode-labels";
 
 export type ReceiptBranding = { secondaryPhone?: string | null; footerQrUrl?: string | null; showLogo?: boolean; paper?: string | null; barcode?: boolean; policy?: string | null;
@@ -126,7 +126,7 @@ export function ReceiptView({ r, branding }: { r: Receipt; branding?: ReceiptBra
       {/* Payments */}
       {r.payments?.map((p, i) => (
         <div key={i}>
-          {row(paymentMethodLabel(p), m(p.amount_minor))}
+          {row(paymentLineLabel(p), m(p.amount_minor))}
           {/* Only a cash-kind method carries a tendered amount, whatever its code (Cash, cash on delivery). */}
           {p.tendered_minor ? row("Cash tendered", m(p.tendered_minor), { muted: true }) : null}
           {p.tendered_minor ? row("Change", m(p.change_minor ?? 0), { bold: true }) : null}
@@ -136,7 +136,9 @@ export function ReceiptView({ r, branding }: { r: Receipt; branding?: ReceiptBra
       {r.refunds?.map((rf, i) => <div key={i}>{row(`Refund ${paymentMethodLabel(rf)}`, `-${m(rf.amount_minor)}`)}</div>)}
       {due > 0 ? row("BALANCE DUE", m(due), { bold: true }) : r.payments?.length ? <div className="mt-1 text-center font-bold tracking-widest">PAID</div> : null}
       {saved ? <div className="text-center">{saved}</div> : null}
-      {r.khata ? row("Account balance", accountBalanceText(r.khata.balance_minor, m)) : null}
+      {(() => { const accounts = khataAccountLines(r.khata, r.order?.customer, m); return accounts.length ? (
+        <div className="mt-1"><div className="font-bold">ON ACCOUNT</div>{accounts.map((a) => <div key={a.label}>{row(a.label, a.share)}{row("  Balance", a.balance, { muted: true })}</div>)}</div>
+      ) : r.khata ? row("Account balance", accountBalanceText(r.khata.balance_minor, m)) : null; })()}
 
       {/* Tax invoice */}
       {fiscal.text || taxQr ? <Rule /> : null}

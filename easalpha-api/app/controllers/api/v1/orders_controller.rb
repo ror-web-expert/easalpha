@@ -19,7 +19,9 @@ module Api
         if params[:from].present? || params[:to].present?
           scope = scope.unscope(where: :business_day).where(business_day: (params[:from].presence || "2000-01-01")..(params[:to].presence || "2100-01-01"))
         end
-        %i[order_type source customer_id rider_id table_id waiter_membership_id].each { |f| scope = scope.where(f => params[f]) if params[f].present? }
+        %i[order_type source rider_id table_id waiter_membership_id].each { |f| scope = scope.where(f => params[f]) if params[f].present? }
+        # A customer's orders: their own, and the group orders a share of which they paid (a split bill names each payer on their payment).
+        scope = scope.where(customer_id: params[:customer_id]).or(scope.where(id: Payment.where(customer_id: params[:customer_id], status: "captured").select(:order_id))) if params[:customer_id].present?
         scope = scope.where(taken_by_membership_id: current_membership.id) if only_own?
         if params[:q].present?
           q = params[:q].to_s.strip

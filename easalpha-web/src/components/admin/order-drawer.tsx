@@ -42,6 +42,8 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
   const [reason, setReason] = useState("");
   const [amount, setAmount] = useState(0);
   const [method, setMethod] = useState("cash");
+  // A split bill on several accounts: whose account a khata refund goes back to (the server asks when it cannot tell).
+  const [creditTo, setCreditTo] = useState<string>("");
   const methods = useQuery({ queryKey: ["payment_methods"], queryFn: () => api<{ data: PaymentMethod[] }>("/payment_methods"), enabled: refundOpen });
   const invalidate = () => {
     ["order", "order_receipt", "order_delivery", "order_cost"].forEach((k) => qc.invalidateQueries({ queryKey: [k, id] }));
@@ -54,7 +56,7 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
     onError: (e) => toast.error("Could not void", errorMessage(e)),
   });
   const refundM = useMutation({
-    mutationFn: () => run((pin) => api<{ refund: Refund; order: Order }>(`/orders/${id}/refunds`, { method: "POST", body: { amount_minor: amount, method_code: method, reason, approver_pin: pin } }), `Refund ${formatMoney(amount)} on ${o?.label}`),
+    mutationFn: () => run((pin) => api<{ refund: Refund; order: Order }>(`/orders/${id}/refunds`, { method: "POST", body: { amount_minor: amount, method_code: method, reason, approver_pin: pin, ...(isKhata(method) && creditTo ? { customer_id: creditTo } : {}) } }), `Refund ${formatMoney(amount)} on ${o?.label}`),
     onSuccess: () => { toast.success("Refund recorded"); setRefundOpen(false); setReason(""); invalidate(); },
     onError: (e) => toast.error("Could not refund", errorMessage(e)),
   });
@@ -73,6 +75,8 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
   const sent = o && !["draft", "held"].includes(o.status);
   // A settled order's payment, or an open order's excess (the server completes it only once that is back).
   const refundable = o ? refundOffer(o) : null;
+  const accounts = receipt.data?.khata?.accounts ?? [];
+  const isKhata = (code: string) => methods.data?.data.find((m) => m.code === code)?.kind === "khata";
   const canReopen = o && o.spec_status === "completed" && can("REOPEN_ORDER", "orders.refund");
   const canComplete = o && isSpecOpen(o.spec_status) && sent && can("COMPLETE_ORDER", "orders.create");
   const header = o ? reopenLine(o.reopen_count, o.edit_count) : null;
@@ -184,6 +188,14 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
               {(methods.data?.data ?? [{ code: "cash", name: "Cash" } as PaymentMethod]).filter((m) => m.active !== false).map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}
             </Select>
           </Field>
+          {isKhata(method) && accounts.length > 1 ? (
+            <Field label="Credit to" hint="This bill was split on several accounts: whose account does the refund go back to?">
+              <Select value={creditTo} onChange={(e) => setCreditTo(e.target.value)}>
+                <option value="">Choose…</option>
+                {accounts.map((a) => <option key={a.customer_id} value={a.customer_id}>{a.name}{a.khata_no ? ` (Khata ${a.khata_no})` : ""} · {formatMoney(a.amount_minor, currency)} on account</option>)}
+              </Select>
+            </Field>
+          ) : null}
           <Field label="Reason"><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Cold food, wrong item…" /></Field>
         </div>
       </Dialog>
@@ -249,11 +261,11 @@ function PaymentsTab({ order: o, receipt, loading, currency }: { order: Order; r
         <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-fg-secondary">Payment records</h3>
         {loading ? <Loading /> : (
           <Table>
-            <THead><tr><TH>Method</TH><TH right>Amount</TH><TH right>Tendered</TH><TH right>Change</TH><TH>Reference</TH></tr></THead>
+            <THead><tr><TH>Method</TH><TH>Paid by</TH><TH right>Amount</TH><TH right>Tendered</TH><TH right>Change</TH><TH>Reference</TH></tr></THead>
             <TBody>
               {payments.length ? payments.map((p, i) => (
-                <TR key={i}><TD>{titleCase(p.method)}</TD><TD right className="font-medium">{formatMoney(p.amount_minor, currency)}</TD><TD right>{p.tendered_minor !== null ? formatMoney(p.tendered_minor, currency) : "-"}</TD><TD right>{p.change_minor ? formatMoney(p.change_minor, currency) : "-"}</TD><TD className="text-fg-secondary">{p.reference ?? "-"}</TD></TR>
-              )) : <EmptyRow colSpan={5}>No payment taken yet</EmptyRow>}
+                <TR key={i}><TD>{titleCase(p.method)}</TD><TD className="text-fg-secondary">{p.payer?.name ?? (receipt?.order.customer?.name ?? "-")}</TD><TD right className="font-medium">{formatMoney(p.amount_minor, currency)}</TD><TD right>{p.tendered_minor !== null ? formatMoney(p.tendered_minor, currency) : "-"}</TD><TD right>{p.change_minor ? formatMoney(p.change_minor, currency) : "-"}</TD><TD className="text-fg-secondary">{p.reference ?? "-"}</TD></TR>
+              )) : <EmptyRow colSpan={6}>No payment taken yet</EmptyRow>}
             </TBody>
           </Table>
         )}

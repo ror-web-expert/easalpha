@@ -799,6 +799,28 @@ module Demo
       line
     end
 
+    # A group at one table splits the bill (students, colleagues): one part per person, equal shares in whole rupees
+    # with the odd rupees on the host, the host paying cash or khata and each friend putting their share on their own
+    # account (or paying cash when it would pass their limit). About one dine-in order in five with an account customer.
+    def group_split_lines(order, customer, tip)
+      return nil unless order.order_type == "dine_in" && customer && customer.credit_limit_minor && chance(0.2)
+      friends = (@credit_customers - [ customer ]).shuffle.first(rand_i(1..3))
+      return nil if friends.empty?
+      due = order.total_minor - order.paid_minor + tip
+      people = friends.size + 1
+      each = (due / people / 100) * 100
+      return nil if each <= 0
+      host_part = due - each * friends.size
+      lines = [ { method_code: chance(0.5) && !customer.reload.over_limit?(host_part) ? "khata" : "cash", amount_minor: host_part, customer_id: customer.id } ]
+      lines[0][:tendered_minor] = host_part if lines[0][:method_code] == "cash"
+      friends.each do |f|
+        khata = !f.reload.over_limit?(each) && chance(0.8)
+        lines << { method_code: khata ? "khata" : "cash", amount_minor: each, customer_id: f.id }.merge(khata ? {} : { tendered_minor: each })
+      end
+      @stats[:group_orders] += 1
+      lines
+    end
+
     # Place, sometimes mark preparing (the kitchen screen bump), then ready.
     def kitchen_flow!(order, actor)
       Orders::Transitions.place!(order, actor: actor, device: @till)
@@ -830,7 +852,7 @@ module Demo
       end
       tip = order.order_type == "dine_in" && chance(0.25) ? minor(pick([ 50, 100, 150, 200 ])) : 0
       payer = order.order_type == "delivery" ? @cashier : actor
-      Payments::Processor.new(order, actor: payer, device: @till, shift: @shift).call(payments: [ payment_lines_for(order, customer, tip) ], tip_minor: tip)
+      Payments::Processor.new(order, actor: payer, device: @till, shift: @shift).call(payments: group_split_lines(order, customer, tip) || [ payment_lines_for(order, customer, tip) ], tip_minor: tip)
       order.reload
       # The till completes most orders at payment (paid); some are closed explicitly afterwards (closed).
       Orders::Transitions.close!(order, actor: payer, device: @till) if order.payment_status == "paid" && chance(0.4)

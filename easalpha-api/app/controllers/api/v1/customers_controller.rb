@@ -78,9 +78,12 @@ module Api
         render json: CustomerSerializers.customer(Customer.includes(:group, :addresses).find(params[:id]), full: true)
       end
 
+      # The person's orders: those in their name and, since split bills (8 Dec 2026), those they paid a part of, so a
+      # student who shared a bill sees it here as well as on their ledger.
       def orders
         customer = Customer.find(params[:id])
-        rows, cursor = paginate(Order.where(customer_id: customer.id).includes(:dining_table, :items))
+        scope = Order.where(customer_id: customer.id).or(Order.where(id: Payment.where(customer_id: customer.id, status: "captured").select(:order_id)))
+        rows, cursor = paginate(scope.includes(:dining_table, :items))
         render_page(rows, cursor) { |o| OrderSerializers.summary(o) }
       end
 

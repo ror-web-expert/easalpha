@@ -9,7 +9,11 @@ module Payments
       @business = order.business
     end
 
-    # payments: [{ id?, method_code, amount_minor, tendered_minor?, reference?, card_terminal_ref?, tip_minor? }]
+    # payments: [{ id?, method_code, amount_minor, tendered_minor?, reference?, card_terminal_ref?, tip_minor?, customer_id? }]
+    # customer_id on a line: whose money or whose account that part is, when it is not the order's customer. A group
+    # order (five students, one bill) is paid as one line per person: a khata line goes on that person's own account,
+    # with that person's credit limit and credit hold, and the ledger lists only their share; a cash line just names who
+    # paid it for the receipt. Nothing named: the order's customer, as before.
     # offline: the payments were taken on a till with no connection and arrive through the sync queue. The sale has
     # already happened, so a non-cash payment above what the server asks for is taken at the amount due instead of
     # refusing the whole order (a khata sale then puts the server's figure on the account), and one that finds nothing
@@ -65,11 +69,12 @@ module Payments
           tendered = method.cash? ? [ l[:tendered_minor].to_i, amount ].max : nil
           change = method.cash? ? [ tendered - applied, 0 ].max : 0
           change_total += change
+          payer_id = payer_for(l)
           payment = Payment.new(id: l[:id].presence, order: @order, branch_id: @order.branch_id, shift_id: @shift&.id, payment_method: method, payment_account: method.payment_account,
                                 method_code: method.code, amount_minor: applied, tendered_minor: tendered, change_minor: change, reference: l[:reference].presence,
-                                card_terminal_ref: l[:card_terminal_ref].presence, received_by_membership_id: @actor&.id, device_id: @device&.id, customer_id: @order.customer_id,
+                                card_terminal_ref: l[:card_terminal_ref].presence, received_by_membership_id: @actor&.id, device_id: @device&.id, customer_id: payer_id,
                                 business_day: day, received_at: Time.current, client_created_at: l[:client_created_at])
-          handle_khata!(method, applied, offline: offline)
+          handle_khata!(method, applied, payer_id, offline: offline)
           payment.shift_id ||= @shift&.id
           payment.save!
           post_to_account!(payment)
@@ -89,12 +94,17 @@ module Payments
       Result.new(order: @order.reload, payments: created, change_minor: change_total)
     end
 
-    # A sale put on a customer account is messaged to the customer on WhatsApp (setting khata.notify_each_sale).
+    # A sale put on a customer account is messaged to the customer on WhatsApp (setting khata.notify_each_sale); a
+    # split order messages each person whose account took a share, each with their own figure.
     def notify_khata!(created)
-      return unless created.any? { |p| p.previously_new_record? && p.payment_method.khata? }
-      Customers::Notify.sale!(@order.reload)
-    rescue StandardError => e
-      Rails.logger.error("[khata] sale message failed for #{@order.id}: #{e.message}")
+      fresh = created.select { |p| p.previously_new_record? && p.payment_method.khata? }
+      return if fresh.empty?
+      order = @order.reload
+      fresh.map(&:customer_id).uniq.compact.each do |customer_id|
+        Customers::Notify.sale!(order, customer: Customer.find_by(id: customer_id))
+      rescue StandardError => e
+        Rails.logger.error("[khata] sale message failed for #{@order.id} / #{customer_id}: #{e.message}")
+      end
     end
 
     # What happens once an order is paid in full: receipt number, Paid status, customer stats, loyalty points, the tax
@@ -129,14 +139,25 @@ module Payments
                       after: { amount_minor: taken_minor, order_total_minor: @order.total_minor, reason: taken_minor.zero? ? "nothing left to pay" : "more than the amount due" })
     end
 
+    # Whose part of the bill a line is: the person it names, or the order's customer. A named person must be one of this
+    # business's customers (Customer is tenanted, so a foreign id is simply not found).
+    def payer_for(line)
+      id = line[:customer_id].presence
+      return @order.customer_id if id.nil? || id == @order.customer_id
+      Customer.active.find_by(id: id)&.id or raise Api::Errors::Unprocessable.new("payment.customer", "The person named on this payment is not one of your customers")
+    end
+
     # offline: the sale already happened on the till, so a customer over the limit is still charged, and the breach is
     # written to the audit log for a manager instead of leaving the order unpaid with nothing on the account.
-    def handle_khata!(method, amount, offline: false)
+    # customer_id: whose account (the line's person, or the order's customer); the limit and the hold are theirs.
+    def handle_khata!(method, amount, customer_id, offline: false)
       return unless method.khata?
       BusinessModules.require!(@business, "customer_accounts")
-      raise Api::Errors::Conflict.new("khata.no_customer", "Choose a customer to put this order on account") if @order.customer_id.blank?
-      customer = Customer.active.lock.find(@order.customer_id)
+      raise Api::Errors::Conflict.new("khata.no_customer", "Choose a customer to put this order on account") if customer_id.blank?
+      customer = Customer.active.lock.find(customer_id)
       raise Api::Errors::Conflict.new("khata.walk_in", "Walk-in customers cannot buy on account") if customer.is_walk_in
+      raise Api::Errors::Conflict.new("customer.pending", "#{customer.name} is waiting for approval") if customer.status == "pending_approval"
+      raise Api::Errors::Conflict.new("customer.deactivated", "#{customer.name} is deactivated") if customer.status == "deactivated"
       if customer.over_limit?(amount)
         raise Api::Errors::Conflict.new("khata.over_limit", "#{customer.name} would exceed the credit limit of Rs #{ActiveSupport::NumberHelper.number_to_delimited(customer.credit_limit_minor / 100)}") unless offline
         AuditLog.record(action: "khata_over_limit_offline", record: @order,

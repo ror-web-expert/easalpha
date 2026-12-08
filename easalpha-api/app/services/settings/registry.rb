@@ -68,6 +68,7 @@ module Settings
       [ "pos.payment.service_charge_editable", "point_of_sale", "Payment Screen", "boolean", true, "Cashiers can change or remove the service charge on the payment screen" ],
       [ "pos.payment.discounts", "point_of_sale", "Payment Screen", "boolean", true, "Discounts on the payment screen: a discount given by hand, coupon codes and voucher codes (off: the till hides them and the server refuses them)" ],
       [ "pos.payment.tip", "point_of_sale", "Payment Screen", "boolean", true, "Ask for a tip on the payment screen" ],
+      [ "pos.payment.split_bill", "point_of_sale", "Payment Screen", "boolean", true, "Offer Split the bill on the payment screen: several people, one bill, each part on its own method or account" ],
       [ "pos.notifications.new_order_sound", "point_of_sale", "POS Notifications", "boolean", true, "Sound on the POS when a web or app order arrives" ],
       [ "pos.notifications.show_badges", "point_of_sale", "POS Notifications", "boolean", true, "Show badges for new orders and messages" ],
       [ "pos.kds.new_order_sound", "point_of_sale", "KDS Alerts", "boolean", false, "Sound when a new Pending order arrives, while the KDS page is open" ],

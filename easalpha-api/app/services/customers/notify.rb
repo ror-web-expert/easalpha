@@ -11,11 +11,13 @@ module Customers
       [ "account_overdue", "{business_name}: {customer_name} (Khata {khata_no}), your bill for {period} was due on {due_on} and is {days_overdue} days overdue. Balance Rs {due_amount}. Please pay at the counter. View the bill: {link}" ]
     ].freeze
 
-    def sale!(order)
+    # customer: whose account the message is about; the order's customer unless a split order put a share on someone
+    # else's account, in which case the amount is that person's share alone.
+    def sale!(order, customer: order.customer)
       business = order.business
       return [] unless BusinessModules.on?(business, "customer_accounts") && truthy?(business.setting("khata.notify_each_sale"))
-      customer = order.customer or return []
-      amount = Payment.by_method_kind("khata").where(order_id: order.id, status: "captured").sum(:amount_minor)
+      customer or return []
+      amount = Payment.by_method_kind("khata").where(order_id: order.id, status: "captured", customer_id: customer.id).sum(:amount_minor)
       return [] unless amount.positive?
       vars = Whatsapp::Account.variables_for(customer, order: order).merge(order_total: rupees(amount))
       deliver(customer, "account_receipt", vars)

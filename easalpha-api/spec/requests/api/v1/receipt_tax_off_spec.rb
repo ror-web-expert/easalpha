@@ -80,15 +80,15 @@ RSpec.describe "Receipts without tax, method names and the account balance", typ
     cid = json[:id]
     first = sale(customer_id: cid, payments: ->(total) { [ { method_code: "khata", amount_minor: total } ] })
     get "/api/v1/orders/#{first[:id]}/receipt", headers: headers
-    expect(json[:khata]).to eq({ balance_minor: first[:total_minor] })
+    expect(json[:khata]).to include(balance_minor: first[:total_minor])
     # A second sale and then a payment that leaves an advance: the first receipt keeps its own balance.
     second = sale(customer_id: cid, quantity: 2, payments: ->(total) { [ { method_code: "khata", amount_minor: total } ] })
     api_post "/api/v1/customers/#{cid}/payments", { amount_minor: first[:total_minor] + second[:total_minor] + 50_000, method_code: "cash" }, headers: headers
     expect(response).to have_http_status(:created), response.body
     get "/api/v1/orders/#{first[:id]}/receipt", headers: headers
-    expect(json[:khata]).to eq({ balance_minor: first[:total_minor] })
+    expect(json[:khata]).to include(balance_minor: first[:total_minor])
     get "/api/v1/orders/#{second[:id]}/receipt", headers: headers
-    expect(json[:khata]).to eq({ balance_minor: first[:total_minor] + second[:total_minor] })
+    expect(json[:khata]).to include(balance_minor: first[:total_minor] + second[:total_minor])
     within(biz) { expect(Customer.find(cid).balance_minor).to eq(-50_000) }
   end
 end

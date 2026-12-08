@@ -181,7 +181,7 @@ describe("a reopened order paid above its new total (QA T5)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Refund overpaid/ }));
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Naan taken off" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Refund Rs 500/ })); });
-    expect(refundOrder).toHaveBeenCalledWith("o-9", 50000, "cash", "Naan taken off", undefined, expect.any(String));
+    expect(refundOrder).toHaveBeenCalledWith("o-9", 50000, "cash", "Naan taken off", undefined, expect.any(String), undefined);
     await act(async () => { fireEvent.click(await screen.findByRole("button", { name: /Complete/ })); });
     expect(completeOrder).toHaveBeenCalledWith("o-9");
     expect(await screen.findByText("Receipt 261105-MAIN-42")).toBeInTheDocument();
