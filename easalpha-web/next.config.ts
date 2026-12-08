@@ -13,7 +13,8 @@ const add = (base: string, more?: string) => (more ? `${base} ${more}` : base);
 function policy(x: Extra = {}): string {
   return [
     "default-src 'self'",
-    add(`script-src 'self' 'unsafe-inline' ${CLOUDFLARE_BEACON}`, x.script),
+    // next dev's React Refresh evaluates code strings; without 'unsafe-eval' no page hydrates on the dev server.
+    add(`script-src 'self' 'unsafe-inline' ${process.env.NODE_ENV === "development" ? "'unsafe-eval' " : ""}${CLOUDFLARE_BEACON}`, x.script),
     add("style-src 'self' 'unsafe-inline'", x.style),
     add("img-src 'self' data: blob:", x.img),
     add("font-src 'self' data:", x.font),

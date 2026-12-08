@@ -16,7 +16,9 @@ const h = vi.hoisted(() => ({
   managerPin: null as string | null,
   router: { replace: () => {}, push: vi.fn() },
   params: new URLSearchParams(),
-  catalog: { business: { name: "Cafe", currency: "PKR", settings: {} }, branch: null, products: [], modifier_groups: [], deals: [], tax_rates: [], quick_add_items: [] },
+  catalog: { business: { name: "Cafe", currency: "PKR", settings: {} as Record<string, unknown> }, branch: null, products: [], modifier_groups: [], deals: [], tax_rates: [], quick_add_items: [] },
+  /** The till's staff list (sync pull): the waiter picker reads the active order takers from it. */
+  staff: [{ id: "w-1", name: "Usman", role: "Waiter", status: "active", staff_type: "order_taker", all_branches: true }],
   session: { user: { name: "Ayesha" }, permissions: ["orders.create", "payments.take"], membership: { id: "m-1", staff_type: "cashier" } },
 }));
 const product = (id: string, over: Partial<Product> = {}) => ({ id, name: id, base_price_minor: 10000, variants: [], modifier_group_ids: [], prices: [], station_id: null, active: true, archived_at: null, ...over }) as unknown as Product;
@@ -27,6 +29,10 @@ vi.mock("next/navigation", () => ({ useRouter: () => h.router, useSearchParams: 
 vi.mock("@/store/catalog", () => {
   const state = { catalog: h.catalog, tables: [], refreshTables: () => {}, refresh: async () => {}, paymentMethods: [] };
   return { useCatalogStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }) };
+});
+vi.mock("@/store/staff", () => {
+  const state = { staff: h.staff, recent: [], loaded: true, load: async () => {}, apply: async () => {}, refresh: async () => {}, remember: async () => {} };
+  return { useStaffStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }) };
 });
 vi.mock("@/store/device", () => {
   const state = { session: h.session };
@@ -46,6 +52,7 @@ vi.mock("@/components/pos/modifier-sheet", () => ({ ModifierSheet: ({ product: p
 vi.mock("@/components/pos/dialogs", () => ({
   CustomerDialog: ({ open, onClose }: { open: boolean; onClose: () => void }) => (open ? <button onClick={onClose}>Close customer</button> : null),
   OpenItemDialog: () => null, PriceOverrideDialog: () => null, TablePicker: () => null,
+  WaiterPicker: ({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (w: { id: string; name: string; role: string | null } | null) => void }) => (open ? <button onClick={() => { onPick({ id: "w-1", name: "Usman", role: "Waiter" }); onClose(); }}>Pick Usman</button> : null),
   StaffMealDialog: ({ open, onConfirm }: { open: boolean; onConfirm: (reason: string) => void }) => (open ? <button onClick={() => onConfirm("Rider")}>Confirm staff meal</button> : null),
 }));
 vi.mock("@/components/pos/payment-dialog", () => ({
@@ -91,6 +98,7 @@ beforeEach(() => {
   vi.mocked(syncForPayment).mockReset();
   useSyncStore.setState({ status: "online" });
   useCartStore.getState().reset("takeaway");
+  h.catalog.business.settings = {};
 });
 
 describe("the sell screen pauses the barcode scanner", () => {
@@ -221,6 +229,46 @@ describe("a waiter's Pay (roles QA, 6 Nov 2026)", () => {
     await waiterPays();
     expect(payOrder).toHaveBeenCalledTimes(1);
     expect(vi.mocked(payOrder).mock.calls[0][3]).toBe("4321");
+  });
+});
+
+describe("the waiter on an order (docs/WAITER-ORDERS-PLAN-2026-12.md)", () => {
+  it("refuses to open the payment screen on a takeaway without a waiter when the setting is on, and the picker fixes it", async () => {
+    h.catalog.business.settings = { "pos.order_taker.required.takeaway": true };
+    render(<PosPage />);
+    fireEvent.click(screen.getByText("Add tea"));
+    expect(screen.getByTitle(/This order needs the waiter/)).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "F8" });
+    expect(screen.queryByText("Pay now")).toBeNull();
+    expect(syncForPayment).not.toHaveBeenCalled();
+    // The picker opened on its own; a tap on the waiter puts the name on the order.
+    await act(async () => { fireEvent.click(await screen.findByText("Pick Usman")); });
+    expect(useCartStore.getState().cart.waiter_id).toBe("w-1");
+    expect(screen.getByText("Usman")).toBeInTheDocument();
+    expect(saveOrder).not.toHaveBeenCalled(); // not saved yet: nothing to save again
+    fireEvent.keyDown(window, { key: "F8" });
+    expect(await screen.findByText("Pay now")).toBeInTheDocument();
+  });
+
+  it("lets a takeaway through without a waiter when the setting is off", async () => {
+    render(<PosPage />);
+    fireEvent.click(screen.getByText("Add tea"));
+    expect(screen.getByText("Waiter (F6)")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "F8" });
+    expect(await screen.findByText("Pay now")).toBeInTheDocument();
+  });
+
+  it("F6 opens the picker, and changing the waiter on a saved order saves it again", async () => {
+    render(<PosPage />);
+    fireEvent.click(screen.getByText("Add tea"));
+    act(() => useCartStore.getState().patch({ saved: true, id: "o-1" }));
+    vi.mocked(saveOrder).mockResolvedValue({ cart: { ...useCartStore.getState().cart, waiter_id: "w-1", waiter_name: "Usman" }, local: {}, offline: false } as never);
+    fireEvent.keyDown(window, { key: "F6" });
+    await act(async () => { fireEvent.click(await screen.findByText("Pick Usman")); });
+    expect(saveOrder).toHaveBeenCalledTimes(1);
+    expect((vi.mocked(saveOrder).mock.calls[0][0] as { waiter_id?: string }).waiter_id).toBe("w-1");
+    expect(h.labels).toContain("Waiter: Usman");
+    expect(useCartStore.getState().cart.waiter_name).toBe("Usman");
   });
 });
 

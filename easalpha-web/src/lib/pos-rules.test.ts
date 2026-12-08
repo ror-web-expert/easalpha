@@ -2,10 +2,42 @@ import { describe, expect, it } from "vitest";
 import type { CartLine } from "./pricing";
 import {
   allowedOrderTypes, canTakeOrderType, confirmationPopup, customerRequired, defaultPaymentMethod, directUnpaidAllowed, isCashCode,
-  kdsAlerts, kdsTimeoutMinutes, kdsTone, minutesUntilDayEnd, parsePaymentSummary, payableTotals, pendingReminderState, reconcilePayments,
+  kdsAlerts, kdsTimeoutMinutes, kdsTone, minutesUntilDayEnd, orderTakerOptions, orderTakerRequired, parsePaymentSummary, payableTotals, pendingReminderState, reconcilePayments,
   roundingForPayment, roundsCash, serverDueForPayment } from "./pos-rules";
 
 const at = (h: number, m: number) => new Date(2026, 9, 10, h, m);
+
+describe("orderTakerRequired", () => {
+  it("reads the per-type key and defaults to off", () => {
+    const s = { "pos.order_taker.required.walk_in": true, "pos.order_taker.required.takeaway": "true", "pos.order_taker.required.dine_in": false };
+    expect(orderTakerRequired(s, "walk_in")).toBe(true);
+    expect(orderTakerRequired(s, "takeaway")).toBe(true);
+    expect(orderTakerRequired(s, "dine_in")).toBe(false);
+    expect(orderTakerRequired(s, "delivery")).toBe(false);
+    expect(orderTakerRequired(undefined, "walk_in")).toBe(false);
+  });
+});
+
+describe("orderTakerOptions", () => {
+  const staff = [
+    { id: "a", name: "Zeeshan", role: "Waiter", status: "active", staff_type: "order_taker" as const, all_branches: true },
+    { id: "b", name: "Usman", role: "Waiter", status: "active", staff_type: "order_taker" as const, all_branches: false, branch_ids: ["br-1"] },
+    { id: "c", name: "Other branch", role: "Waiter", status: "active", staff_type: "order_taker" as const, all_branches: false, branch_ids: ["br-2"] },
+    { id: "d", name: "Gone", role: "Waiter", status: "deactivated", staff_type: "order_taker" as const, all_branches: true },
+    { id: "e", name: "Ayesha", role: "Cashier", status: "active", staff_type: "cashier" as const, all_branches: true },
+  ];
+  it("lists the branch's active order takers by name, the recent ones first", () => {
+    expect(orderTakerOptions(staff, { branchId: "br-1" }).map((o) => o.id)).toEqual(["b", "a"]);
+    expect(orderTakerOptions(staff, { branchId: "br-1", recent: ["a"] }).map((o) => o.id)).toEqual(["a", "b"]);
+    expect(orderTakerOptions(staff, { branchId: "br-2" }).map((o) => o.id)).toEqual(["c", "a"]);
+  });
+  it("adds a signed-in order taker the staff list has not caught up with, and nobody else", () => {
+    expect(orderTakerOptions(staff, { branchId: "br-1", me: { id: "new", name: "New waiter", staff_type: "order_taker" } }).map((o) => o.id)).toEqual(["new", "b", "a"]);
+    expect(orderTakerOptions(staff, { branchId: "br-1", me: { id: "b", name: "Usman", staff_type: "order_taker" } })).toHaveLength(2);
+    expect(orderTakerOptions(staff, { branchId: "br-1", me: { id: "e", name: "Ayesha", staff_type: "cashier" } })).toHaveLength(2);
+    expect(orderTakerOptions(null)).toEqual([]);
+  });
+});
 
 describe("customerRequired", () => {
   it("reads the per-type key and never requires one for dine-in", () => {

@@ -8,6 +8,7 @@ import { useSyncStore } from "@/store/sync";
 import { useCatalogStore } from "@/store/catalog";
 import { useDeviceStore } from "@/store/device";
 import { useCustomerStore } from "@/store/customers";
+import { useStaffStore } from "@/store/staff";
 import { uuid } from "@/lib/utils";
 import { OPEN_STATUSES, type SyncChanges, type SyncPushResponse, type SyncRecordType } from "@/lib/types";
 import { sessionSyncKey, signRecord, type SyncKey } from "@/lib/sync-sign";
@@ -381,7 +382,7 @@ async function putBack(items: QueueItem[], sentAt: number, change: (row: QueueIt
 
 /** The fields of an order record that an order update carries, as the till's own offline update sends them. */
 const UPDATE_FIELDS = ["order_type", "table_id", "guest_name", "covers", "customer_id", "notes", "lines", "address_id",
-  "service_charge_percent", "service_charge_fixed_minor", "delivery_charge_percent", "delivery_charge_minor", "is_staff_meal", "staff_meal_reason"];
+  "service_charge_percent", "service_charge_fixed_minor", "delivery_charge_percent", "delivery_charge_minor", "is_staff_meal", "staff_meal_reason", "waiter_membership_id"];
 const updateFields = (p: Record<string, unknown>) => Object.fromEntries(UPDATE_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]]));
 
 /**
@@ -494,8 +495,10 @@ export async function pullChanges() {
     if (!cs.catalog) { await cs.refresh(); return; }
     const changes = await api<SyncChanges>("/sync/changes", { auth: "pos", query: { since: cs.cursor ?? undefined } });
     await cs.applyChanges(changes);
+    // The branch's staff, for the waiter picker offline.
+    await useStaffStore.getState().apply(changes.staff);
     // A member deactivated since can no longer unlock this till offline with the copy of their session (K5).
-    forgetStashes((changes.staff ?? []).filter((m): m is { id: string; status: string } => !!m && typeof m === "object" && "status" in m && (m as { status?: unknown }).status !== "active").map((m) => m.id));
+    forgetStashes((changes.staff ?? []).filter((m) => !!m && typeof m === "object" && m.status !== "active").map((m) => m.id));
   } catch {}
 }
 

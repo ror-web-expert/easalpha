@@ -32,11 +32,12 @@ module Orders
     # The story block for the order detail: the three names the SPEC shows, the counts, and the timeline.
     def for(order)
       events = order.story_events.to_a
-      names = Membership.where(id: [ order.taken_by_membership_id, order.completed_by_membership_id ].compact).includes(:user).index_by(&:id)
+      names = Membership.where(id: [ order.taken_by_membership_id, order.completed_by_membership_id, order.waiter_membership_id ].compact).includes(:user).index_by(&:id)
       collected = order.payments.where(status: "captured").order(:created_at).last
       collector = collected && Membership.where(id: collected.received_by_membership_id).includes(:user).first
       {
         punched_by: names[order.taken_by_membership_id]&.user&.name, completed_by: names[order.completed_by_membership_id]&.user&.name,
+        waiter: names[order.waiter_membership_id]&.user&.name,
         collected_by: collector&.user&.name, reopen_count: order.reopen_count, edit_count: order.edit_count,
         events: events.map { |e| { id: e.id, type: e.event_type, user: e.user_name, role: e.role_name, at: e.occurred_at, diff: e.diff, amount_before: e.amount_before, amount_after: e.amount_after, note: e.note } }
       }

@@ -44,7 +44,8 @@ module Sync
       scope = Membership.includes(:role, :user).where(status: %w[active deactivated])
       scope = scope.where("memberships.updated_at > ?", since) if since
       scope.select { |m| m.branch_allowed?(branch.id) }.map do |m|
-        h = { id: m.id, name: m.user.name, role: m.role.name, role_key: m.role.system_key, status: m.status, updated_at: m.updated_at }
+        # staff_type and branch_ids let the till list this branch's order takers in its waiter picker while offline.
+        h = { id: m.id, name: m.user.name, role: m.role.name, role_key: m.role.system_key, status: m.status, staff_type: m.staff_type, updated_at: m.updated_at }
         next h unless m.id == me
         h.merge(user_id: m.user_id, permissions: m.permission_codes, limits: m.role.role_permissions.where.not(limit_value: nil).pluck(:permission_code, :limit_value).to_h, pin_locked: m.pin_locked?)
       end

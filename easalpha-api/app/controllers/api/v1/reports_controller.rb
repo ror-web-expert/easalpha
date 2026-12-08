@@ -41,6 +41,8 @@ module Api
       def categories = render(json: { from: @from, to: @to, data: report.categories })
       def cashiers = render(json: { from: @from, to: @to, data: report.cashiers })
       def order_takers = render(json: { from: @from, to: @to, data: report.order_takers })
+      # GET /reports/order_takers/daily  one row per waiter and business day (docs/WAITER-ORDERS-PLAN-2026-12.md)
+      def order_takers_daily = render(json: { from: @from, to: @to, data: report.order_takers_daily })
       def voids = render(json: report.voids.merge(from: @from, to: @to))
       def discounts = render(json: report.discounts.merge(from: @from, to: @to))
       def modified = render(json: { from: @from, to: @to, data: report.modified })

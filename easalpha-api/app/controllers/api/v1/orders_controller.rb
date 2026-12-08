@@ -19,7 +19,7 @@ module Api
         if params[:from].present? || params[:to].present?
           scope = scope.unscope(where: :business_day).where(business_day: (params[:from].presence || "2000-01-01")..(params[:to].presence || "2100-01-01"))
         end
-        %i[order_type source customer_id rider_id table_id].each { |f| scope = scope.where(f => params[f]) if params[f].present? }
+        %i[order_type source customer_id rider_id table_id waiter_membership_id].each { |f| scope = scope.where(f => params[f]) if params[f].present? }
         scope = scope.where(taken_by_membership_id: current_membership.id) if only_own?
         if params[:q].present?
           q = params[:q].to_s.strip
@@ -28,7 +28,8 @@ module Api
           # branch was given before codes were limited to A-Z and 0-9 (R15), a space included.
           scope = if q.match?(/\A#?\d+\z/) then scope.where(serial: q.delete("#").to_i)
           elsif q.match?(/\A\d{6}-.+-\d+\z/) then scope.unscope(where: :business_day).where("lower(orders.receipt_number) = lower(?)", q)
-          else scope.where("orders.till_serial ILIKE :q OR orders.guest_name ILIKE :q OR orders.notes ILIKE :q", q: ApplicationRecord.contains_pattern(q))
+          # ... or the waiter's name, so the till finds a waiter's open orders to add the next round.
+          else scope.left_joins(waiter: :user).where("orders.till_serial ILIKE :q OR orders.guest_name ILIKE :q OR orders.notes ILIKE :q OR users.name ILIKE :q", q: ApplicationRecord.contains_pattern(q))
           end
         end
         if params[:sort].present? && params[:sort] != "newest"
@@ -412,7 +413,7 @@ module Api
       end
 
       def order_attrs
-        attrs = params.permit(:id, :order_type, :source, :table_id, :guest_name, :covers, :customer_id, :address_id, :notes, :client_created_at, :till_serial, :is_staff_meal, :staff_meal_reason, :delivery_charge_minor, :delivery_charge_percent, :service_charge_percent, :service_charge_fixed_minor, :scheduled_for).to_h.symbolize_keys
+        attrs = params.permit(:id, :order_type, :source, :table_id, :guest_name, :covers, :customer_id, :address_id, :notes, :client_created_at, :till_serial, :is_staff_meal, :staff_meal_reason, :delivery_charge_minor, :delivery_charge_percent, :service_charge_percent, :service_charge_fixed_minor, :scheduled_for, :waiter_membership_id).to_h.symbolize_keys
         attrs[:is_staff_meal] = ActiveModel::Type::Boolean.new.cast(attrs[:is_staff_meal]) if attrs.key?(:is_staff_meal)
         attrs[:order_type] ||= current_business.setting("default_order_type") if action_name == "create"
         attrs

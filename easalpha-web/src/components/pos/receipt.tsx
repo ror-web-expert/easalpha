@@ -88,6 +88,7 @@ export function ReceiptView({ r, branding }: { r: Receipt; branding?: ReceiptBra
         <span>Order</span><span className="text-right">{r.order?.label}  {titleCase(r.order?.order_type)}</span>
         {r.order?.table ? <><span>Table</span><span className="text-right">{r.order.table}</span></> : null}
         <span>Date</span><span className="text-right">{formatDateTime(r.order?.paid_at ?? r.printed_at)}</span>
+        {r.order?.waiter ? <><span>Waiter</span><span className="text-right">{r.order.waiter}</span></> : null}
         {r.order?.cashier ? <><span>Cashier</span><span className="text-right">{r.order.cashier}</span></> : null}
         {r.order?.till ? <><span>Till</span><span className="text-right">{r.order.till}</span></> : null}
         {r.order?.customer ? <><span>Customer</span><span className="text-right">{r.order.customer.name}{r.order.customer.phone ? ` ${r.order.customer.phone}` : ""}</span></> : r.order?.guest_name ? <><span>Guest</span><span className="text-right">{r.order.guest_name}</span></> : null}

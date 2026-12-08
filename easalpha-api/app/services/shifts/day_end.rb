@@ -35,6 +35,8 @@ module Shifts
       { shift: shift && ShiftSerializers.shift(shift), drawer_balance_minor: drawer&.current_balance_minor || 0, business_day: day,
         collected_today_minor: pays.sum(:amount_minor), payments_today: pays.count, by_method: pays.group(:method_code).sum(:amount_minor),
         orders_taken_today: Order.where(branch_id: branch.id, business_day: day, taken_by_membership_id: membership.id).where.not(status: "voided").count,
+        # Each waiter's day so far (orders, sales, bills still out), so the cashier knows who still owes a bill before closing.
+        order_takers_today: Reports::Sales.new(branch: branch, from: day, to: day).order_takers,
         unsettled_shifts: Shift.where(cashier_membership_id: membership.id, status: "closed", settlement_status: "pending").count,
         last_settlement: DayEndSettlement.where(branch_id: branch.id).order(created_at: :desc).first&.then { |s| ShiftSerializers.day_end_settlement(s) } }
     end

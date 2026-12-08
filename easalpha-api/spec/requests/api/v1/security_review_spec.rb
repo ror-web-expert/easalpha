@@ -19,7 +19,8 @@ RSpec.describe "Security review: staff payload, kitchen auth, throttles, guest i
       theirs = json[:staff].find { |s| s[:id] == owner.id }
       expect(mine).to include(:permissions, :limits, :pin_locked, :user_id)
       expect(mine[:permissions]).to include("orders.create")
-      expect(theirs.keys).to contain_exactly(:id, :name, :role, :role_key, :status, :updated_at)
+      # staff_type (since 8 Dec 2026) says who the waiter picker may list; it is not a secret.
+      expect(theirs.keys).to contain_exactly(:id, :name, :role, :role_key, :status, :staff_type, :updated_at)
       get "/api/v1/sync/changes", headers: device_headers(till)
       expect(json[:staff].map(&:keys).flatten.uniq).not_to include(:permissions, :limits, :pin_digest)
     end

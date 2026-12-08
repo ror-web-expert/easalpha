@@ -10,6 +10,7 @@ import { Badge, Button, Dialog, Field, Input, MoneyInput, Textarea, tableStatusV
 import { cn } from "@/lib/utils";
 import { customerDetails, newCustomerPrefill, toCartCustomer } from "@/lib/pos-customers";
 import { moduleOn } from "@/lib/modules";
+import type { OrderTakerOption } from "@/lib/pos-rules";
 import { useCatalogStore } from "@/store/catalog";
 import { CustomerSearch } from "./customer-search";
 import { ReceivePaymentDialog } from "./receive-payment";
@@ -119,6 +120,32 @@ export function TablePicker({ open, onClose, tables, current, onPick, onRefresh 
           </button>
         ))}
         {!tables.length ? <p className="col-span-full py-8 text-center text-fg-muted">No tables set up for this branch.</p> : null}
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * The waiter who took the order (docs/WAITER-ORDERS-PLAN-2026-12.md): the branch's active order takers as tiles, the
+ * recently picked first, with a search for a long list. "No waiter" only when the order type does not need one.
+ */
+export function WaiterPicker({ open, onClose, options, current, allowNone, onPick, onRefresh }: { open: boolean; onClose: () => void; options: OrderTakerOption[]; current: string | null; allowNone: boolean; onPick: (w: OrderTakerOption | null) => void; onRefresh?: () => void }) {
+  const [q, setQ] = useState("");
+  useEffect(() => { if (open) { setQ(""); onRefresh?.(); } }, [open, onRefresh]);
+  const shown = options.filter((o) => !q.trim() || o.name.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <Dialog open={open} onClose={onClose} title="Waiter" description="Who took this order? The kitchen ticket, the bill and the daily report carry the name." size="lg"
+      footer={allowNone ? <Button variant="secondary" onClick={() => { onPick(null); onClose(); }}>No waiter</Button> : <span className="text-sm text-fg-secondary">This order type needs a waiter.</span>}>
+      {options.length > 8 ? <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search waiters" className="mb-3 h-12 text-base" autoFocus /> : null}
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+        {shown.map((w) => (
+          <button key={w.id} onClick={() => { onPick(w); onClose(); }} className={cn("flex min-h-20 flex-col items-center justify-center rounded-lg border p-2 text-center", current === w.id ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>
+            <span className="text-lg font-bold leading-tight">{w.name}</span>
+            {w.role ? <span className="mt-1 text-xs text-fg-muted">{w.role}</span> : null}
+          </button>
+        ))}
+        {!options.length ? <p className="col-span-full py-8 text-center text-fg-muted">No order takers at this branch yet. Add the waiters under Staff, Order Takers in the admin; the till lists them on its next sync.</p> : null}
+        {options.length && !shown.length ? <p className="col-span-full py-8 text-center text-fg-muted">No waiter matches “{q}”.</p> : null}
       </div>
     </Dialog>
   );

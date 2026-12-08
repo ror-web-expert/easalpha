@@ -69,10 +69,36 @@ module Reports
                             voids: all.where(status: "voided").joins(:voids).where(voids: { by_membership_id: mid }).count } }.sort_by { |r| -r[:revenue_minor] }
     end
 
+    # SPEC Order Takers, "orders punched per order taker". Since 8 Dec 2026 (docs/WAITER-ORDERS-PLAN-2026-12.md, D3) an
+    # order is credited to the waiter the till picked on it, else to who punched it, so one cashier punching for the whole
+    # floor no longer takes every sale. Sales by the one revenue rule; items are the sold lines; open bills are the
+    # period's open orders and what is still due on them (the money a waiter has yet to bring to the till); voids too.
     def order_takers
-      rows = revenue.grouped(:taken_by_membership_id)
-      names = Membership.unscoped.includes(:user).where(id: rows.keys.compact).index_by(&:id)
-      rows.map { |mid, r| { membership_id: mid, name: names[mid]&.user&.name, orders: r[:orders], revenue_minor: r[:revenue_minor] } }.sort_by { |r| -r[:revenue_minor] }
+      key = Arel.sql(Revenue::ORDER_TAKER_SQL)
+      rows = revenue.grouped(:order_taker)
+      items = sold_lines.group(key).count
+      open = all.open.where.not(status: "draft").group(key).pluck(key, Arel.sql("COUNT(*)"), Arel.sql("COALESCE(SUM(GREATEST(orders.total_minor - orders.paid_minor, 0)), 0)")).to_h { |mid, c, due| [ mid, { orders: c.to_i, due_minor: due.to_i } ] }
+      voids = all.where(status: "voided").group(key).count
+      ids = (rows.keys + items.keys + open.keys + voids.keys).compact.uniq
+      names = Membership.unscoped.includes(:user, :role).where(id: ids).index_by(&:id)
+      ids.map do |mid|
+        r = rows[mid] || { orders: 0, revenue_minor: 0 }
+        { membership_id: mid, name: names[mid]&.user&.name, role: names[mid]&.role&.name, orders: r[:orders], revenue_minor: r[:revenue_minor],
+          average_minor: r[:orders].zero? ? 0 : r[:revenue_minor] / r[:orders], items: items[mid] || 0,
+          open_orders: open.dig(mid, :orders) || 0, open_minor: open.dig(mid, :due_minor) || 0, voids: voids[mid] || 0 }
+      end.sort_by { |r| [ -r[:revenue_minor], -r[:open_orders] ] }
+    end
+
+    # The same per business day, for the daily table: one row per waiter and day, by the one revenue rule (a refund comes
+    # off its waiter on the day it was made).
+    def order_takers_daily
+      key = Arel.sql(Revenue::ORDER_TAKER_SQL)
+      out = Hash.new { |h, k| h[k] = { orders: 0, revenue_minor: 0 } }
+      paid.group(key, :business_day).pluck(key, :business_day, Arel.sql("COUNT(*)"), Arel.sql("COALESCE(SUM(orders.total_minor), 0)")).each { |mid, day, c, t| out[[ mid, day ]] = { orders: c.to_i, revenue_minor: t.to_i } }
+      revenue.refunds.each { |l| out[[ l.order.order_taker_membership_id, l.business_day ]][:revenue_minor] -= l.revenue_minor }
+      names = Membership.unscoped.includes(:user).where(id: out.keys.map(&:first).compact.uniq).index_by(&:id)
+      out.map { |(mid, day), r| { business_day: day, membership_id: mid, name: names[mid]&.user&.name, orders: r[:orders], revenue_minor: r[:revenue_minor] } }
+         .sort_by { |r| [ r[:business_day].to_s, -r[:revenue_minor] ] }
     end
 
     def voids

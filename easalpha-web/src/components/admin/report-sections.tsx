@@ -1,7 +1,7 @@
 "use client";
 // The report sections extracted from the original tabbed Reports page. Each has a presentational part that takes
 // rows (so a report page can export the same rows) and a range wrapper that fetches them (used by Business Overview).
-import type { ByDayRow, ByHourRow, CashierRow, CategoryRow, CustomerRow, DiscountsReport, GrandReport, ItemRow, ModifiedRow, ReportOverview, Shift, VoidsReport } from "@/lib/types";
+import type { ByDayRow, ByHourRow, CashierRow, CategoryRow, CustomerRow, DiscountsReport, GrandReport, ItemRow, ModifiedRow, OrderTakerReportRow, ReportOverview, Shift, VoidsReport } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
@@ -12,7 +12,8 @@ import { Badge, Card, CardBody, CardHeader, CardTitle, EmptyRow, Loading, Stat, 
 import { BarsChart, Breakdown, TrendChart } from "@/components/charts/charts";
 import { ITEM_SALES_NOTE, quantitiesText, quantityByUnit, quantityText, shownOfText } from "@/components/admin/report-helpers";
 
-export interface OrderTakerRow { membership_id: string | null; name: string | null; orders: number; revenue_minor: number }
+/** One row of the Order Takers report: the waiter picked on the order, else whoever punched it (reports/sales.rb order_takers). */
+export type OrderTakerRow = OrderTakerReportRow;
 
 export function OverviewCards({ o }: { o: ReportOverview }) {
   return (
@@ -98,8 +99,8 @@ export function Categories({ range }: { range: DateRange }) {
 // ---- Cashiers and order takers ----
 export const CASHIER_COLUMNS: PdfColumn[] = [{ header: "Cashier", key: "name" }, { header: "Orders", key: "orders", align: "right" }, { header: "Discounts", key: "discounts", align: "right" }, { header: "Voids", key: "voids", align: "right" }, { header: "Revenue", key: "revenue", align: "right" }];
 export const cashierExportRows = (rows: CashierRow[]) => rows.map((r) => ({ name: r.name ?? "Unknown", orders: r.orders, discounts: formatMoney(r.discount_minor), voids: r.voids, revenue: formatMoney(r.revenue_minor) }));
-export const ORDER_TAKER_COLUMNS: PdfColumn[] = [{ header: "Staff", key: "name" }, { header: "Orders", key: "orders", align: "right" }, { header: "Revenue", key: "revenue", align: "right" }, { header: "Average order", key: "average", align: "right" }];
-export const orderTakerExportRows = (rows: OrderTakerRow[]) => rows.map((r) => ({ name: r.name ?? "Unknown", orders: r.orders, revenue: formatMoney(r.revenue_minor), average: formatMoney(r.orders ? Math.round(r.revenue_minor / r.orders) : 0) }));
+export const ORDER_TAKER_COLUMNS: PdfColumn[] = [{ header: "Waiter / staff", key: "name" }, { header: "Orders", key: "orders", align: "right" }, { header: "Items", key: "items", align: "right" }, { header: "Revenue", key: "revenue", align: "right" }, { header: "Average order", key: "average", align: "right" }, { header: "Open bills", key: "open", align: "right" }, { header: "Voids", key: "voids", align: "right" }];
+export const orderTakerExportRows = (rows: OrderTakerRow[]) => rows.map((r) => ({ name: r.name ?? "Unknown", orders: r.orders, items: r.items ?? 0, revenue: formatMoney(r.revenue_minor), average: formatMoney(r.average_minor ?? (r.orders ? Math.round(r.revenue_minor / r.orders) : 0)), open: r.open_orders ? `${r.open_orders} (${formatMoney(r.open_minor ?? 0)})` : "-", voids: r.voids ?? 0 }));
 
 export function CashiersTable({ rows }: { rows: CashierRow[] }) {
   return (
@@ -109,7 +110,7 @@ export function CashiersTable({ rows }: { rows: CashierRow[] }) {
 
 export function OrderTakersTable({ rows }: { rows: OrderTakerRow[] }) {
   return (
-    <Table><THead><tr><TH>Staff</TH><TH right>Orders</TH><TH right>Revenue</TH><TH right>Average order</TH></tr></THead><TBody>{rows.length ? rows.map((r, i) => <TR key={i}><TD>{r.name ?? "Unknown"}</TD><TD right>{r.orders}</TD><TD right className="font-medium">{formatMoney(r.revenue_minor)}</TD><TD right className="text-fg-secondary">{formatMoney(r.orders ? Math.round(r.revenue_minor / r.orders) : 0)}</TD></TR>) : <EmptyRow colSpan={4} />}</TBody></Table>
+    <Table><THead><tr><TH>Waiter / staff</TH><TH right>Orders</TH><TH right>Items</TH><TH right>Revenue</TH><TH right>Average order</TH><TH right>Open bills</TH><TH right>Voids</TH></tr></THead><TBody>{rows.length ? rows.map((r, i) => <TR key={i}><TD><div className="font-medium">{r.name ?? "Unknown"}</div>{r.role ? <div className="text-xs text-fg-muted">{r.role}</div> : null}</TD><TD right>{r.orders}</TD><TD right>{r.items ?? 0}</TD><TD right className="font-medium">{formatMoney(r.revenue_minor)}</TD><TD right className="text-fg-secondary">{formatMoney(r.average_minor ?? (r.orders ? Math.round(r.revenue_minor / r.orders) : 0))}</TD><TD right className={r.open_orders ? "text-warning" : "text-fg-muted"}>{r.open_orders ? `${r.open_orders} · ${formatMoney(r.open_minor ?? 0)}` : "-"}</TD><TD right>{r.voids ?? 0}</TD></TR>) : <EmptyRow colSpan={7} />}</TBody></Table>
   );
 }
 

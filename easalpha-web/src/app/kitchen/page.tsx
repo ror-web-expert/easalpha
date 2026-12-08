@@ -131,14 +131,14 @@ function Board() {
       ) : null}
       {changed.length ? (
         <div className="flex gap-2 overflow-x-auto border-b border-white/10 bg-warning-soft px-3 py-2 text-warning-ink">
-          {changed.map((t) => <div key={t.id} className={cn("shrink-0 rounded-md border px-3 py-1 text-sm", t.kind === "cancelled" ? "border-danger bg-danger-soft" : "border-warning")}><b className="uppercase">{t.kind}</b> #{t.serial ?? "?"}{t.table_code ? ` · ${t.table_code}` : ""}: {linesText((t.lines ?? []) as { quantity?: string; name?: string }[])} <span className="text-fg-muted">{formatTime(t.created_at)}</span></div>)}
+          {changed.map((t) => <div key={t.id} className={cn("shrink-0 rounded-md border px-3 py-1 text-sm", t.kind === "cancelled" ? "border-danger bg-danger-soft" : "border-warning")}><b className="uppercase">{t.kind}</b> #{t.serial ?? "?"}{t.table_code ? ` · ${t.table_code}` : ""}{t.waiter_name ? ` · ${t.waiter_name}` : ""}: {linesText((t.lines ?? []) as { quantity?: string; name?: string }[])} <span className="text-fg-muted">{formatTime(t.created_at)}</span></div>)}
         </div>
       ) : null}
       <div className="grid flex-1 auto-rows-min grid-cols-1 gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
         {list.map((o) => (
           <article key={o.id} className={cn("flex flex-col rounded-lg border-2 bg-card text-fg shadow-sm", o.status === "preparing" ? "border-info" : o.status === "ready" ? "border-success" : "border-cta")}>
             <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
-              <div className="flex items-center gap-2"><span className="text-2xl font-bold">{o.label}</span><Badge variant={orderTypeVariant(o.order_type)}>{titleCase(o.order_type)}</Badge>{o.table_code ? <Badge>Table {o.table_code}</Badge> : null}</div>
+              <div className="flex items-center gap-2"><span className="text-2xl font-bold">{o.label}</span><Badge variant={orderTypeVariant(o.order_type)}>{titleCase(o.order_type)}</Badge>{o.table_code ? <Badge>Table {o.table_code}</Badge> : null}{o.waiter_name ? <Badge variant="outline" title="Waiter">{o.waiter_name}</Badge> : null}</div>
               <Timer start={o.placed_at} elapsed={o.elapsed_seconds} timeout={alerts.timeoutMinutes} />
             </header>
             <ul className="flex-1 divide-y px-3">

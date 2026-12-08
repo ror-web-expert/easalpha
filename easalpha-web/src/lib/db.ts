@@ -74,6 +74,9 @@ export interface LocalOrder {
   reopen_count?: number;
   /** A manager took the regular discount off on the server: the till does not put its own back offline (pos-regular). */
   regular_discount_removed_at?: string | null;
+  /** The waiter who took the order, as the till picked them or the server reports them. */
+  waiter_id?: string | null;
+  waiter_name?: string | null;
 }
 
 /** One applied discount as the server reports it; discount_minor on the order is the sum of these plus the product discounts. */

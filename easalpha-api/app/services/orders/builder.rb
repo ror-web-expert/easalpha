@@ -23,6 +23,7 @@ module Orders
       Order.transaction do
         builder.validate_customer!
         builder.validate_address!
+        builder.validate_order_taker!
         order.save!
         builder.audit_charges!
         builder.apply_lines!(lines)
@@ -169,6 +170,12 @@ module Orders
         lock_customer! if order.customer_id_changed?
         validate_customer! if order.customer_id_changed?
         validate_address!(kept: !address_moved) if address_moved || order.customer_id_changed?
+        # The waiter changed on the till: checked as at create, and a sent order of a type that needs one keeps one.
+        waiter_changed, waiter_was = order.waiter_membership_id_changed?, order.waiter_membership_id_was
+        if waiter_changed
+          validate_order_taker!
+          Transitions.require_order_taker!(order) if order.sent?
+        end
         apply_lines!(lines, amend: true) if lines
         reprice_lines! if attrs.key?(:order_type)
         Pricing.recalculate!(order)
@@ -177,8 +184,19 @@ module Orders
         Pricing.save_all!(order)
         assign_table!(order.table_id) if order.table_id_changed? && order.table_id
         Deliveries::Manager.follow!(order)
+        record_order_taker_change!(waiter_was) if waiter_changed
       end
       self
+    end
+
+    # The order's story says who moved a sent order from one waiter to another (docs/WAITER-ORDERS-PLAN, D5), and the
+    # table follows, so the floor plan names the waiter now serving it.
+    def record_order_taker_change!(from_id)
+      to_id = order.waiter_membership_id
+      names = Membership.unscoped.includes(:user).where(id: [ from_id, to_id ].compact).index_by(&:id)
+      name = ->(id) { id ? names[id]&.user&.name || "unknown" : "nobody" }
+      Story.record!(order, "order_taker_changed", actor: @actor, device: @device, note: "Waiter #{name.call(from_id)} → #{name.call(to_id)}") if order.sent?
+      order.dining_table&.update!(waiter_membership_id: to_id) if order.table_id && to_id && order.dining_table&.current_order_id == order.id
     end
 
     def apply_lines!(lines, amend: false)
@@ -225,6 +243,15 @@ module Orders
       raise Api::Errors::Conflict.new("customer.deactivated", "#{customer.name} is deactivated") if customer.status == "deactivated"
     end
 
+    # The waiter the till picked (docs/WAITER-ORDERS-PLAN-2026-12.md) must be an active member allowed at this branch: a
+    # till offline for a while may still list someone deactivated since. Who they are is not restricted here (a waiter
+    # on a tablet picks themselves); the till's picker lists the branch's order takers.
+    def validate_order_taker!
+      return if order.waiter_membership_id.blank?
+      m = Membership.active.find_by(id: order.waiter_membership_id)
+      raise Api::Errors::Unprocessable.new("order_taker.unknown", "That waiter is no longer on the staff here; pick another") unless m&.branch_allowed?(@branch.id)
+    end
+
     # A delivery goes to one of the order's own customer's addresses, or the rider rides to someone else's door. An
     # address the request names must be the customer's; one the order kept while its customer changed (an older
     # till, or an offline edit, sends no address) was the previous customer's and is dropped.
@@ -256,6 +283,8 @@ module Orders
       table = DiningTable.active.find(table_id)
       raise Api::Errors::Conflict.new("table.occupied", "Table #{table.code} has an open order") if table.current_order_id && table.current_order_id != order.id && Order.open.where(id: table.current_order_id).exists?
       table.occupy!(order)
+      # The order's waiter is the table's waiter too, so the floor plan and the next round agree with the order.
+      table.update!(waiter_membership_id: order.waiter_membership_id) if order.waiter_membership_id && table.waiter_membership_id != order.waiter_membership_id
     end
 
     private

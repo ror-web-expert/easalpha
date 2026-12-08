@@ -16,6 +16,8 @@ module Reports
   # payment taken on another business day than its order's is booked on the payment's day.
   module Revenue
     SOLD = %w[paid closed refunded].freeze
+    # Who a sale is credited to for the Order Takers report and commission: the waiter the till picked, else who punched.
+    ORDER_TAKER_SQL = "COALESCE(orders.waiter_membership_id, orders.taken_by_membership_id)".freeze
     PARTS = %i[sales tax service_charge delivery_charge tip rounding].freeze
     INCOME = %i[sales service_charge delivery_charge rounding].freeze
     # Each part of the sold orders' totals as Finance::Journal.sale_parts splits one; an order with nothing to pay has none.
@@ -110,6 +112,8 @@ module Reports
         case key
         when :business_day then "orders.business_day"
         when :hour then "EXTRACT(HOUR FROM (COALESCE(orders.paid_at, orders.closed_at) AT TIME ZONE 'UTC') AT TIME ZONE #{ActiveRecord::Base.connection.quote(tz)})"
+        # The waiter picked on the till, else who punched the order (Order#order_taker_membership_id).
+        when :order_taker then ORDER_TAKER_SQL
         else "orders.#{Order.connection.quote_column_name(key)}"
         end
       end
@@ -120,6 +124,7 @@ module Reports
         case key
         when :business_day then line.business_day
         when :hour then (line.order.paid_at || line.order.closed_at)&.in_time_zone(tz)&.hour
+        when :order_taker then line.order.order_taker_membership_id
         else line.order.public_send(key)
         end
       end

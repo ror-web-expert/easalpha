@@ -72,7 +72,7 @@ export function reopenLine(reopenCount: number | null | undefined, editCount: nu
   return r ? `Reopened ${times(r)}` : `Edited ${times(e)}`;
 }
 
-export const EVENT_TITLES: Record<string, string> = { punched: "Punched", reopened: "Reopened for editing", edited: "Edited", completed: "Completed", cancelled: "Cancelled", payment: "Payment collected" };
+export const EVENT_TITLES: Record<string, string> = { punched: "Punched", reopened: "Reopened for editing", edited: "Edited", completed: "Completed", cancelled: "Cancelled", payment: "Payment collected", order_taker_changed: "Waiter changed" };
 export const eventTitle = (type: string) => EVENT_TITLES[type] ?? titleCase(type);
 
 /** Item diff of an edit as SPEC-style lines: "+ Cold Drink (1.5 Ltr) × 1", "− Chai × 1", "Chai 2 → 1". */

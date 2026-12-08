@@ -3,7 +3,10 @@ module Reports
   module Commissions
     module_function
 
-    ROLES = { "order_taker" => :taken_by_membership_id, "waiter" => :waiter_membership_id, "cashier" => :completed_by_membership_id, "rider" => :rider_id }.freeze
+    # order_taker: the waiter picked on the till, else who punched (Revenue :order_taker, docs/WAITER-ORDERS-PLAN D3);
+    # waiter: strictly the waiter field, so a rule for waiters never pays a cashier who punched without picking one.
+    ROLES = { "order_taker" => :order_taker, "waiter" => :waiter_membership_id, "cashier" => :completed_by_membership_id, "rider" => :rider_id }.freeze
+    READERS = { order_taker: :order_taker_membership_id }.freeze
 
     def run(branch:, from:, to:)
       # Sales by the one revenue rule (Reports::Revenue): an order's total on its day, a refund off it on the refund's
@@ -22,7 +25,7 @@ module Reports
           person.call(mid, role)[:sales_minor] += r[:revenue_minor]
         end
         counted.each do |o|
-          mid = member.call(o.public_send(column)) or next
+          mid = member.call(o.public_send(READERS.fetch(column, column))) or next
           p = person.call(mid, role)
           p[:orders] += 1
           p[:items] += o.items.count { |i| i.status != "cancelled" }

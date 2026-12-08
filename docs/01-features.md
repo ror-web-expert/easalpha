@@ -105,6 +105,7 @@ Include values: **Yes** build in the phase shown; **Later** a later phase. (No a
 | S36 | Self-order kiosk | Blueprint | Phase 3 | Later |
 | S37 | Waitlist with WhatsApp alert | Blueprint | Phase 3 | Later |
 | S38 | Cloud kitchen brands from one kitchen | Blueprint | Phase 3 | Later |
+| S39 | Waiter on every order: the till picks the waiter who took it (required per order type), the kitchen ticket, Orders screen, receipt and story carry the name, and the Order Takers report counts the waiter's orders whoever rang them up | Owner, 8 Dec 2026 | Core | Yes |
 
 ## 4. Menu
 

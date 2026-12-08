@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Wallet, ArrowDownToLine, ArrowUpFromLine, Lock, Printer, Landmark, Vault, HandCoins, Receipt } from "lucide-react";
+import { Wallet, ArrowDownToLine, ArrowUpFromLine, Lock, Printer, Landmark, Vault, HandCoins, Receipt, Users } from "lucide-react";
 import { api } from "@/lib/api";
 import { usePosCan } from "@/store/device";
 import { methodChips, RIDER_PERMS } from "@/components/admin/riders-helpers";
@@ -103,6 +103,7 @@ export default function ShiftPage() {
     <PosShell title="Shift">
       <div className="mx-auto max-w-3xl space-y-4 p-4">
         {canSeeTill && myTill.data ? <MyTillCard t={myTill.data} currency={currency} /> : null}
+        {canSeeTill && myTill.data?.order_takers_today?.length ? <WaitersTodayCard rows={myTill.data.order_takers_today} currency={currency} /> : null}
         {!shift ? (
           canShift
             ? <EmptyState icon={Wallet} title="No open shift" hint={`Open a shift for ${session?.user?.name ?? "you"} to take cash payments.`} action={<Button size="xl" onClick={() => setOpening(0)}>Open shift</Button>} />
@@ -183,6 +184,31 @@ export default function ShiftPage() {
       </Dialog>
       {dialog}
     </PosShell>
+  );
+}
+
+/** The waiters' day so far (docs/WAITER-ORDERS-PLAN-2026-12.md): orders taken, settled revenue and the bills still open. */
+function WaitersTodayCard({ rows, currency }: { rows: NonNullable<MyTill["order_takers_today"]>; currency: string | undefined }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2"><Users className="h-4 w-4 text-primary" /> Waiters today</CardTitle>
+        <span className="text-sm text-fg-secondary">{rows.reduce((a, r) => a + r.orders, 0)} orders</span>
+      </CardHeader>
+      <CardBody className="p-0">
+        <table className="w-full text-sm">
+          <thead><tr className="border-b text-left text-xs text-fg-secondary"><th className="px-4 py-2 font-medium">Waiter</th><th className="px-4 py-2 text-right font-medium">Orders</th><th className="px-4 py-2 text-right font-medium">Revenue</th><th className="px-4 py-2 text-right font-medium">Open bills</th></tr></thead>
+          <tbody>{rows.map((r) => (
+            <tr key={r.membership_id ?? r.name ?? "?"} className="border-b last:border-0">
+              <td className="px-4 py-2 font-medium">{r.name ?? "Unknown"}</td>
+              <td className="px-4 py-2 text-right tabular">{r.orders}</td>
+              <td className="px-4 py-2 text-right tabular">{formatMoney(r.revenue_minor, currency)}</td>
+              <td className={`px-4 py-2 text-right tabular ${r.open_orders ? "text-warning" : "text-fg-muted"}`}>{r.open_orders ? `${r.open_orders} · ${formatMoney(r.open_minor ?? 0, currency)}` : "-"}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </CardBody>
+    </Card>
   );
 }
 

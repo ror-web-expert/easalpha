@@ -1,5 +1,5 @@
 "use client";
-import { Minus, Plus, Trash2, User, Grid3X3, Utensils, ShoppingBag, Bike, Coffee, Pause, Send, Banknote, StickyNote, BadgePercent, Receipt, Lock, MapPin } from "lucide-react";
+import { Minus, Plus, Trash2, User, Users, Grid3X3, Utensils, ShoppingBag, Bike, Coffee, Pause, Send, Banknote, StickyNote, BadgePercent, Receipt, Lock, MapPin } from "lucide-react";
 import type { Cart } from "@/store/cart";
 import type { OrderType } from "@/lib/types";
 import { lineAmount, lineTotals, type CartLine } from "@/lib/pricing";
@@ -38,6 +38,8 @@ interface Props {
   cart: Cart; currency?: string; settings?: Record<string, unknown>;
   onQty: (key: string, q: number) => void; onEditLine: (l: CartLine) => void; onOverride: (l: CartLine) => void; onRemove: (key: string) => void;
   onCustomer: () => void; onTable: () => void; onNotes: () => void; onStaffMeal: () => void;
+  /** The waiter who took the order (F6); waiterRequired marks the button red while none is picked (docs/WAITER-ORDERS-PLAN-2026-12.md). */
+  onWaiter?: () => void; waiterRequired?: boolean;
   onHold: () => void; onSend: () => void; onPay: () => void; onNew: () => void; busy?: boolean; canOverride: boolean; /** The role lacks prices.override: a manager PIN is asked for on save. */ overrideNeedsPin?: boolean; /** Opens the bill preview (review 3.10). */ onPreview?: () => void;
   /** SPEC "Editing a Reopened Order": false hides the remove-line control (DELETE_ORDER_ITEM) or the quantity-decrease control (MODIFY_REOPEN_DECREASE_QTY). */
   canRemove?: boolean; canDecrease?: boolean;
@@ -47,7 +49,7 @@ interface Props {
   onAddress?: () => void;
 }
 
-export function OrderPanel({ cart, currency, settings, onQty, onEditLine, onOverride, onRemove, onCustomer, onTable, onNotes, onStaffMeal, onHold, onSend, onPay, onNew, busy, canOverride, overrideNeedsPin, onPreview, canRemove = true, canDecrease = true, onPlaceUnpaid, unpaidLabel, onAddress }: Props) {
+export function OrderPanel({ cart, currency, settings, onQty, onEditLine, onOverride, onRemove, onCustomer, onTable, onWaiter, waiterRequired, onNotes, onStaffMeal, onHold, onSend, onPay, onNew, busy, canOverride, overrideNeedsPin, onPreview, canRemove = true, canDecrease = true, onPlaceUnpaid, unpaidLabel, onAddress }: Props) {
   // SPEC Charges: the same totals as the payment page, with the charges in force on this order, plus the cash rounding
   // and tips earlier payments stored (the server keeps both in the order's total).
   const t = totalsWithCharges(cart.lines, cart, { settings, staffMeal: cart.is_staff_meal, discount_minor: cart.discount_minor, rounding_minor: cart.rounding_minor, tip_minor: cart.tip_minor });
@@ -75,6 +77,7 @@ export function OrderPanel({ cart, currency, settings, onQty, onEditLine, onOver
       </div>
       <div className="flex gap-1 border-b p-2">
         <button onClick={onCustomer} className={cn("flex h-11 min-w-0 flex-1 items-center gap-1.5 rounded-md border px-2 text-sm", cart.customer ? "border-primary bg-primary-soft" : "hover:bg-muted")}><User className="h-4 w-4 shrink-0" /><span className="truncate">{cart.customer?.name ?? "Customer (F3)"}</span></button>
+        {onWaiter ? <button onClick={onWaiter} className={cn("flex h-11 min-w-0 flex-1 items-center gap-1.5 rounded-md border px-2 text-sm", cart.waiter_id ? "border-primary bg-primary-soft" : waiterRequired ? "border-dashed border-danger text-danger hover:bg-danger-soft" : "hover:bg-muted")} title={waiterRequired && !cart.waiter_id ? "This order needs the waiter who took it (F6)" : "Waiter who took the order (F6)"}><Users className="h-4 w-4 shrink-0" /><span className="truncate">{cart.waiter_name ?? "Waiter (F6)"}</span></button> : null}
         {cart.order_type === "dine_in" ? <button onClick={onTable} className={cn("flex h-11 items-center gap-1.5 rounded-md border px-3 text-sm", cart.table_id ? "border-primary bg-primary-soft" : "hover:bg-muted")}><Grid3X3 className="h-4 w-4" />{cart.table_code ?? "Table"}</button> : null}
         {/* Review 3.3: the two icon buttons say what they are. */}
         <button onClick={onNotes} className={cn("flex h-11 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-md border text-[10px] font-medium leading-none", cart.notes ? "border-primary bg-primary-soft" : "hover:bg-muted")} title="Order notes"><StickyNote className="h-4 w-4 shrink-0" />Notes</button>

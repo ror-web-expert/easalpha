@@ -9,6 +9,7 @@ module Kitchen
         KitchenTicket.create!(
           order: order, branch_id: order.branch_id, station_id: station_id, kind: kind, serial: order.serial, order_type: order.order_type,
           table_code: order.dining_table&.code,
+          waiter_name: order.waiter_name, # so the printed ticket and the KDS card say whom to call when the food is up
           lines: lines.map { |i| line_payload(i) }
         )
       end

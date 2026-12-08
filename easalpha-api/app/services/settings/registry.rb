@@ -48,6 +48,13 @@ module Settings
       [ "marketing.regular_discounts.enabled", "store", "Regular Discounts", "boolean", true, "Apply recency tier discounts automatically at the till" ],
       [ "marketing.regular_discounts.blocked_customer_ids", "store", "Regular Discounts", "json", [], "Customers who never receive a regular discount" ],
 
+      # Owner's ask of 8 Dec 2026 (docs/WAITER-ORDERS-PLAN-2026-12.md): one till, many waiters. The till picks the waiter
+      # (an Order Taker) on each order; these say which order types refuse to go without one. Off by default, so a
+      # business that never asked keeps its flow.
+      [ "pos.order_taker.required.dine_in", "point_of_sale", "Order Taker", "boolean", false, "A waiter (order taker) must be picked on dine-in orders" ],
+      [ "pos.order_taker.required.takeaway", "point_of_sale", "Order Taker", "boolean", false, "A waiter (order taker) must be picked on takeaway orders" ],
+      [ "pos.order_taker.required.walk_in", "point_of_sale", "Order Taker", "boolean", false, "A waiter (order taker) must be picked on walk-in orders" ],
+      [ "pos.order_taker.required.delivery", "point_of_sale", "Order Taker", "boolean", false, "A waiter (order taker) must be picked on delivery orders" ],
       [ "pos.order_taker.print_through_desktop", "point_of_sale", "Order Taker", "boolean", true, "Tablets print through the desktop print server" ],
       [ "pos.customer_required.walk_in", "point_of_sale", "Customer Required", "boolean", false, "A customer must be selected on walk-in orders" ],
       [ "pos.customer_required.takeaway", "point_of_sale", "Customer Required", "boolean", false, "A customer must be selected on takeaway orders" ],

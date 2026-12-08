@@ -66,6 +66,8 @@ function OrdersScreen() {
   const [rows, setRows] = useState<LocalOrder[]>([]);
   const [tab, setTab] = useState<"open" | "paid" | "all">(params.get("held") ? "open" : "open");
   const [q, setQ] = useState("");
+  // The waiter chips over the Open tab (docs/WAITER-ORDERS-PLAN-2026-12.md): the next round is added to the waiter's own order.
+  const [waiter, setWaiter] = useState<string | null>(null);
   const [sel, setSel] = useState<LocalOrder | null>(null);
   const [voidOpen, setVoidOpen] = useState(false);
   // id: one refund id per opening of the dialog, sent with every try (web-till#5).
@@ -121,7 +123,13 @@ function OrdersScreen() {
   // ?receipt= comes from a scan on the sell screen; anything not shaped like a receipt number is ignored, not searched.
   useEffect(() => { if (linked) { if (isReceiptNumber(linked)) void openByReceipt(linked); router.replace("/pos/orders"); } }, [linked, openByReceipt, router]);
 
-  const filtered = rows.filter((o) => (tab === "open" ? OPEN.includes(o.status) : tab === "paid" ? settledRow(o) : true)).filter((o) => !q || o.label.toLowerCase().includes(q.toLowerCase()) || (o.till_serial ?? "").toLowerCase().includes(q.toLowerCase()) || (o.customer_name ?? "").toLowerCase().includes(q.toLowerCase()) || (o.table_code ?? "").toLowerCase().includes(q.toLowerCase()));
+  const filtered = rows.filter((o) => (tab === "open" ? OPEN.includes(o.status) : tab === "paid" ? settledRow(o) : true)).filter((o) => tab !== "open" || !waiter || o.waiter_id === waiter)
+    .filter((o) => !q || o.label.toLowerCase().includes(q.toLowerCase()) || (o.till_serial ?? "").toLowerCase().includes(q.toLowerCase()) || (o.customer_name ?? "").toLowerCase().includes(q.toLowerCase()) || (o.table_code ?? "").toLowerCase().includes(q.toLowerCase()) || (o.waiter_name ?? "").toLowerCase().includes(q.toLowerCase()));
+  const waiters = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; count: number }>();
+    rows.filter((o) => OPEN.includes(o.status) && o.waiter_id).forEach((o) => { const e = m.get(o.waiter_id!) ?? { id: o.waiter_id!, name: o.waiter_name ?? "Waiter", count: 0 }; e.count++; m.set(o.waiter_id!, e); });
+    return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [rows]);
   const openTotal = rows.filter((o) => OPEN.includes(o.status)).reduce((s, o) => s + o.total_minor, 0);
   // A paid order the server rejected (day locked, product archived) is not money the business has: it stays listed
   // under All, flagged, but is neither counted nor shown under Paid.
@@ -201,10 +209,16 @@ function OrdersScreen() {
       <div className="flex h-full flex-col">
         <div className="flex flex-wrap items-center gap-2 border-b bg-card p-2">
           <Tabs size="lg" value={tab} onChange={setTab} items={[{ value: "open", label: `Open · ${formatMoney(openTotal, currency)}`, count: rows.filter((o) => OPEN.includes(o.status)).length }, { value: "paid", label: `Paid · ${formatMoney(paidTotal, currency)}`, count: rows.filter(settledRow).length }, { value: "all", label: "All", count: rows.length }]} />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search serial, table, customer" className="h-11 w-64" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search serial, table, customer, waiter" className="h-11 w-64" />
           <div className="flex-1" />
           <Button variant="secondary" size="lg" onClick={refresh} loading={refreshing} disabled={status === "offline"}><RefreshCw className="h-4 w-4" /> Refresh</Button>
         </div>
+        {tab === "open" && waiters.length ? (
+          <div className="flex gap-2 overflow-x-auto border-b bg-card px-2 py-2" aria-label="Waiters with open orders">
+            <Button variant={waiter ? "secondary" : "primary"} size="sm" onClick={() => setWaiter(null)}>All waiters</Button>
+            {waiters.map((w) => <Button key={w.id} variant={waiter === w.id ? "primary" : "secondary"} size="sm" onClick={() => setWaiter(waiter === w.id ? null : w.id)}>{w.name} · {w.count}</Button>)}
+          </div>
+        ) : null}
         {/* content-start: a few cards keep their own height instead of stretching to share the whole screen. */}
         <div className="grid flex-1 grid-cols-1 content-start gap-2 overflow-y-auto p-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {filtered.map((o) => (
@@ -215,7 +229,7 @@ function OrdersScreen() {
                   <span className="text-2xl font-bold">{orderName(o)}</span>
                   <Badge variant={rejected(o) ? "danger" : orderStatusVariant(o.status)}>{rejected(o) ? "Rejected" : titleCase(o.status)}</Badge>
                 </div>
-                <div className="mt-1 flex flex-wrap gap-1 text-xs"><Badge variant={orderTypeVariant(o.order_type)}>{titleCase(o.order_type)}</Badge>{rejected(o) ? <><Badge variant="danger" title={o.sync_error ?? undefined}>{o.sync_error ?? "The server refused it"}</Badge>{o.paid_minor > 0 ? <Badge variant="warning">Paid on this till only</Badge> : null}</> : <Badge variant={paymentStatusVariant(o.payment_status)}>{titleCase(o.payment_status)}</Badge>}{!rejected(o) && o.local_only ? <Badge variant="warning">not synced</Badge> : null}{o.table_code ? <Badge>Table {o.table_code}</Badge> : null}</div>
+                <div className="mt-1 flex flex-wrap gap-1 text-xs"><Badge variant={orderTypeVariant(o.order_type)}>{titleCase(o.order_type)}</Badge>{rejected(o) ? <><Badge variant="danger" title={o.sync_error ?? undefined}>{o.sync_error ?? "The server refused it"}</Badge>{o.paid_minor > 0 ? <Badge variant="warning">Paid on this till only</Badge> : null}</> : <Badge variant={paymentStatusVariant(o.payment_status)}>{titleCase(o.payment_status)}</Badge>}{!rejected(o) && o.local_only ? <Badge variant="warning">not synced</Badge> : null}{o.table_code ? <Badge>Table {o.table_code}</Badge> : null}{o.waiter_name ? <Badge variant="outline" title="Waiter">{o.waiter_name}</Badge> : null}</div>
                 <div className="mt-1 truncate text-sm text-fg-secondary">{o.customer_name ?? o.guest_name ?? "Walk-in"} · {itemsText(o)} · {formatTime(o.created_at)}</div>
                 <div className="mt-auto pt-1 text-right text-lg font-semibold tabular">{formatMoney(o.total_minor, currency)}</div>
               </div>

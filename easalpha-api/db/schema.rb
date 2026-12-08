@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_11_07_130000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_08_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1103,6 +1103,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_07_130000) do
     t.datetime "acknowledged_at"
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
+    t.string "waiter_name"
     t.index ["branch_id"], name: "index_kitchen_tickets_on_branch_id"
     t.index ["business_id", "branch_id", "station_id", "created_at"], name: "idx_on_business_id_branch_id_station_id_created_at_23888726c9"
     t.index ["business_id"], name: "index_kitchen_tickets_on_business_id"
@@ -1525,6 +1526,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_11_07_130000) do
     t.string "delivery_address"
     t.datetime "regular_discount_removed_at"
     t.index ["branch_id", "business_day", "serial"], name: "index_orders_on_branch_id_and_business_day_and_serial", unique: true, where: "(serial IS NOT NULL)"
+    t.index ["branch_id", "business_day", "waiter_membership_id"], name: "index_orders_on_branch_day_waiter"
     t.index ["branch_id", "qr_status"], name: "index_orders_on_branch_id_and_qr_status", where: "(qr_status IS NOT NULL)"
     t.index ["branch_id", "scheduled_for"], name: "index_orders_on_branch_id_and_scheduled_for", where: "(scheduled_for IS NOT NULL)"
     t.index ["branch_id"], name: "index_orders_on_branch_id"

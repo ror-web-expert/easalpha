@@ -88,3 +88,15 @@ Scripted: `node scripts/canteen-walkthrough.mjs` runs all of this in a browser a
 5. The trend icon on a tile (or on the product page's Analysis button) opens Product Analysis: selling price, ingredient cost, profit and margin, the ingredient list with its share of the cost, and a row per order type. Give the product a delivery box on the Order Inventory tab and the Delivery row's total cost rises by the box while Dine-in does not. A tax-inclusive rate shows the price before tax under the selling price.
 6. A product with variants shows one tab per variant in the analysis; a variant without its own recipe uses the product's shared one.
 
+## Waiter on every order (8 Dec 2026)
+
+One till, several waiters: a waiter takes the order at the table or the counter, tells the till, and the till punches it under that waiter's name. Plan: `docs/WAITER-ORDERS-PLAN-2026-12.md`.
+
+1. Admin, Staff, Order Takers: add two waiters with the Waiter role and a PIN (the demo seed makes Usman Tariq 4444 and Zeeshan Haider 5555). Admin, Settings, Point of Sale, Order Taker: switch **Walk-in**, **Takeaway** and **Dine-in** on.
+2. Till, sell screen: the order panel shows a red dashed **Waiter needed (F6)** button beside Customer. Add an item and press Send (F7) or Pay (F8) without a waiter: "Waiter required" and the picker opens on its own. Pick a waiter: the button turns blue with the name. Delivery, with its switch off, says **Waiter (F6)** and goes through without one.
+3. Send the order: the kitchen screen's card carries the waiter's name as a badge; the Orders screen's Open tab shows a chip per waiter with a count. Tap the chip, open the order, add the next round, Send again: the same ticket, same waiter.
+4. Change the waiter on a sent order with F6 (the order-update PIN when the business asks for one): Admin, Orders, the order's story reads "Waiter changed: Usman Tariq → Zeeshan Haider" and the Waiter field at the top shows the new name. With the switch on, "No waiter" is not offered.
+5. Pay: the printed receipt shows **Waiter** above Cashier. Till, Shift: "Waiters today" lists each waiter's orders, revenue and open bills. Admin, Reports, Order Takers (defaults to today) shows the same with items, average, open bills and voids; set the range to a week for the day-by-day table. Admin, Staff, Commissions: an order-taker commission credits the waiter, not the cashier who punched the order.
+6. Offline: switch the network off, punch a takeaway with a waiter, switch it on: the order reaches the server with the waiter. An order queued without one while the switch is on comes back as **order_taker.required** on the Orders screen; open it, pick the waiter, and it goes.
+
+Automated: `bundle exec rspec spec/requests/api/v1/order_takers_spec.rb` (7 examples) and the Vitest suites `src/lib/pos-rules.test.ts`, `src/app/pos/page.test.tsx`.

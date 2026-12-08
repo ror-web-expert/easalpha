@@ -172,6 +172,11 @@ module Demo
     def setup_people!
       @manager = member_for("manager", "Demo Manager") || create_member!("manager", "Demo Manager", "9999")
       @cashier = member_for("cashier", "Demo Cashier") || create_member!("cashier", "Demo Cashier", "1111")
+      # Two waiters (SPEC Order Takers) the till picks on each order (docs/WAITER-ORDERS-PLAN-2026-12.md); the payroll
+      # employees of the same names are the HR side of them.
+      @waiters = [ [ "Usman Tariq", "4444" ], [ "Zeeshan Haider", "5555" ] ].map do |name, pin|
+        Membership.active.joins(:role, :user).find_by(roles: { system_key: "waiter" }, users: { name: name }) || create_member!("waiter", name, pin)
+      end
     end
 
     def member_for(role_key, preferred_name)
@@ -180,9 +185,12 @@ module Demo
     end
 
     def create_member!(role_key, name, pin)
-      user = User.create!(name: name, email: "#{@business.slug}-#{role_key}@easalpha.com", password: "password123")
+      # One login per role as before; a second member of the same role (the two waiters) gets one from their name.
+      email = "#{@business.slug}-#{role_key}@easalpha.com"
+      email = "#{@business.slug}-#{role_key}-#{name.parameterize}@easalpha.com" if User.exists?(email: email)
+      user = User.create!(name: name, email: email, password: "password123")
       m = Membership.create!(user: user, role: Role.find_by!(system_key: role_key), status: "active")
-      m.set_pin!(pin)
+      m.set_pin!(pin) unless m.pin_taken?(pin) # a demo business someone added staff to may hold the PIN already
       m
     end
 
@@ -201,6 +209,9 @@ module Demo
       @business.update!(settings: settings) if settings != @business.settings
       Setting.write!(@business, { "charges.service_charge.value" => 5 }) if @business.setting("charges.service_charge.value").to_d.zero?
       Setting.write!(@business, { "marketing.regular_discounts.enabled" => true }) unless Marketing::RegularDiscounts.enabled?(@business)
+      # The demo shows the waiter flow: a waiter is required on every order a waiter takes (deliveries are phoned in).
+      required = %w[dine_in takeaway walk_in].to_h { |t| [ "pos.order_taker.required.#{t}", true ] }
+      Setting.write!(@business, required) unless required.keys.all? { |k| @business.setting(k) }
       ExpenseCategory.seed_defaults!
       Unit.seed_defaults!
       StockSection.ensure_system!(@branch)
@@ -745,6 +756,8 @@ module Demo
         attrs[:aggregator_ref] = "FP-#{rand_i(100_000..999_999)}"
       end
       attrs[:guest_name] = pick([ "Ali", "Sara", "Table by the window", "Mr Khan" ]) if order_type == "dine_in" && customer.nil? && chance(0.3)
+      # The waiter who took it, as the till asks for on dine-in, takeaway and walk-in orders (setup_settings!).
+      attrs[:waiter_membership_id] = pick(@waiters).id if @waiters.present? && attrs[:order_type] != "delivery" && attrs[:source] == "till"
       builder = Orders::Builder.create!(attrs, lines: lines || random_lines, actor: actor, device: @till, branch: @branch)
       order = builder.order
       order.update_columns(aggregator_commission_minor: (order.subtotal_minor * 0.25).round) if attrs[:source] == "foodpanda"

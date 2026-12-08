@@ -15,7 +15,8 @@ export function OrderStory({ story, currency }: { story: Story | undefined; curr
         <h3 className="text-xs font-semibold uppercase tracking-wide text-fg-secondary">Order story</h3>
         {header ? <Badge variant={story.reopen_count ? "warning" : "neutral"}>{header}</Badge> : null}
       </div>
-      <div className="mb-3 grid grid-cols-3 gap-2 rounded-lg border p-3 text-sm">
+      <div className="mb-3 grid grid-cols-2 gap-2 rounded-lg border p-3 text-sm sm:grid-cols-4">
+        <div><div className="text-xs text-fg-secondary">Waiter</div><div className="font-medium">{story.waiter ?? "-"}</div></div>
         <div><div className="text-xs text-fg-secondary">Punched by</div><div className="font-medium">{story.punched_by ?? "-"}</div></div>
         <div><div className="text-xs text-fg-secondary">Completed by</div><div className="font-medium">{story.completed_by ?? "-"}</div></div>
         <div><div className="text-xs text-fg-secondary">Collected by</div><div className="font-medium">{story.collected_by ?? "-"}</div></div>

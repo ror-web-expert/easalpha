@@ -3,7 +3,7 @@
 // (settingValue) and the session's permission codes, so the till behaves the same offline as online.
 import { cashRounding, roundToStep, settingValue, totalRoundingStep, type CartLine, type Totals } from "@/lib/pricing";
 import { totalsWithCharges, type ChargeFields } from "@/lib/pos-charges";
-import type { BusinessSettings, OrderType, PaymentMethod } from "@/lib/types";
+import type { BusinessSettings, OrderType, PaymentMethod, TillStaff } from "@/lib/types";
 
 export type Settings = BusinessSettings | Record<string, unknown> | null | undefined;
 
@@ -29,6 +29,29 @@ function settingInt(settings: Settings, key: string, fallback: number | null): n
 export function customerRequired(settings: Settings, orderType: OrderType): boolean {
   if (orderType === "dine_in") return false;
   return settingBool(settings, `pos.customer_required.${orderType}`, false);
+}
+
+/** Settings, Point of Sale, Order Taker (docs/WAITER-ORDERS-PLAN-2026-12.md): the type needs the waiter who took it. */
+export const ORDER_TYPE_LABELS: Record<OrderType, string> = { dine_in: "Dine-in", takeaway: "Takeaway", delivery: "Delivery", walk_in: "Walk-in" };
+
+export function orderTakerRequired(settings: Settings, orderType: OrderType): boolean {
+  return settingBool(settings, `pos.order_taker.required.${orderType}`, false);
+}
+
+export interface OrderTakerOption { id: string; name: string; role: string | null }
+
+/**
+ * Who the waiter picker offers: the branch's active order takers (Staff, Order Takers; the Waiter role lands there),
+ * the recently picked first, then by name. A signed-in order taker (a waiter on a tablet) is listed even when the
+ * till's staff list has not caught up with them yet.
+ */
+export function orderTakerOptions(staff: readonly TillStaff[] | null | undefined, opts: { branchId?: string | null; recent?: readonly string[]; me?: { id: string; name: string; staff_type?: string | null; role?: string | null } | null } = {}): OrderTakerOption[] {
+  const recent = opts.recent ?? [];
+  const list: OrderTakerOption[] = (staff ?? []).filter((s) => s.status === "active" && s.staff_type === "order_taker" && (s.all_branches !== false || !opts.branchId || (s.branch_ids ?? []).includes(opts.branchId)))
+    .map((s) => ({ id: s.id, name: s.name, role: s.role ?? null }));
+  if (opts.me?.staff_type === "order_taker" && !list.some((o) => o.id === opts.me!.id)) list.push({ id: opts.me.id, name: opts.me.name, role: opts.me.role ?? null });
+  const rank = (id: string) => { const i = recent.indexOf(id); return i === -1 ? recent.length : i; };
+  return list.sort((a, b) => rank(a.id) - rank(b.id) || a.name.localeCompare(b.name));
 }
 
 /**

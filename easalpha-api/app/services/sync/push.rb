@@ -169,7 +169,7 @@ module Sync
       # The charges travel too: a service charge the cashier changed or removed offline (prices.override, as online)
       # must price the order here as it did on the till, or the payment no longer matches the total.
       attrs = payload.slice(:order_type, :source, :table_id, :guest_name, :covers, :customer_id, :address_id, :notes, :client_created_at, :till_serial, :is_staff_meal, :staff_meal_reason,
-                            :delivery_charge_minor, *CHARGE_KEYS).to_h.symbolize_keys
+                            :delivery_charge_minor, :waiter_membership_id, *CHARGE_KEYS).to_h.symbolize_keys
       attrs[:id] = id
       attrs[:source] ||= "till"
       attrs[:is_staff_meal] = ActiveModel::Type::Boolean.new.cast(attrs[:is_staff_meal]) if attrs.key?(:is_staff_meal)
@@ -238,7 +238,7 @@ module Sync
         order = Order.includes(items: :modifiers).find(id)
         builder = Orders::Builder.new(order, actor: actor, device: @device, branch: @branch)
         # address_id as the online PATCH takes it: the builder keeps it only when it is the order's customer's (L3).
-        attrs = payload.slice(:order_type, :table_id, :guest_name, :covers, :customer_id, :address_id, :notes, :delivery_charge_minor, :is_staff_meal, :staff_meal_reason, *CHARGE_KEYS).to_h.symbolize_keys
+        attrs = payload.slice(:order_type, :table_id, :guest_name, :covers, :customer_id, :address_id, :notes, :delivery_charge_minor, :is_staff_meal, :staff_meal_reason, :waiter_membership_id, *CHARGE_KEYS).to_h.symbolize_keys
         # The staff-meal flag changed offline: on needs orders.staff_meal (the actor's own or the PIN on the record), off charges normally.
         if attrs.key?(:is_staff_meal)
           attrs[:is_staff_meal] = ActiveModel::Type::Boolean.new.cast(attrs[:is_staff_meal])

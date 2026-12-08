@@ -17,6 +17,7 @@ module Receipts
         header: receipt["header"], footer: receipt["footer"], language: receipt["language"] || "en", paper: receipt["paper"] || "80",
         order: { id: order.id, serial: order.serial, label: order.label, order_type: order.order_type, table: order.dining_table&.code, business_day: order.business_day,
                  placed_at: order.placed_at, paid_at: order.paid_at, cashier: Membership.unscoped.find_by(id: order.completed_by_membership_id || order.taken_by_membership_id)&.user&.name,
+                 waiter: Membership.unscoped.find_by(id: order.waiter_membership_id)&.user&.name, # the waiter who served, beside the cashier who took the money
                  till: order.device&.name,
                  customer: order.customer && { name: order.customer.name, phone: order.customer.phone, khata_no: order.customer.khata_no }, guest_name: order.guest_name, notes: order.notes,
                  is_staff_meal: order.is_staff_meal, staff_meal_reason: order.staff_meal_reason },

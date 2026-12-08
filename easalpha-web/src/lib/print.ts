@@ -171,6 +171,7 @@ export function receiptLines(r: Receipt, opts: { settings?: BusinessSettings | n
   lines.push(...row("Order", `${r.order?.label ?? ""}  ${titleCase(r.order?.order_type)}`.trim(), width));
   if (r.order?.table) lines.push(...row("Table", r.order.table, width));
   lines.push(...row("Date", formatDateTime(r.order?.paid_at ?? r.printed_at), width));
+  if (r.order?.waiter) lines.push(...row("Waiter", r.order.waiter, width));
   if (r.order?.cashier) lines.push(...row("Cashier", r.order.cashier, width));
   if (r.order?.till) lines.push(...row("Till", r.order.till, width));
   if (r.order?.customer) lines.push(...row("Customer", `${r.order.customer.name}${r.order.customer.phone ? ` ${r.order.customer.phone}` : ""}`, width));

@@ -268,6 +268,8 @@ export interface OrderSummary {
   placed_at: string | null; ready_at: string | null; served_at: string | null; paid_at: string | null; closed_at: string | null; voided_at: string | null;
   void_reason: string | null; notes: string | null; payment_method_summary: string | null; receipt_number: string | null;
   taken_by_membership_id: ID | null; device_id: ID | null; client_created_at: string | null; created_at: string; updated_at: string;
+  /** The waiter (SPEC Order Taker) the till picked on the order, with the name (since 8 Dec 2026; absent from older servers). */
+  waiter_membership_id?: ID | null; waiter_name?: string | null;
   // SPEC statuses read over the internal ones, and the reopen/edit counters of the order story.
   spec_status: SpecStatus; spec_payment_status: SpecPaymentStatus; reopen_count: number; edit_count: number; reopened_at: string | null;
   unpaid_direct: boolean; completed_by_membership_id: ID | null; scheduled_for?: string | null;
@@ -280,7 +282,7 @@ export interface OrderEvent {
   id: ID; type: OrderEventType | string; user: string | null; role: string | null; at: string; diff: OrderDiff | null;
   amount_before: number | null; amount_after: number | null; note: string | null;
 }
-export interface OrderStory { punched_by: string | null; completed_by: string | null; collected_by: string | null; reopen_count: number; edit_count: number; events: OrderEvent[] }
+export interface OrderStory { punched_by: string | null; completed_by: string | null; collected_by: string | null; waiter?: string | null; reopen_count: number; edit_count: number; events: OrderEvent[] }
 export interface CostAnalysis {
   order_id: ID; revenue_minor: number; cogs_minor: number; labour_minor: number; profit_minor: number; margin_percent: number | null;
   ingredients: { item: string; quantity: string; unit: string; cost_minor: number; line_id: ID | null; kind: string }[];
@@ -312,7 +314,7 @@ export interface Order extends OrderSummary {
 }
 export interface KitchenOrder extends OrderSummary { items: OrderItem[]; elapsed_seconds: number }
 export interface KitchenTicket {
-  id: ID; order_id: ID; station_id: ID | null; kind: string; serial: number | null; order_type: OrderType; table_code: string | null;
+  id: ID; order_id: ID; station_id: ID | null; kind: string; serial: number | null; order_type: OrderType; table_code: string | null; waiter_name?: string | null;
   lines: Record<string, unknown>[]; printed_at: string | null; acknowledged_at: string | null; created_at: string;
 }
 export interface ReadyOrder { id: ID; serial: number | null; label: string; order_type: OrderType; ready_at: string | null }
@@ -329,6 +331,8 @@ export interface OrderInput {
   notes?: string | null; client_created_at?: string; till_serial?: string | null; lines?: OrderLineInput[]; place?: boolean;
   is_staff_meal?: boolean; staff_meal_reason?: string | null; approver_pin?: string; delivery_charge_minor?: number; address_id?: ID | null;
   service_charge_percent?: number; service_charge_fixed_minor?: number; delivery_charge_percent?: number;
+  /** The waiter who took the order (null clears it). */
+  waiter_membership_id?: ID | null;
 }
 export type TaxChoice = "none" | "rate";
 
@@ -376,7 +380,9 @@ export interface Receipt {
     cashier: string | null; /** The till (device) the order was taken on; receipts from before 6 Nov 2026 lack it. */ till?: string | null;
     customer: { name: string; phone: string | null; khata_no: string | null } | null; guest_name: string | null; notes: string | null;
     /** Staff meal (complimentary): the bill shows a "Staff meal" row and the reason; receipts from before 6 Nov 2026 lack both. */
-    is_staff_meal?: boolean; staff_meal_reason?: string | null };
+    is_staff_meal?: boolean; staff_meal_reason?: string | null;
+    /** The waiter who served the order, beside the cashier who took the money (since 8 Dec 2026). */
+    waiter?: string | null };
   /** line_subtotal_minor (unit price with modifiers times quantity) is what a bill line shows; receipts from before 17 Oct 2026 lack it. */
   /** unit ("kg") marks a weighed line and label_price_minor a scale label that set its amount (both absent before 6 Nov 2026). */
   lines: { name: string; quantity: string; unit?: string | null; unit_price_minor: number; label_price_minor?: number | null; modifiers: { name: string; price_minor: number }[]; line_subtotal_minor?: number; line_total_minor: number; discount_minor: number; notes: string | null }[];
@@ -517,7 +523,7 @@ export interface SyncRejection {
 export interface SyncChanges {
   cursor: string; since: string | null; business: Business; branch: Branch; menus: Menu[]; categories: Category[]; products: Product[];
   modifier_groups: ModifierGroup[]; deals: Deal[]; promotions: Promotion[]; tax_rates: TaxRate[]; stations: Station[]; payment_methods: PaymentMethod[];
-  floors: Floor[]; tables: DiningTable[]; customers: Customer[]; staff: unknown[]; settings: BusinessSettings; day_locked: boolean;
+  floors: Floor[]; tables: DiningTable[]; customers: Customer[]; staff: TillStaff[]; settings: BusinessSettings; day_locked: boolean;
   quick_add_items?: QuickAddItem[]; settings_version?: number;
   /** The whole active list every time; customers archived since the cursor. */
   regular_discount_tiers?: RegularDiscountTier[]; archived_customer_ids?: ID[];  canteen?: CanteenSync | null;
@@ -1134,7 +1140,18 @@ export interface CashierTillReport {
 export interface MyTill {
   shift: Shift | null; drawer_balance_minor: number; business_day: string; collected_today_minor: number; payments_today: number; by_method: Record<string, number>;
   orders_taken_today: number; unsettled_shifts: number; last_settlement: DayEndSettlement | null;
+  /** Each waiter's day so far (since 8 Dec 2026): the Order Takers report rows for today. */
+  order_takers_today?: OrderTakerReportRow[];
 }
+/** GET /reports/order_takers: one row per waiter / order taker (the waiter picked on the order, else who punched it). */
+export interface OrderTakerReportRow {
+  membership_id: ID | null; name: string | null; role?: string | null; orders: number; revenue_minor: number; average_minor?: number; items?: number;
+  /** Open orders of the period and what is still due on them: bills the waiter has yet to bring to the till. */
+  open_orders?: number; open_minor?: number; voids?: number;
+}
+export interface OrderTakerDailyRow { business_day: string; membership_id: ID | null; name: string | null; orders: number; revenue_minor: number }
+/** A branch member as the sync pull lists them (sync/changes.rb staff_payload): the till's waiter picker reads the active order takers. */
+export interface TillStaff { id: ID; name: string; role: string; role_key?: string | null; status: string; staff_type?: StaffType | null; all_branches?: boolean; branch_ids?: ID[]; updated_at?: string }
 
 // ---- Report catalogue (SPEC "Report catalogue"): Grand Report shares, Sales detail, Sales Calendar, Operations, marketing and AI reports ----
 export interface GrandMethodRow { method: string; count: number; amount_minor: number; share_percent: number }

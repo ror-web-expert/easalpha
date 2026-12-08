@@ -12,7 +12,8 @@ import { attachDiscounts, displaySettings, priceFor, productDiscountFields, repr
 import { holdOrder, payOrder, payStep, saveOrder, loadOrderForEdit, completeUnpaid, applyTaxChoice, applyServerDiscount, syncForPayment, TotalChangedError, regularPricing } from "@/lib/pos-actions";
 import { useSyncStore } from "@/store/sync";
 import { useCustomerStore } from "@/store/customers";
-import { allowedOrderTypes, confirmationPopup, customerRequired, directUnpaidAllowed } from "@/lib/pos-rules";
+import { allowedOrderTypes, confirmationPopup, customerRequired, directUnpaidAllowed, ORDER_TYPE_LABELS, orderTakerOptions, orderTakerRequired } from "@/lib/pos-rules";
+import { useStaffStore } from "@/store/staff";
 import { hasPrinter, printJob, receiptLines } from "@/lib/print";
 import { formatMoney } from "@/lib/money";
 import { titleCase } from "@/lib/utils";
@@ -27,7 +28,7 @@ import { useTillScanner } from "@/components/pos/scanner";
 import { OrderPanel, OrderTypeSwitch } from "@/components/pos/order-panel";
 import { PaymentDialog, type TaxChoiceInput } from "@/components/pos/payment-dialog";
 import { ReceiptDialog } from "@/components/pos/receipt-dialog";
-import { CustomerDialog, OpenItemDialog, PriceOverrideDialog, StaffMealDialog, TablePicker } from "@/components/pos/dialogs";
+import { CustomerDialog, OpenItemDialog, PriceOverrideDialog, StaffMealDialog, TablePicker, WaiterPicker } from "@/components/pos/dialogs";
 import { useDeliveryAddress } from "@/components/pos/delivery-address";
 import { afterCustomerChange, typedAddress } from "@/lib/delivery-address";
 import { Button, Dialog, EmptyState, Field, PinDialog, Textarea } from "@/components/ui";
@@ -66,6 +67,7 @@ function SellScreen() {
   const [editing, setEditing] = useState<CartLine | null>(null);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [tableOpen, setTableOpen] = useState(false);
+  const [waiterOpen, setWaiterOpen] = useState(false);
   const [openItem, setOpenItem] = useState(false);
   const [override, setOverride] = useState<CartLine | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
@@ -87,6 +89,14 @@ function SellScreen() {
   const deliveryAddress = useDeliveryAddress({ onChooseCustomer: () => setCustomerOpen(true), currency });
   const perms = session?.permissions;
   const staffType = session?.membership?.staff_type;
+  // Settings, Point of Sale, Order Taker (docs/WAITER-ORDERS-PLAN-2026-12.md): one till, many waiters. The till picks
+  // the waiter who took the order; a type the owner marked goes nowhere without one. The picker lists the branch's
+  // active order takers from the till's own staff list, so it works offline.
+  const staff = useStaffStore((s) => s.staff);
+  const recentWaiters = useStaffStore((s) => s.recent);
+  const refreshStaff = useStaffStore((s) => s.refresh);
+  const waiterRequired = orderTakerRequired(settings, cart.order_type);
+  const waiterOptions = useMemo(() => orderTakerOptions(staff, { branchId: catalog?.branch?.id, recent: recentWaiters, me: session?.membership && session.user ? { id: session.membership.id, name: session.user.name, staff_type: staffType, role: session.membership.role?.name } : null }), [staff, recentWaiters, catalog?.branch?.id, session, staffType]);
   // SPEC "Take Orders": SALES_WALKIN / SALES_TAKEAWAY / SALES_DELIVERY gate the type switch.
   const allowedTypes = useMemo(() => allowedOrderTypes(perms), [perms]);
   // SPEC reopen flow: which edit controls this user may use on a reopened order.
@@ -120,6 +130,11 @@ function SellScreen() {
     loadOrderForEdit(id).then((c) => { setOrderPin(undefined); loadCart(c); router.replace("/pos"); }).catch((e) => toast.error("Could not open order", errorMessage(e)));
   }, [params, loadCart, router]);
   useEffect(() => { if (settings?.default_order_type) useCartStore.setState({ defaultType: settings.default_order_type }); }, [settings?.default_order_type]);
+  // A waiter on a tablet is the waiter: a fresh, empty order starts under their own name (they can change it).
+  useEffect(() => {
+    if (staffType !== "order_taker" || cart.saved || cart.waiter_id || cart.lines.length || !session?.membership?.id) return;
+    patch({ waiter_id: session.membership.id, waiter_name: session.user?.name ?? null });
+  }, [staffType, cart.saved, cart.waiter_id, cart.lines.length, cart.id, session, patch]);
   // A new cart never sits on a type the user may not take.
   useEffect(() => {
     if (cart.saved || !allowedTypes.length || allowedTypes.includes(cart.order_type)) return;
@@ -213,6 +228,13 @@ function SellScreen() {
   };
 
   // SPEC "Customer Required": enforced at order placement, per order type; the picker opens so the cashier can carry on.
+  /** The waiter who took the order, when the type needs one: the picker opens so the next tap fixes it. */
+  const ensureOrderTaker = (): boolean => {
+    if (!waiterRequired || cart.waiter_id) return true;
+    toast.error("Waiter required", `${ORDER_TYPE_LABELS[cart.order_type]} orders need the waiter who took them. Pick one (F6) to continue.`);
+    setWaiterOpen(true);
+    return false;
+  };
   const ensureCustomer = (): boolean => {
     if (!customerRequired(settings, cart.order_type) || cart.customer) return true;
     toast.error("Customer required", `${titleCase(cart.order_type)} orders need a customer before they are placed. Pick one (F3) to continue.`);
@@ -243,7 +265,7 @@ function SellScreen() {
   };
 
   const hold = async () => {
-    if (reopened) return;
+    if (reopened || !ensureOrderTaker()) return;
     setBusy(true);
     try { await run((pin) => (pin ? saveOrder(cart, { approver_pin: pin }).then(() => holdOrder(cart)) : holdOrder(cart)), what("Hold order")); toast.success("Order held. Recall it from Orders."); reset(); }
     catch (e) { if (!startOverIfClosed(e)) toast.error("Could not hold", errorMessage(e)); }
@@ -261,7 +283,7 @@ function SellScreen() {
     finally { setBusy(false); }
   };
   const send = async () => {
-    if (!ensureCustomer()) return;
+    if (!ensureCustomer() || !ensureOrderTaker()) return;
     if (reopened) {
       const c = await saveReopened();
       if (c) { toast.success("Changes saved", "Take payment of the amount due to complete the order."); setPayOpen(true); }
@@ -276,7 +298,7 @@ function SellScreen() {
     finally { setBusy(false); }
   };
   const openPay = async () => {
-    if (!cart.lines.length || !ensureCustomer()) return;
+    if (!cart.lines.length || !ensureCustomer() || !ensureOrderTaker()) return;
     if (reopened) { const c = await saveReopened(); if (!c) return; }
     else if (cart.customer && can("payments.take")) {
       // SPEC regular discounts: the server applies the best recency tier for this customer; sync once so the payment
@@ -327,6 +349,28 @@ function SellScreen() {
       patch(before);
       if (startOverIfClosed(e)) return;
       if (!(e instanceof ApiError && e.code === "approval.cancelled")) toast.error(on ? "Could not mark as staff meal" : "Could not change the staff meal", errorMessage(e));
+    } finally { setBusy(false); }
+  };
+  /**
+   * The waiter who took the order (F6). An order already saved (sent to the kitchen, held, or queued) is saved again at
+   * once, so the kitchen, the Orders screen and the report agree with the till; a cancelled PIN or a refusal puts the
+   * cart back as it was.
+   */
+  const setWaiter = async (w: { id: string; name: string } | null) => {
+    const before = { waiter_id: cart.waiter_id ?? null, waiter_name: cart.waiter_name ?? null };
+    const next: Cart = { ...cart, waiter_id: w?.id ?? null, waiter_name: w?.name ?? null };
+    patch({ waiter_id: next.waiter_id, waiter_name: next.waiter_name });
+    if (w) void useStaffStore.getState().remember(w.id);
+    if (!cart.saved) return;
+    setBusy(true);
+    try {
+      const r = await withOrderPin((o) => saveOrder(next, o), w ? `Waiter: ${w.name}` : "No waiter on this order");
+      if (!r) { patch(before); return; }
+      patch({ waiter_id: r.cart.waiter_id ?? null, waiter_name: r.cart.waiter_name ?? null });
+    } catch (e) {
+      patch(before);
+      if (startOverIfClosed(e)) return;
+      if (!(e instanceof ApiError && e.code === "approval.cancelled")) toast.error("Could not change the waiter", errorMessage(e));
     } finally { setBusy(false); }
   };
   const printReceipt = async (r: Receipt) => {
@@ -407,7 +451,7 @@ function SellScreen() {
   };
   /** SPEC "Direct Unpaid Orders": place (or complete) without the payment screen. */
   const placeUnpaid = async () => {
-    if (!ensureCustomer()) return;
+    if (!ensureCustomer() || !ensureOrderTaker()) return;
     setBusy(true);
     try {
       const r = await run((pin) => completeUnpaid(cart, pin), what(unpaidLabel));
@@ -418,13 +462,14 @@ function SellScreen() {
     finally { setBusy(false); }
   };
 
-  const sheetOrDialog = !!product || !!deal || customerOpen || tableOpen || openItem || notesOpen || staffOpen || !!override || payOpen || billOpen || !!receipt || !!pinAsk || approvalOpen || deliveryAddress.open;
+  const sheetOrDialog = !!product || !!deal || customerOpen || tableOpen || waiterOpen || openItem || notesOpen || staffOpen || !!override || payOpen || billOpen || !!receipt || !!pinAsk || approvalOpen || deliveryAddress.open;
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "F1") { e.preventDefault(); newOrder(); }
       if (e.key === "F2") { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); }
       if (e.key === "F3") { e.preventDefault(); setCustomerOpen(true); }
+      if (e.key === "F6") { e.preventDefault(); if (busy || sheetOrDialog) return; setWaiterOpen(true); }
       // F4, F5 and F8 act like the panel's buttons, which are disabled while a save or payment runs: a second press
       // during one must not send twice or open a dialog over it. Nor do they act behind a dialog or sheet: pressed over
       // the receipt of an offline sale they held or sent the paid order again, unpaid (web-till#2).
@@ -466,7 +511,7 @@ function SellScreen() {
           <QuickAddBar items={catalog.quick_add_items} currency={currency} showPrices={display.showPrices} onPick={quickAdd} />
           <div className="min-h-0 flex-1">
             <OrderPanel cart={shownCart} currency={currency} settings={settings} onQty={qtyWithUndo} onEditLine={editLine} onOverride={setOverride} onRemove={removeWithUndo}
-              onCustomer={() => setCustomerOpen(true)} onTable={() => setTableOpen(true)} onNotes={() => { setEditing(null); setNotes(cart.notes); setNotesOpen(true); }} onStaffMeal={() => (cart.is_staff_meal ? void setStaffMeal(false) : setStaffOpen(true))}
+              onCustomer={() => setCustomerOpen(true)} onTable={() => setTableOpen(true)} onWaiter={() => setWaiterOpen(true)} waiterRequired={waiterRequired} onNotes={() => { setEditing(null); setNotes(cart.notes); setNotesOpen(true); }} onStaffMeal={() => (cart.is_staff_meal ? void setStaffMeal(false) : setStaffOpen(true))}
               onHold={hold} onSend={send} onPay={openPay} onNew={newOrder} busy={busy} canOverride={true} overrideNeedsPin={!can("prices.override")} onPreview={() => setBillOpen(true)}
               canRemove={canRemove} canDecrease={canDecrease} onPlaceUnpaid={unpaidOk ? placeUnpaid : undefined} unpaidLabel={unpaidLabel} onAddress={deliveryAddress.show} />
           </div>
@@ -476,6 +521,7 @@ function SellScreen() {
       <CustomerDialog open={customerOpen} onClose={() => setCustomerOpen(false)} onPick={pickCustomer} onRepeat={repeatOrder} orderType={cart.order_type} />
       {deliveryAddress.dialog}
       <TablePicker open={tableOpen} onClose={() => setTableOpen(false)} tables={tables} current={cart.table_id} onPick={pickTable} onRefresh={refreshTables} />
+      <WaiterPicker open={waiterOpen} onClose={() => setWaiterOpen(false)} options={waiterOptions} current={cart.waiter_id ?? null} allowNone={!waiterRequired} onPick={(w) => void setWaiter(w)} onRefresh={refreshStaff} />
       <OpenItemDialog open={openItem} onClose={() => setOpenItem(false)} onAdd={(name, price) => { const tax = taxFor(null, catalog); addLine({ name, unit_price_minor: price, quantity: 1, modifiers: [], open_item: { name, price_minor: price }, tax_rate: tax.rate, tax_inclusive: tax.inclusive }); }} />
       <PriceOverrideDialog open={!!override} onClose={() => setOverride(null)} current={override?.price_override_minor ?? override?.unit_price_minor ?? 0} onSet={(p) => override && updateLine(override.key, { price_override_minor: p })} />
       <StaffMealDialog open={staffOpen} onClose={() => setStaffOpen(false)} onConfirm={(reason) => void setStaffMeal(true, reason)} />

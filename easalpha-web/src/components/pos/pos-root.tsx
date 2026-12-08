@@ -5,6 +5,7 @@ import { useDeviceStore } from "@/store/device";
 import { useCartStore } from "@/store/cart";
 import { useCatalogStore } from "@/store/catalog";
 import { useCustomerStore } from "@/store/customers";
+import { useStaffStore } from "@/store/staff";
 import { keepsTillData, startSync, pullChanges } from "@/lib/sync";
 import { loadCurrentShift, pruneOldOrders } from "@/lib/pos-actions";
 import { settingValue } from "@/lib/pricing";
@@ -38,6 +39,7 @@ export function PosRoot({ children }: { children: React.ReactNode }) {
     useCartStore.persist.rehydrate();
     useCatalogStore.getState().loadLocal();
     useCustomerStore.getState().load();
+    useStaffStore.getState().load();
   }, []);
 
   // Route guards
@@ -58,6 +60,8 @@ export function PosRoot({ children }: { children: React.ReactNode }) {
     const stop = startSync();
     const cs = useCatalogStore.getState();
     (cs.catalog ? pullChanges() : cs.refresh().catch(() => {})).then(() => loadCurrentShift());
+    // The waiter picker's list: the active order takers, so a till set up a moment ago has them before its first pull.
+    void useStaffStore.getState().refresh();
     // The offline customer search needs the whole list once (a till paired before it existed has none yet).
     void useCustomerStore.getState().downloadIfStale();
     pruneOldOrders();

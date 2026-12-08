@@ -13,6 +13,8 @@ class Order < ApplicationRecord
   belongs_to :customer, optional: true
   belongs_to :shift, optional: true
   belongs_to :address, class_name: "CustomerAddress", optional: true
+  # The waiter (SPEC Order Taker) the till picked for this order; taken_by_membership_id stays who punched it.
+  belongs_to :waiter, class_name: "Membership", foreign_key: :waiter_membership_id, optional: true
   has_many :items, -> { order(:sort_order, :created_at) }, class_name: "OrderItem", dependent: :destroy
   has_many :status_events, -> { order(:occurred_at) }, class_name: "OrderStatusEvent", dependent: :destroy
   has_many :story_events, -> { order(:occurred_at) }, class_name: "OrderEvent", dependent: :destroy
@@ -49,6 +51,10 @@ class Order < ApplicationRecord
   # A refunded or voided order owes nothing: its reprint never reads BALANCE DUE (QA T8).
   def due_minor = status.in?(%w[voided refunded]) ? 0 : [ total_minor - paid_minor, 0 ].max
   def label = serial ? "##{serial}" : (till_serial || "draft")
+  # Who the sale is credited to in the Order Takers report and the order-taker commission (docs/WAITER-ORDERS-PLAN,
+  # D3): the waiter picked on the till when there is one, else whoever punched the order.
+  def order_taker_membership_id = waiter_membership_id || taken_by_membership_id
+  def waiter_name = waiter&.user&.name
   def completed? = status.in?(%w[paid closed])
   def reopened? = reopened_at.present?
   # True when the order was reopened after its last payment, so it must go through the payment screen again (SPEC).

@@ -60,6 +60,9 @@ export interface Cart {
   tax_rate_id?: string | null;
   /** Set when a manager took the regular discount off on the server: the till then works none out itself (pos-regular). */
   regular_discount_removed_at?: string | null;
+  /** The waiter (SPEC Order Taker) who took the order, picked on the till (docs/WAITER-ORDERS-PLAN-2026-12.md). */
+  waiter_id?: string | null;
+  waiter_name?: string | null;
 }
 
 // A new order starts as Dine-in unless the business chose another type (Settings, Point of Sale, Order Behavior).

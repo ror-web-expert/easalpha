@@ -123,6 +123,7 @@ export function cartToLocal(input: Cart, status: string, extra: Partial<LocalOrd
     client_created_at: cart.client_created_at, created_at: now, updated_at: now, local_only: true, open: OPEN_STATUSES.includes(status as never) ? 1 : 0,
     delivery_charge_minor: t.delivery_charge_minor, address_id: cart.address_id ?? null, address_text: cart.address_text ?? null, zone_name: cart.zone_name ?? null,
     ...chargeFields(cart), tax_choice: cart.tax_choice ?? null, tax_rate_id: cart.tax_rate_id ?? null, regular_discount_removed_at: cart.regular_discount_removed_at ?? null,
+    waiter_id: cart.waiter_id ?? null, waiter_name: cart.waiter_name ?? null,
     // Kept so the order opens again with its discount lines (the till's own regular discount among them) and not twice.
     order_discounts: cart.discounts?.map((d) => ({ id: d.id, kind: d.kind, value: Number(d.value), amount_minor: d.amount_minor, reason: d.reason, order_item_id: d.order_item_id })),
     ...extra,
@@ -154,6 +155,8 @@ export function serverToLocal(o: Order, prev?: LocalOrder | null): LocalOrder {
     is_staff_meal: o.is_staff_meal, staff_meal_reason: (full ? o.staff_meal_reason : o.is_staff_meal ? prev?.staff_meal_reason : null) ?? null, lines, subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor,
     tax_minor: o.tax_minor, rounding_minor: o.rounding_minor, cash_rounding_minor: o.cash_rounding_minor ?? o.rounding_minor, tip_minor: o.tip_minor, total_minor: o.total_minor, paid_minor: o.paid_minor, payments: prev?.payments ?? [], payment_method_summary: o.payment_method_summary ?? prev?.payment_method_summary ?? null, receipt_number: o.receipt_number,
     void_reason: o.void_reason, membership_id: o.taken_by_membership_id, cashier_name: prev?.cashier_name ?? null, business_day: o.business_day, client_created_at: o.client_created_at ?? o.created_at,
+    // The waiter as the server has it; an older server (no key) leaves the till's own.
+    waiter_id: "waiter_membership_id" in o ? o.waiter_membership_id ?? null : prev?.waiter_id ?? null, waiter_name: "waiter_membership_id" in o ? o.waiter_name ?? null : prev?.waiter_name ?? null,
     created_at: o.created_at, updated_at: o.updated_at, local_only: false, open: OPEN_STATUSES.includes(o.status) ? 1 : 0,
     delivery_charge_minor: o.delivery_charge_minor ?? 0, address_id: addressId,
     address_text: addressText, zone_name: addressId && sameAddress ? prev?.zone_name ?? null : null,
@@ -213,6 +216,7 @@ export function localToCart(o: LocalOrder): Cart {
     paid_minor: o.paid_minor || undefined, rounding_minor: (o.cash_rounding_minor ?? o.rounding_minor) || undefined, tip_minor: o.tip_minor || undefined,
     service_charge_percent: o.service_charge_percent ?? undefined, service_charge_fixed_minor: o.service_charge_fixed_minor ?? undefined, delivery_charge_percent: o.delivery_charge_percent ?? undefined,
     tax_choice: o.tax_choice ?? undefined, tax_rate_id: o.tax_rate_id ?? undefined,
+    waiter_id: o.waiter_id ?? null, waiter_name: o.waiter_name ?? null,
     // As reopenFields reads the server's order: the till's copy opens reopened too (L3, 7 Nov 2026).
     reopened: !!o.reopened_at && OPEN_STATUSES.includes(o.status as never), reopen_count: o.reopen_count ?? 0, payment_method_summary: o.payment_method_summary ?? null,
     regular_discount_removed_at: o.regular_discount_removed_at ?? null,
@@ -287,6 +291,7 @@ function orderInput(cart: Cart, place: boolean, approver_pin?: string): OrderInp
     notes: cart.notes || null, client_created_at: cart.client_created_at, lines: cart.lines.map(toLineInput), place, is_staff_meal: cart.is_staff_meal || undefined,
     staff_meal_reason: cart.is_staff_meal ? cart.staff_meal_reason : undefined, approver_pin,
     address_id: cart.order_type === "delivery" ? cart.address_id ?? null : null, ...chargeFields(cart),
+    waiter_membership_id: cart.waiter_id ?? null,
   };
 }
 
@@ -356,7 +361,7 @@ export async function saveOrder(cart: Cart, opts: { place?: boolean; approver_pi
     // Exists on the server: queue an update; status changes wait for the connection.
     const local = editedCopy(cart, place ? "placed" : cart.status, await db.orders.get(cart.id), false);
     await saveLocal(local);
-    await enqueue({ type: "order_update", id: cart.id, membership_id: membershipId ?? undefined, payload: { order_type: cart.order_type, table_id: cart.table_id, guest_name: cart.guest_name || null, covers: cart.covers, customer_id: cart.customer?.id ?? null, notes: cart.notes || null, lines: cart.lines.map(toLineInput), client_seq: Date.now(), address_id: cart.order_type === "delivery" ? cart.address_id ?? null : null, ...chargeFields(cart), ...staffMealFields(cart) } });
+    await enqueue({ type: "order_update", id: cart.id, membership_id: membershipId ?? undefined, payload: { order_type: cart.order_type, table_id: cart.table_id, guest_name: cart.guest_name || null, covers: cart.covers, customer_id: cart.customer?.id ?? null, notes: cart.notes || null, lines: cart.lines.map(toLineInput), client_seq: Date.now(), address_id: cart.order_type === "delivery" ? cart.address_id ?? null : null, waiter_membership_id: cart.waiter_id ?? null, ...chargeFields(cart), ...staffMealFields(cart) } });
     return { cart: { ...cart, saved: true, local_only: false, status: local.status }, local, offline: true };
   }
   const till_serial = await nextTillSerial();

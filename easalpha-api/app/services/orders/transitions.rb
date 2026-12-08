@@ -9,6 +9,7 @@ module Orders
       raise Api::Errors::Conflict.new("order.empty", "Add at least one item before sending") if order.active_items.empty?
       raise Api::Errors::Conflict.new("order.status", "Order is #{order.status}") unless order.status.in?(%w[draft held])
       require_customer!(order)
+      require_order_taker!(order)
       Order.transaction do
         order.business_day ||= order.branch.business_day_for(order.client_created_at || Time.current)
         order.serial ||= OrderSerial.next!(branch_id: order.branch_id, business_day: order.business_day)
@@ -285,6 +286,16 @@ module Orders
       return unless order.source.in?(%w[till app]) # web, QR and aggregator orders carry their own customer details
       required = order.business.setting("pos.customer_required.#{order.order_type}")
       raise Api::Errors::Unprocessable.new("customer.required", "A customer must be selected on #{order.order_type.tr('_', '-')} orders") if required
+    end
+
+    # Settings, Point of Sale, Order Taker (docs/WAITER-ORDERS-PLAN-2026-12.md): a till order of a type the owner marked
+    # goes nowhere without its waiter. Guest orders (QR, website, aggregators) have no waiter to pick; the cashier may
+    # add one when accepting. Checked here, so an order queued offline without one is refused at push, as a customer is.
+    def require_order_taker!(order)
+      return if order.waiter_membership_id.present?
+      return unless order.source.in?(%w[till app])
+      required = order.business.setting("pos.order_taker.required.#{order.order_type}")
+      raise Api::Errors::Unprocessable.new("order_taker.required", "Pick the waiter who took this #{order.order_type.tr('_', '-')} order before sending it") if required
     end
 
     # A canteen meal is handed over at the counter from the day's plan, never cooked to order: once it is paid or
