@@ -92,6 +92,9 @@ module Settings
       [ "pos.receipt.header", "point_of_sale", "Receipt Branding", "string", "", "Text under the store name" ],
       [ "pos.receipt.footer", "point_of_sale", "Receipt Branding", "string", "Thank you", "Footer text" ],
       [ "pos.receipt.show_logo", "point_of_sale", "Receipt Branding", "boolean", true, "Print the logo at the top" ],
+      # Owner, 8 Dec 2026: the business email is not for the customer's receipt, and the cashier's name only when wanted; the waiter always prints.
+      [ "pos.receipt.show_email", "point_of_sale", "Receipt Branding", "boolean", false, "Print the business email in the store block" ],
+      [ "pos.receipt.show_cashier", "point_of_sale", "Receipt Branding", "boolean", false, "Print the cashier's name under the date (the waiter who took the order always prints)" ],
       [ "pos.receipt.footer_qr_url", "point_of_sale", "Receipt Branding", "string", nil, "QR code in the footer: a review link or menu URL" ],
       [ "pos.receipt.paper", "point_of_sale", "Receipt Branding", "string", "80", "Thermal paper width, 58 or 80 mm" ],
       [ "pos.receipt.language", "point_of_sale", "Receipt Branding", "string", "en", "Receipt language" ],

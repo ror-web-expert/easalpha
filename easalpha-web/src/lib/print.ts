@@ -103,6 +103,9 @@ export function receiptSettings(settings: BusinessSettings | undefined | null, r
     barcode: settingValue<boolean>(settings, "pos.receipt.barcode", true) !== false,
     /** Return or exchange policy printed above the footer. */
     policy: String(settingValue<string | null>(settings, "pos.receipt.policy", null) ?? "").trim() || null,
+    /** The business email in the store block, and the cashier's name under the date: both off unless the owner wants them (8 Dec 2026). */
+    showEmail: settingValue<boolean>(settings, "pos.receipt.show_email", false) === true,
+    showCashier: settingValue<boolean>(settings, "pos.receipt.show_cashier", false) === true,
   };
 }
 
@@ -135,7 +138,7 @@ const center = (t: string, extra: Partial<Extract<PrintLine, { text: string }>> 
 
 /** The store block at the top of every printout: name, legal name, branch, address, phones, email, the tax registrations
  *  given (none on a receipt without tax) and the header. */
-function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string | null }, width: number, secondaryPhone: string | null, registrations: string[]): PrintLine[] {
+function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string | null }, width: number, secondaryPhone: string | null, registrations: string[], showEmail = false): PrintLine[] {
   const lines: PrintLine[] = [];
   const centred = (t: string | null | undefined, extra: Partial<Extract<PrintLine, { text: string }>> = {}) => { if (t) lines.push(...wrap(t, width).map((x) => center(x, extra))); };
   lines.push(center(r.business?.name ?? "", { bold: true, size: 2 }));
@@ -143,7 +146,7 @@ function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string 
   if (r.branch?.name) centred(r.branch.name);
   if (r.branch?.address) centred(`${r.branch.address}${r.branch.city ? `, ${r.branch.city}` : ""}`);
   centred(phoneLine(r.branch?.phone ?? r.business?.phone ?? null, secondaryPhone));
-  if (r.business?.email) centred(r.business.email);
+  if (showEmail && r.business?.email) centred(r.business.email);
   for (const reg of registrations) centred(reg);
   centred(r.header);
   return lines;
@@ -163,7 +166,7 @@ export function receiptLines(r: Receipt, opts: { settings?: BusinessSettings | n
   const lines: PrintLine[] = [];
   const centred = (t: string | null | undefined, extra: Partial<Extract<PrintLine, { text: string }>> = {}) => { if (t) lines.push(...wrap(t, width).map((x) => center(x, extra))); };
   if (r.duplicate) lines.push(center("DUPLICATE", { bold: true }));
-  lines.push(...storeBlock(r, width, rs.secondaryPhone, receiptRegistrationLines(r)), { divider: true });
+  lines.push(...storeBlock(r, width, rs.secondaryPhone, receiptRegistrationLines(r), rs.showEmail), { divider: true });
   lines.push(center(receiptTitle(r), { bold: true }));
   lines.push({ divider: true });
   // The order facts: label left, value right
@@ -172,7 +175,7 @@ export function receiptLines(r: Receipt, opts: { settings?: BusinessSettings | n
   if (r.order?.table) lines.push(...row("Table", r.order.table, width));
   lines.push(...row("Date", formatDateTime(r.order?.paid_at ?? r.printed_at), width));
   if (r.order?.waiter) lines.push(...row("Waiter", r.order.waiter, width));
-  if (r.order?.cashier) lines.push(...row("Cashier", r.order.cashier, width));
+  if (rs.showCashier && r.order?.cashier) lines.push(...row("Cashier", r.order.cashier, width));
   if (r.order?.till) lines.push(...row("Till", r.order.till, width));
   if (r.order?.customer) lines.push(...row("Customer", `${r.order.customer.name}${r.order.customer.phone ? ` ${r.order.customer.phone}` : ""}`, width));
   else if (r.order?.guest_name) lines.push(...row("Guest", r.order.guest_name, width));
@@ -256,10 +259,10 @@ export function paymentReceiptLines(p: AccountPaymentReceipt, opts: { settings?:
   const m = (v: number | null | undefined) => formatMoney(v, c);
   const balance = (v: number) => accountBalanceText(v, m);
   // Not a sale, so not a tax document: the registration prints only while the business charges tax.
-  const lines: PrintLine[] = [...storeBlock(p, width, rs.secondaryPhone, registrationLines(p.branch?.tax_registration)), { divider: true }, center("ACCOUNT PAYMENT", { bold: true }), { divider: true }];
+  const lines: PrintLine[] = [...storeBlock(p, width, rs.secondaryPhone, registrationLines(p.branch?.tax_registration), rs.showEmail), { divider: true }, center("ACCOUNT PAYMENT", { bold: true }), { divider: true }];
   if (p.number != null && p.number !== "") lines.push(...row("Receipt", String(p.number), width, true));
   lines.push(...row("Date", formatDateTime(p.received_at), width));
-  if (p.cashier) lines.push(...row("Cashier", p.cashier, width));
+  if (rs.showCashier && p.cashier) lines.push(...row("Cashier", p.cashier, width));
   lines.push(...row("Customer", p.customer.name, width));
   if (p.customer.khata_no) lines.push(...row("Khata no.", p.customer.khata_no, width));
   lines.push({ divider: true });

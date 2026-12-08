@@ -21,7 +21,7 @@ const texts = (lines: PrintLine[]) => lines.filter((l): l is Extract<PrintLine, 
 
 describe("receiptLines", () => {
   it("starts with the store block (name, phones), says RECEIPT, lists the order facts and ends with a cut", () => {
-    const lines = receiptLines(receipt, { settings: { "store.secondary_phone": "021-2222222" } });
+    const lines = receiptLines(receipt, { settings: { "store.secondary_phone": "021-2222222", "pos.receipt.show_cashier": true } });
     expect(lines[0]).toEqual({ text: "Karachi Grill", align: "center", bold: true, size: 2 });
     const t = texts(lines);
     expect(t).toContain("0300-1234567 | 021-2222222");
@@ -93,7 +93,7 @@ describe("receiptLines", () => {
     const taxed: Receipt = { ...receipt, business: { ...receipt.business, email: "hello@karachigrill.pk" }, order: { ...receipt.order, till: "Front till" },
       totals: { ...receipt.totals, tax_minor: 17120, tax_lines: [{ rate: 16, inclusive: false, taxable_minor: 107000, tax_minor: 17120 }], total_minor: 134820 },
       tax_invoice: { number: "FBR-123", qr: "QR-PAYLOAD", status: "issued", authority: "fbr" } };
-    const lines = receiptLines(taxed, { settings: { "pos.receipt.policy": "Exchange within 24 hours with this receipt" } });
+    const lines = receiptLines(taxed, { settings: { "pos.receipt.policy": "Exchange within 24 hours with this receipt", "pos.receipt.show_email": true } });
     const t = texts(lines);
     expect(lines).toContainEqual({ text: "TAX INVOICE", align: "center", bold: true });
     expect(t).toContain("NTN 1234567-8");
@@ -356,7 +356,7 @@ describe("paymentReceiptLines", () => {
     received_at: "2026-11-06T10:00:00Z", cashier: "Ali",
   };
   it("prints the store block, ACCOUNT PAYMENT, who and when, the amount, the balance before and after, and a thank you", () => {
-    const lines = paymentReceiptLines(payment);
+    const lines = paymentReceiptLines(payment, { settings: { "pos.receipt.show_cashier": true } });
     const t = texts(lines);
     expect(lines[0]).toEqual({ text: "Karachi Grill", align: "center", bold: true, size: 2 });
     expect(t).toContain("NTN 1234567-8");

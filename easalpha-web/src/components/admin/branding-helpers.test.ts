@@ -52,7 +52,7 @@ describe("receipt draft", () => {
   it("reads the pos.receipt.* keys and the store secondary phone from any screen", () => {
     const keys = flattenSettings(settings);
     expect(keys.map((k) => k.key)).toContain("store.secondary_phone");
-    expect(receiptDraftFrom(keys)).toEqual({ header: "Thank you!", footer: "", show_logo: false, footer_qr_url: "https://easalpha.com/store/karahi", paper: "58", language: "ur", secondary_phone: "042-111", barcode: true, policy: "" });
+    expect(receiptDraftFrom(keys)).toEqual({ header: "Thank you!", footer: "", show_logo: false, footer_qr_url: "https://easalpha.com/store/karahi", paper: "58", language: "ur", secondary_phone: "042-111", barcode: true, policy: "", show_email: false, show_cashier: false });
     expect(receiptDraftFrom([key("pos.receipt.barcode", "boolean", false), key("pos.receipt.policy", "string", " No returns after 24 hours ")])).toMatchObject({ barcode: false, policy: " No returns after 24 hours " });
   });
   it("falls back to defaults when the registry has no such key", () => {
@@ -68,7 +68,7 @@ describe("receipt draft", () => {
   });
   it("turns the draft into ReceiptView branding the way print.ts does at print time", () => {
     expect(brandingFor({ ...EMPTY_RECEIPT_DRAFT, paper: "58", show_logo: false, footer_qr_url: " https://x.y ", secondary_phone: " " }))
-      .toEqual({ paper: "58", showLogo: false, footerQrUrl: "https://x.y", secondaryPhone: null, barcode: true, policy: null });
+      .toEqual({ paper: "58", showLogo: false, footerQrUrl: "https://x.y", secondaryPhone: null, barcode: true, policy: null, showEmail: false, showCashier: false });
   });
 });
 

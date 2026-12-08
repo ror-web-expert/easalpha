@@ -143,9 +143,11 @@ export default function BrandingPage() {
               <Field label="Header text" hint="Printed under the address, before the order. Use new lines for several lines." className="sm:col-span-2"><Textarea value={receipt.header} onChange={(e) => setR("header", e.target.value)} rows={2} placeholder="Thank you for dining with us" /></Field>
               <Field label="Return policy" hint="Printed above the footer, e.g. exchange within 24 hours with this receipt." className="sm:col-span-2"><Textarea value={receipt.policy} onChange={(e) => setR("policy", e.target.value)} rows={2} placeholder="No returns without this receipt" /></Field>
               <Field label="Footer text" hint="Printed in bold at the bottom, above the QR." className="sm:col-span-2"><Textarea value={receipt.footer} onChange={(e) => setR("footer", e.target.value)} rows={2} placeholder="Follow us @yourrestaurant" /></Field>
-              <div className="sm:col-span-2 flex items-center justify-between gap-3 rounded-xl border px-4 py-3">
+              <div className="sm:col-span-2 grid gap-3 rounded-xl border px-4 py-3 sm:grid-cols-2">
                 <Switch checked={receipt.show_logo} onChange={(v) => setR("show_logo", v)} label="Print the logo at the top" />
                 <Switch checked={receipt.barcode} onChange={(v) => setR("barcode", v)} label="Barcode of the receipt number at the bottom (a scan at the till opens the order)" />
+                <Switch checked={receipt.show_email} onChange={(v) => setR("show_email", v)} label="Print the business email under the phone" />
+                <Switch checked={receipt.show_cashier} onChange={(v) => setR("show_cashier", v)} label="Print the cashier's name under the date (the waiter always prints)" />
                 {!logo ? <span className="text-xs text-fg-muted">No logo uploaded yet</span> : null}
               </div>
               <Field label="Footer QR link" hint="Scan for our menu and reviews. Leave blank for no QR."><Input type="url" value={receipt.footer_qr_url} onChange={(e) => setR("footer_qr_url", e.target.value)} placeholder={storefrontHref ? `https://yourdomain${storefrontHref}` : "https://"} /></Field>

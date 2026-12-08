@@ -10,7 +10,9 @@ import { billRows } from "@/lib/bill";
 import { accountBalanceText, itemCount, modifierNote, paymentMethodLabel, phoneLine, receiptRegistrationLines, receiptTitle, savingsLine, taxInvoiceBlock, taxRowLabel, unitPriceNote } from "@/lib/receipt-format";
 import { loadSymbol, svgDataUrl, symbolSvg } from "@/components/admin/barcode-labels";
 
-export type ReceiptBranding = { secondaryPhone?: string | null; footerQrUrl?: string | null; showLogo?: boolean; paper?: string | null; barcode?: boolean; policy?: string | null };
+export type ReceiptBranding = { secondaryPhone?: string | null; footerQrUrl?: string | null; showLogo?: boolean; paper?: string | null; barcode?: boolean; policy?: string | null;
+  /** Business email in the store block and the cashier's name under the date: both off unless switched on (the waiter always shows). */
+  showEmail?: boolean; showCashier?: boolean };
 
 /** "2.0" prints as 2, "1.5" stays 1.5. */
 export function formatQty(q: string | number | null | undefined): string {
@@ -74,7 +76,7 @@ export function ReceiptView({ r, branding }: { r: Receipt; branding?: ReceiptBra
         {r.branch?.name ? <div>{r.branch.name}</div> : null}
         {r.branch?.address ? <div>{r.branch.address}{r.branch.city ? `, ${r.branch.city}` : ""}</div> : null}
         {phones ? <div>{phones}</div> : null}
-        {r.business?.email ? <div>{r.business.email}</div> : null}
+        {branding?.showEmail && r.business?.email ? <div>{r.business.email}</div> : null}
         {receiptRegistrationLines(r).map((t) => <div key={t}>{t}</div>)}
         {r.header ? <div className="mt-1 whitespace-pre-line">{r.header}</div> : null}
       </div>
@@ -89,7 +91,7 @@ export function ReceiptView({ r, branding }: { r: Receipt; branding?: ReceiptBra
         {r.order?.table ? <><span>Table</span><span className="text-right">{r.order.table}</span></> : null}
         <span>Date</span><span className="text-right">{formatDateTime(r.order?.paid_at ?? r.printed_at)}</span>
         {r.order?.waiter ? <><span>Waiter</span><span className="text-right">{r.order.waiter}</span></> : null}
-        {r.order?.cashier ? <><span>Cashier</span><span className="text-right">{r.order.cashier}</span></> : null}
+        {branding?.showCashier && r.order?.cashier ? <><span>Cashier</span><span className="text-right">{r.order.cashier}</span></> : null}
         {r.order?.till ? <><span>Till</span><span className="text-right">{r.order.till}</span></> : null}
         {r.order?.customer ? <><span>Customer</span><span className="text-right">{r.order.customer.name}{r.order.customer.phone ? ` ${r.order.customer.phone}` : ""}</span></> : r.order?.guest_name ? <><span>Guest</span><span className="text-right">{r.order.guest_name}</span></> : null}
       </div>

@@ -30,12 +30,15 @@ export interface ReceiptDraft {
   header: string; footer: string; show_logo: boolean; footer_qr_url: string; paper: Paper; language: ReceiptLanguage; secondary_phone: string;
   /** A Code 128 of the receipt number at the bottom (a scan at the till finds the order); the return policy above the footer. */
   barcode: boolean; policy: string;
+  /** The business email in the store block and the cashier's name under the date (both off by default; the waiter always prints). */
+  show_email: boolean; show_cashier: boolean;
 }
 export const RECEIPT_SETTING_KEYS: Record<keyof ReceiptDraft, string> = {
   header: "pos.receipt.header", footer: "pos.receipt.footer", show_logo: "pos.receipt.show_logo", footer_qr_url: "pos.receipt.footer_qr_url",
   paper: "pos.receipt.paper", language: "pos.receipt.language", secondary_phone: "store.secondary_phone", barcode: "pos.receipt.barcode", policy: "pos.receipt.policy",
+  show_email: "pos.receipt.show_email", show_cashier: "pos.receipt.show_cashier",
 };
-export const EMPTY_RECEIPT_DRAFT: ReceiptDraft = { header: "", footer: "", show_logo: true, footer_qr_url: "", paper: "80", language: "en", secondary_phone: "", barcode: true, policy: "" };
+export const EMPTY_RECEIPT_DRAFT: ReceiptDraft = { header: "", footer: "", show_logo: true, footer_qr_url: "", paper: "80", language: "en", secondary_phone: "", barcode: true, policy: "", show_email: false, show_cashier: false };
 
 /** Every key of every group and screen as one list, so a lookup does not care which screen the registry put a key on. */
 export function flattenSettings(res: SettingsResponse | undefined | null): SettingKey[] {
@@ -62,6 +65,8 @@ export function receiptDraftFrom(keys: SettingKey[]): ReceiptDraft {
     secondary_phone: str(value("secondary_phone")),
     barcode: barcode === undefined || barcode === null ? true : barcode === true,
     policy: str(value("policy")),
+    show_email: value("show_email") === true,
+    show_cashier: value("show_cashier") === true,
   };
 }
 
@@ -86,6 +91,8 @@ export function brandingFor(draft: ReceiptDraft): ReceiptBranding {
     secondaryPhone: draft.secondary_phone.trim() || null,
     barcode: draft.barcode,
     policy: draft.policy.trim() || null,
+    showEmail: draft.show_email,
+    showCashier: draft.show_cashier,
   };
 }
 
