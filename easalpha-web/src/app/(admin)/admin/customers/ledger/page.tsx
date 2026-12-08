@@ -110,7 +110,7 @@ function LedgerScreen() {
           {!walkIn ? (
             <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 px-5 py-3">
               <div className="flex flex-wrap items-center gap-2">
-                <Button size="sm" variant="secondary" onClick={() => setAdjusting(true)}><SlidersHorizontal className="h-4 w-4" /> Add charge / credit</Button>
+                <Button size="sm" variant="secondary" onClick={() => setAdjusting(true)}><SlidersHorizontal className="h-4 w-4" /> Add debit / credit</Button>
                 {openOpening ? (
                   <span className="text-xs text-fg-muted">Old balance {formatMoney(Math.abs(openOpening.amount_minor))}{openOpening.amount_minor < 0 ? " in advance" : ""} on {formatDate(openOpening.effective_on)} ({openOpening.label})</span>
                 ) : adjustments.data ? <Button size="sm" variant="secondary" onClick={() => setOpening(true)}>Old balance (from register)</Button> : null}

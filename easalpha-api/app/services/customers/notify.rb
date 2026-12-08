@@ -85,11 +85,13 @@ module Customers
     end
 
     def seed_templates!
-      TEMPLATES.each do |name, body|
-        WhatsappTemplate.find_or_initialize_by(business_id: nil, name: name, language: "en")
-                        .update!(category: "utility", body: body, variables: Whatsapp::Account::VARIABLES + %w[amount reason direction period period_charges period_payments due_on], approval_status: "approved")
+      WhatsappTemplate.shared_write do
+        TEMPLATES.each do |name, body|
+          WhatsappTemplate.find_or_initialize_by(business_id: nil, name: name, language: "en")
+                          .update!(category: "utility", body: body, variables: Whatsapp::Account::VARIABLES + %w[amount reason direction period period_charges period_payments due_on], approval_status: "approved")
+        end
+        Whatsapp::Account.seed_account_templates!
       end
-      Whatsapp::Account.seed_account_templates!
     end
 
     def rupees(minor) = ActiveSupport::NumberHelper.number_to_delimited((minor.to_i / 100.0).round(2).then { |r| r == r.to_i ? r.to_i : r })

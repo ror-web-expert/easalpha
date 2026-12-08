@@ -127,7 +127,7 @@ export default function CustomerDetailPage() {
           <CardHeader className="flex-wrap">
             <CardTitle className="flex items-center gap-2"><Landmark className="h-4 w-4 text-fg-secondary" /> Account</CardTitle>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="secondary" onClick={() => setAdjustingBalance(true)}><SlidersHorizontal className="h-4 w-4" /> Add charge / credit</Button>
+              <Button size="sm" variant="secondary" onClick={() => setAdjustingBalance(true)}><SlidersHorizontal className="h-4 w-4" /> Add debit / credit</Button>
               <Link href={`/admin/customers/ledger?customer_id=${c.id}`}><Button size="sm" variant="ghost"><BookOpen className="h-4 w-4" /> Open ledger</Button></Link>
               <Button size="sm" variant="secondary" onClick={() => setCharging(true)}><ShoppingCart className="h-4 w-4" /> Charge products</Button>
             </div>

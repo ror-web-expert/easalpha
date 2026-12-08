@@ -82,8 +82,10 @@ module Whatsapp
     ].freeze
 
     def seed_account_templates!
-      ACCOUNT_TEMPLATES.each do |name, body|
-        WhatsappTemplate.find_or_initialize_by(business_id: nil, name: name, language: "en").update!(category: "utility", body: body, variables: VARIABLES, approval_status: "approved")
+      WhatsappTemplate.shared_write do
+        ACCOUNT_TEMPLATES.each do |name, body|
+          WhatsappTemplate.find_or_initialize_by(business_id: nil, name: name, language: "en").update!(category: "utility", body: body, variables: VARIABLES, approval_status: "approved")
+        end
       end
     end
   end

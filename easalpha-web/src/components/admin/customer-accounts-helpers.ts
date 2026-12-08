@@ -146,7 +146,7 @@ export function balanceText(minor: number, currency?: string): string {
 
 export const ADJUSTMENT_KINDS = ["opening", "adjustment", "reversal"];
 
-/** amountMinor tells a correction that adds to what the customer owes ("Charge added") from one that takes off it
+/** amountMinor tells a correction that adds to what the customer owes ("Debit added") from one that takes off it
  *  ("Credit given"); without it a correction reads "Charge / credit". */
 export function entryKindLabel(kind: string, amountMinor?: number): string {
   switch (kind) {
@@ -155,7 +155,7 @@ export function entryKindLabel(kind: string, amountMinor?: number): string {
     case "refund": return "Refund";
     case "paid_out": return "Paid out";
     case "opening": return "Old balance";
-    case "adjustment": return amountMinor === undefined ? "Charge / credit" : amountMinor < 0 ? "Credit given" : "Charge added";
+    case "adjustment": return amountMinor === undefined ? "Debit / credit" : amountMinor < 0 ? "Credit given" : "Debit added";
     case "reversal": return "Reversal";
     default: return kind.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
   }

@@ -122,6 +122,29 @@ RSpec.describe "Customer accounts", type: :request do
   end
 
   describe "opening balance and adjustments" do
+    # 9 Dec 2026: a debit or credit that was saved answered 500 when its WhatsApp message could not be made, so the
+    # owner saw "Could not add the charge" for an entry that was on the ledger. The message is logged, the entry stands.
+    it "answers created for a saved debit, credit or reversal even when its WhatsApp message fails" do
+      s = student!
+      allow(Customers::Notify).to receive(:adjustment!).and_raise(ActiveRecord::StatementInvalid, "PG::InsufficientPrivilege")
+      api_post "/api/v1/customers/#{s[:id]}/adjustments", { kind: "adjustment", amount_minor: 344_400, reason: "Mess fee" }, headers: headers
+      expect(response).to have_http_status(:created), response.body
+      expect(json[:customer][:balance_minor]).to eq(344_400)
+      api_post "/api/v1/customers/#{s[:id]}/adjustments", { kind: "adjustment", amount_minor: -210_000, reason: "Agreed discount" }, headers: headers
+      expect(response).to have_http_status(:created), response.body
+      api_post "/api/v1/customer_adjustments/#{json[:adjustment][:id]}/reverse", { reason: "Entered by mistake" }, headers: headers
+      expect(response).to have_http_status(:created), response.body
+      expect(json[:customer][:balance_minor]).to eq(344_400)
+      expect(CustomerAdjustment.where(customer_id: s[:id]).count).to eq(3)
+    end
+
+    it "seeds every shared WhatsApp template at boot, so no business has to create one mid-request" do
+      WhatsappTemplate.where(business_id: nil).delete_all
+      WhatsappTemplate.seed_defaults!
+      names = WhatsappTemplate.where(business_id: nil).pluck(:name)
+      expect(names).to include("account_adjustment", "account_opening", "account_bill", "account_overdue", "account_receipt", "employee_salary_paid", "employee_wage_paid")
+    end
+
     it "enters an opening balance on create, refuses a second one, adjusts both ways with a reason, reverses, and keeps rows insert-only" do
       s = student!(opening_balance_minor: 300_000, opening_reason: "Carried over from the register")
       expect(s[:balance_minor]).to eq(300_000)

@@ -30,9 +30,9 @@ module Customers
 
     # A purchase line charges only what went on the account; when the order was part paid another way, it says so
     # (it listed the whole order beside a smaller charge).
-    # A correction reads by its direction: "Charge added" when the customer owes more, "Credit given" when less.
+    # A correction reads by its direction: "Debit added" when the customer owes more, "Credit given" when less.
     def self.kind_label(e)
-      return e[:amount_minor].to_i.negative? ? "Credit given" : "Charge added" if e[:kind] == "adjustment"
+      return e[:amount_minor].to_i.negative? ? "Credit given" : "Debit added" if e[:kind] == "adjustment"
       KIND_LABEL.fetch(e[:kind], e[:kind].to_s.humanize)
     end
 

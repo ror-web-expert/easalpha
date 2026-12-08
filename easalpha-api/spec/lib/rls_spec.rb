@@ -79,4 +79,34 @@ RSpec.describe "Row-Level Security" do
     EasAlpha::Rls.grant_other_databases!
     expect(EasAlpha::Rls).to have_received(:grant_database!).once.with(hash_including(database: "easalpha_production_cable"))
   end
+
+  # 9 Dec 2026: the shared WhatsApp templates (no business) were hidden from every business by the policy, so on
+  # production a khata charge or credit was saved and then answered 500 (the lazy seed that followed was refused), and
+  # khata, payroll and bill messages were never sent. A business now reads them; it still cannot add, change or
+  # delete one, and never sees another business's own template.
+  it "lets a business read the shared WhatsApp templates but not change them" do
+    a = SecureRandom.uuid
+    b = SecureRandom.uuid
+    cfg = ActiveRecord::Base.connection_db_config.configuration_hash
+    owner = connect(user: cfg[:username], password: cfg[:password])
+    owner.exec("INSERT INTO businesses (id, name, slug, created_at, updated_at) VALUES ('#{a}', 'RLS A', 'rls-a-#{a[0, 6]}', now(), now()), ('#{b}', 'RLS B', 'rls-b-#{b[0, 6]}', now(), now())")
+    tpl = ->(biz, name) { "INSERT INTO whatsapp_templates (id, business_id, name, language, category, body, created_at, updated_at) VALUES (gen_random_uuid(), #{biz ? "'#{biz}'" : 'NULL'}, '#{name}', 'en', 'utility', 'x', now(), now())" }
+    shared = "rls_shared_#{a[0, 6]}"
+    owner.exec(tpl.call(nil, shared))
+    owner.exec(tpl.call(b, "rls_b_#{a[0, 6]}"))
+    app = app_role
+    app.exec("SET app.current_business_id = '#{a}'")
+    expect(app.exec("SELECT count(*) FROM whatsapp_templates WHERE name = '#{shared}'").getvalue(0, 0).to_i).to eq(1)
+    expect(app.exec("SELECT count(*) FROM whatsapp_templates WHERE name = 'rls_b_#{a[0, 6]}'").getvalue(0, 0).to_i).to eq(0)
+    expect(app.exec("UPDATE whatsapp_templates SET body = 'changed' WHERE name = '#{shared}'").cmd_tuples).to eq(0)
+    expect(app.exec("DELETE FROM whatsapp_templates WHERE name = '#{shared}'").cmd_tuples).to eq(0)
+    expect { app.exec(tpl.call(nil, "rls_new_#{a[0, 6]}")) }.to raise_error(PG::InsufficientPrivilege)
+  ensure
+    app&.close
+    if owner
+      owner.exec("DELETE FROM whatsapp_templates WHERE name LIKE 'rls\\_%#{a[0, 6]}'")
+      owner.exec("DELETE FROM businesses WHERE id IN ('#{a}', '#{b}')")
+      owner.close
+    end
+  end
 end

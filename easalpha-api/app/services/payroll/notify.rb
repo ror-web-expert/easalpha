@@ -71,11 +71,17 @@ module Payroll
 
     def template(name)
       WhatsappTemplate.where(business_id: Current.business_id, name: name).first || WhatsappTemplate.where(business_id: nil, name: name, language: "en").first || begin
+        seed_templates!
+        WhatsappTemplate.find_by!(business_id: nil, name: name, language: "en")
+      end
+    end
+
+    def seed_templates!
+      WhatsappTemplate.shared_write do
         TEMPLATES.each do |n, body|
           WhatsappTemplate.find_or_initialize_by(business_id: nil, name: n, language: "en").update!(category: "utility", body: body, approval_status: "approved",
                                                                                                 variables: %w[business_name employee_name amount advance date outstanding period days gross extras net month deductions recovered present absent from to earned paid advances balance_line])
         end
-        WhatsappTemplate.find_by!(business_id: nil, name: name, language: "en")
       end
     end
 

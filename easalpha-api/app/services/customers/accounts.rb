@@ -21,7 +21,7 @@ module Customers
       days = kind.to_s == "opening" ? [ today ] : [ on, today ].uniq
       days.each { |d| raise Api::Errors::Conflict.new("day.locked", "#{d.strftime('%-d %b %Y')} is closed. A manager must reopen that day first, or pick another date.") if DayClose.locked?(branch.id, d) }
       if kind.to_s == "opening" && (existing = open_opening(customer).first)
-        raise Api::Errors::Conflict.new("khata.opening_exists", "#{customer.name} already has an old balance (#{existing.label}). A customer has only one: reverse that entry first to enter it again, or use Add charge / credit.")
+        raise Api::Errors::Conflict.new("khata.opening_exists", "#{customer.name} already has an old balance (#{existing.label}). A customer has only one: reverse that entry first to enter it again, or use Add debit / credit.")
       end
       record!(customer, kind: kind.to_s, amount: amount, reason: reason.to_s.strip, actor: actor, approver: approver, branch: branch, on: on, today: today)
     end
@@ -53,8 +53,18 @@ module Customers
         AuditLog.record(action: kind == "reversal" ? "reverse" : "create", record: adj, approved_by: approver&.user,
                         after: { customer: customer.name, khata_no: customer.khata_no, kind: kind, amount_minor: amount, reason: reason, effective_on: on, balance_before_minor: previous, balance_after_minor: customer.balance_minor, reverses: reverses&.label })
       end
-      Customers::Notify.adjustment!(adj, previous_balance_minor: previous)
+      notify_adjustment(adj, previous)
       adj
+    end
+
+    # The entry is saved by now: a WhatsApp message that cannot be made is logged, never turned into an error for a
+    # charge, credit or reversal that went through (9 Dec 2026: the owner saw "Could not add the charge" for saved ones).
+    def notify_adjustment(adj, previous)
+      Customers::Notify.adjustment!(adj, previous_balance_minor: previous)
+    rescue StandardError => e
+      Rails.logger.error("[khata] adjustment message failed for #{adj.label}: #{e.class}: #{e.message}")
+      Sentry.capture_exception(e) if defined?(Sentry)
+      []
     end
 
     # Opening: receivable against owner's capital. Correction up: receivable against other income; down: sales

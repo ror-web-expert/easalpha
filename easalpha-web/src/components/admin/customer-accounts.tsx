@@ -163,28 +163,28 @@ export function AdjustBalanceDialog({ customer, open, onClose }: { customer: Acc
     const out = await submit(
       (pin) => api<AdjustmentResult>(`/customers/${customer.id}/adjustments`, { method: "POST", body: { kind: "adjustment", amount_minor: signed, reason: reason.trim(), effective_on: effectiveDay(on, today), approver_pin: pin } }),
       direction === "increase"
-        ? { label: `Charge ${formatMoney(amount)} to ${customer.name}'s khata`, success: `Charge of ${formatMoney(amount)} added to ${customer.name}'s khata`, failure: "Could not add the charge" }
+        ? { label: `Debit ${formatMoney(amount)} to ${customer.name}'s khata`, success: `Debit of ${formatMoney(amount)} added to ${customer.name}'s khata`, failure: "Could not add the debit" }
         : { label: `Give ${customer.name} a credit of ${formatMoney(amount)}`, success: `Credit of ${formatMoney(amount)} given to ${customer.name}`, failure: "Could not give the credit" },
     );
     if (out) { refresh(); onClose(); }
   };
   return (
     <>
-      <Dialog open={open} onClose={onClose} title="Add charge / credit" size="sm"
-        description={`${customer.name}: ${balanceText(customer.balance_minor)}. For money not rung up at the till, such as a mess fee (charge) or an agreed discount (credit). It shows on the ledger and the bill with the reason. A mistake is reversed, not edited.`}
+      <Dialog open={open} onClose={onClose} title="Add debit / credit" size="sm"
+        description={`${customer.name}: ${balanceText(customer.balance_minor)}. For money not rung up at the till, such as a mess fee (debit) or an agreed discount (credit). It shows on the ledger and the bill with the reason. A mistake is reversed, not edited.`}
         footer={<>
           {!busy && (amount <= 0 || !reason.trim()) ? <span className="mr-auto text-xs text-fg-muted">{amount <= 0 ? "Enter an amount." : "Enter a reason."}</span> : null}
-          <Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={amount <= 0 || !reason.trim() || future} onClick={save}>{direction === "increase" ? "Save charge" : "Save credit"}</Button>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={amount <= 0 || !reason.trim() || future} onClick={save}>{direction === "increase" ? "Save debit" : "Save credit"}</Button>
         </>}>
         <div className="space-y-3">
           <Field label="Type">
             <Select value={direction} onChange={(e) => setDirection(e.target.value as Direction)}>
-              <option value="increase">Charge: add to what they owe</option>
+              <option value="increase">Debit: add to what they owe</option>
               <option value="decrease">Credit: take off what they owe</option>
             </Select>
           </Field>
-          <Field label="Amount"><MoneyInput value={amount} onChange={(v) => setAmount(Math.abs(v))} min={0} autoFocus /></Field>
-          <Field label="Reason" hint="Required. Shown on the ledger and the bill."><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={direction === "increase" ? "Mess fee for November" : "Discount agreed, charged twice"} /></Field>
+          <Field label="Amount"><MoneyInput value={amount} onChange={(v) => setAmount(Math.abs(v))} min={0} placeholder={direction === "increase" ? "Amount to add, e.g. 3000" : "Amount to take off, e.g. 500"} autoFocus /></Field>
+          <Field label="Reason" hint="Required. Shown on the ledger and the bill."><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={direction === "increase" ? "e.g. Mess fee for November" : "e.g. Discount agreed, or paid twice by mistake"} /></Field>
           <Field label="Date" error={future ? "The date cannot be in the future" : undefined}><Input type="date" value={on || today} max={today} onChange={(e) => setOn(e.target.value)} /></Field>
           {amount > 0 ? <p className="text-xs text-fg-muted">Balance after: <span className="font-medium text-fg tabular">{balanceText(customer.balance_minor + signed)}</span></p> : null}
         </div>
@@ -321,7 +321,7 @@ export function OpeningBalanceDialog({ customer, open, onClose, firstEntryOn }: 
           <Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={amount <= 0 || future} onClick={save}>Save old balance</Button>
         </>}>
         <div className="space-y-3">
-          <Field label="Amount"><MoneyInput value={amount} onChange={(v) => setAmount(Math.abs(v))} min={0} autoFocus /></Field>
+          <Field label="Amount"><MoneyInput value={amount} onChange={(v) => setAmount(Math.abs(v))} min={0} placeholder="Old balance from the register, e.g. 3000" autoFocus /></Field>
           <Field label="This amount is">
             <Select value={advance ? "advance" : "owes"} onChange={(e) => setAdvance(e.target.value === "advance")}>
               <option value="owes">They owe you this</option>

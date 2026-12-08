@@ -18,6 +18,12 @@ module EasAlpha
       ActiveModel::Type::Boolean.new.cast(conn.select_value(ACTIVE_SQL)) == true
     end
 
+    # Tables whose rows with no business are shared by every business (EasAlpha's own WhatsApp templates): a business
+    # reads them, but changes only its own rows. Before 9 Dec 2026 the policy hid them, so on production (the only place
+    # the policies bind) every template lookup missed and the lazy seed that followed was refused: a khata charge or
+    # credit was saved and then answered 500, and khata, payroll and bill messages were never sent.
+    SHARED_READ = %w[whatsapp_templates].freeze
+
     def apply!(tables)
       conn = ActiveRecord::Base.connection
       # The role exists only where it has a real password (always in development and test, where the default is fine).
@@ -33,6 +39,9 @@ module EasAlpha
             USING (current_setting('app.rls_bypass', true) = 'on' OR business_id = NULLIF(current_setting('app.current_business_id', true), '')::uuid)
             WITH CHECK (current_setting('app.rls_bypass', true) = 'on' OR business_id = NULLIF(current_setting('app.current_business_id', true), '')::uuid)
         SQL
+        # A second, SELECT-only policy: the shared rows can be read, never changed or deleted, by a business.
+        conn.execute("DROP POLICY IF EXISTS shared_read ON #{table}")
+        conn.execute("CREATE POLICY shared_read ON #{table} FOR SELECT USING (business_id IS NULL)") if SHARED_READ.include?(raw.to_s)
       end
       return unless role
       grant_app_role!(conn)

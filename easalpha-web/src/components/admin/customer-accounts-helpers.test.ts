@@ -106,9 +106,9 @@ describe("ledger rows", () => {
     expect(oldBalanceDay("2026-12-01", "2026-12-05")).toBe("2026-11-30");
     expect(oldBalanceDay("2026-12-05", "2026-12-05")).toBe("2026-12-04");
     expect(oldBalanceDay(null, "2026-12-05")).toBe("2026-12-05");
-    expect(entryKindLabel("adjustment", 5_000)).toBe("Charge added");
+    expect(entryKindLabel("adjustment", 5_000)).toBe("Debit added");
     expect(entryKindLabel("adjustment", -5_000)).toBe("Credit given");
-    expect(entryKindLabel("adjustment")).toBe("Charge / credit");
+    expect(entryKindLabel("adjustment")).toBe("Debit / credit");
     expect(billEntryLabel("adjustment", -100)).toBe("Credit given");
     expect(entryKindLabel("reversal")).toBe("Reversal");
     expect(entryKindLabel("something_new")).toBe("Something new");

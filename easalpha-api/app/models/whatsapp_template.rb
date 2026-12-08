@@ -27,10 +27,34 @@ class WhatsappTemplate < ApplicationRecord
     [ "account_read_only", "en", "utility", "{{business_name}}: your EasAlpha account is now read-only. Renew to keep taking orders. Your data is safe for 60 days.", %w[business_name] ]
   ].freeze
 
+  # Every shared template, at boot (db:seed): the general ones, account statements and receipts, khata notices
+  # (adjustment, opening, bill, overdue) and payroll messages. A business never has to create one mid-request.
   def self.seed_defaults!
-    DEFAULTS.each do |name, lang, cat, body, vars|
-      find_or_initialize_by(business_id: nil, name: name, language: lang).update!(category: cat, body: body, variables: vars, approval_status: "approved")
+    shared_write do
+      DEFAULTS.each do |name, lang, cat, body, vars|
+        find_or_initialize_by(business_id: nil, name: name, language: lang).update!(category: cat, body: body, variables: vars, approval_status: "approved")
+      end
+      Whatsapp::Account.seed_account_templates! # SPEC account statements and receipts
+      Customers::Notify.seed_templates!
+      Payroll::Notify.seed_templates!
     end
-    Whatsapp::Account.seed_account_templates! # SPEC account statements and receipts
+  end
+
+  # Writes shared rows (no business) from inside a business's request: Row-Level Security refuses them there
+  # (lib/easalpha/rls.rb), so the block runs with the bypass flag and the connection goes back to the business after.
+  # Used only for the fixed template texts in the code, never for anything a request sends.
+  def self.shared_write
+    return yield if Thread.current[:shared_template_write] # nested: the outer call restores the connection
+    begin
+      Thread.current[:shared_template_write] = true
+      EasAlpha::Rls.bypass!(connection, true)
+      yield
+    ensure
+      Thread.current[:shared_template_write] = nil
+      if Current.business_id then EasAlpha::Rls.set_business!(connection, Current.business_id)
+      elsif Current.allow_unscoped then EasAlpha::Rls.bypass!(connection, true)
+      else EasAlpha::Rls.reset!(connection)
+      end
+    end
   end
 end
