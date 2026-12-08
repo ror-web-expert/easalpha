@@ -20,7 +20,7 @@ await p.screenshot({ path: `${OUT}/adm-1-ledger.png` });
 await p.getByRole("tab", { name: /^Orders/ }).first().click().catch(() => p.getByRole("button", { name: /^Orders/ }).first().click());
 await p.waitForTimeout(1500);
 const ordersTabText = await p.locator("body").innerText();
-console.log("orders tab lists shared bills:", /#7|#8/.test(ordersTabText) && !/No orders yet\./.test(ordersTabText) ? "yes" : "no");
+console.log("orders tab lists shared bills:", /\bPaid\b/.test(ordersTabText) && !/No orders yet\./.test(ordersTabText) ? "yes" : "no");
 await p.screenshot({ path: `${OUT}/adm-1b-orders-tab.png` });
 await p.getByRole("tab", { name: /^Ledger/ }).first().click().catch(() => p.getByRole("button", { name: /^Ledger/ }).first().click());
 await p.waitForTimeout(800);
