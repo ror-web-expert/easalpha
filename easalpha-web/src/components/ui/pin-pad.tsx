@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Delete } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Dialog } from "./dialog";
@@ -47,15 +47,17 @@ export function PinDialog({ open, onClose, onSubmit, title = "Manager approval",
   const [pin, setPin] = useState("");
   const live = useRef({ open, loading, onSubmit });
   useEffect(() => { live.current = { open, loading, onSubmit }; });
-  // Opening and closing both empty it, so a PIN is never carried into the next approval.
-  useEffect(() => { setPin(""); }, [open]);
+  // Opening and closing both empty it, so a PIN is never carried into the next approval. These clears are layout effects:
+  // they run before the browser takes the next tap. As plain effects they ran after the paint, and a digit tapped in
+  // between was wiped by the late clear (three dots, nothing sent; seen on CI, 8 Dec 2026).
+  useLayoutEffect(() => { setPin(""); }, [open]);
   // Refused: the submit ended, or an error came, with the dialog still open. Clear it for the next try.
   const wasLoading = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (wasLoading.current && !loading && open) setPin("");
     wasLoading.current = !!loading;
   }, [loading, open]);
-  useEffect(() => { if (error) setPin(""); }, [error]);
+  useLayoutEffect(() => { if (error) setPin(""); }, [error]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
