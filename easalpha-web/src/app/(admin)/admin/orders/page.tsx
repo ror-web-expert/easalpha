@@ -9,11 +9,10 @@ import { CheckCheck, Clock, Download, ReceiptText, RefreshCw } from "lucide-reac
 import { api, errorMessage } from "@/lib/api";
 import type { OrderSummary, OrdersPage, OrdersSummary, PaymentMethod, Rider } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { isoDay } from "@/lib/dates";
 import { bulkCompleteNote } from "@/lib/refunds";
 import { titleCase } from "@/lib/utils";
 import { usePagedList, useDebounced } from "@/lib/hooks";
-import { Cards, DateRangePicker, FilterBar, LoadMore, PageHeader, SearchInput, type DateRange } from "@/components/admin/page";
+import { Cards, DateRangePicker, FilterBar, LoadMore, PageHeader, SearchInput, type DateRange, useBusinessToday } from "@/components/admin/page";
 import { useList } from "@/components/admin/crud";
 import { Button, ConfirmDialog, ErrorState, Loading, Select, SummaryCard } from "@/components/ui";
 import { useCan } from "@/store/auth";
@@ -26,7 +25,8 @@ import { ORDER_SORTS, ORDER_SOURCES, ORDER_TYPES, SPEC_PAYMENT_STATUSES, SPEC_ST
 export default function OrdersPage() {
   const qc = useQueryClient();
   const can = useCan();
-  const [range, setRange] = useState<DateRange>({ from: isoDay(), to: isoDay() });
+  const today = useBusinessToday();
+  const [range, setRange] = useState<DateRange>({ from: today, to: today });
   const [status, setStatus] = useState("");
   const [type, setType] = useState("");
   const [source, setSource] = useState("");

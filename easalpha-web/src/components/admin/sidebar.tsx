@@ -228,7 +228,7 @@ function PageSearch({ groups, open, onClose }: { groups: NavGroup[]; open: boole
   const [idx, setIdx] = useState(0);
   const listRef = useRef<HTMLUListElement>(null);
   const items = useMemo(() => {
-    const all = groups.flatMap((g) => g.items.filter((it) => !it.soon).map((it) => ({ ...it, group: g.label })));
+    const all = groups.flatMap((g) => g.items.filter((it) => !it.soon).map((it) => ({ ...it, group: g.flat ? "" : g.label })));
     const t = q.trim().toLowerCase();
     return t ? all.filter((it) => `${it.label} ${it.group}`.toLowerCase().includes(t)) : all;
   }, [groups, q]);
@@ -407,8 +407,12 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           <div className="flex min-w-0 flex-1 items-center gap-2 text-sm">
             {current ? (
               <>
-                <span className="hidden text-white/70 sm:inline">{current.group.label}</span>
-                <ChevronDown className="hidden h-4 w-4 -rotate-90 text-white/70 sm:inline" />
+                {current.group.flat ? null : (
+                  <>
+                    <span className="hidden text-white/70 sm:inline">{current.group.label}</span>
+                    <ChevronDown className="hidden h-4 w-4 -rotate-90 text-white/70 sm:inline" />
+                  </>
+                )}
                 <span className="truncate font-medium tracking-[0.1px] text-white">{current.item.label}</span>
               </>
             ) : null}

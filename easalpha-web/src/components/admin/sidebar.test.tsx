@@ -50,6 +50,15 @@ describe("AdminShell", () => {
     expect(screen.queryByRole("link", { name: "Customer Ledger" })).toBeNull();
   });
 
+  it("names a top-level page alone in the header, without the sidebar's internal Standalone group", async () => {
+    nav.pathname = "/admin/orders";
+    const { container } = shell();
+    expect(await screen.findByText("report body")).toBeInTheDocument();
+    const header = container.querySelector("header")!;
+    expect(header.textContent).toContain("Orders");
+    expect(header.textContent).not.toContain("Standalone");
+  });
+
   it("empties the query cache on log out, so the next login on this tab starts clean", async () => {
     nav.pathname = "/admin";
     qc.setQueryData(["customers", {}], { data: [{ id: "c1", name: "Ali Raza" }] });

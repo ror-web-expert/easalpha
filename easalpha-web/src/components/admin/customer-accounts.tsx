@@ -7,7 +7,7 @@ import type { BillRunResult, Customer, CustomerAdjustment, CustomerBill, Duplica
 import { ProductPicker } from "@/components/admin/recipe-form";
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
-import { businessDayFor } from "@/lib/business-day";
+import { useBusinessToday } from "@/components/admin/page";
 import { useDebounced } from "@/lib/hooks";
 import { cn } from "@/lib/utils";
 import { useAuthStore, useCan } from "@/store/auth";
@@ -131,12 +131,6 @@ export function PeriodPicker({ value, onChange, allowAll, className }: { value: 
 
 type AccountCustomer = Pick<Customer, "id" | "name" | "balance_minor">;
 type AdjustmentResult = { adjustment: CustomerAdjustment; customer: Customer };
-
-/** The branch's business day, the latest date the API takes for a balance: before the day end time (02:01 by
- *  default) it is still the previous date. */
-export function useBusinessToday(): string {
-  return businessDayFor(useAuthStore((s) => s.session?.branch?.day_end_time ?? null));
-}
 
 export function useAdjustments(customerId: string | null | undefined, enabled = true) {
   return useQuery({

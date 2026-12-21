@@ -10,7 +10,7 @@ import { toast } from "@/store/toast";
 import { PageHeader, SearchInput } from "@/components/admin/page";
 import { DragHandle, SortableList } from "@/components/admin/catalog-sortable";
 import { moveItem } from "@/components/admin/catalog-helpers";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyState, Loading } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyState, ErrorState, Loading } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
 /** One pickable row on the left: a product, or one of its variants. */
@@ -53,7 +53,8 @@ export default function QuickAddPage() {
   const picks = useMemo(() => expand(products.data ?? []), [products.data]);
   const pinnedKeys = useMemo(() => new Set((pinned ?? []).map((p) => p.key)), [pinned]);
   const dirty = useMemo(() => JSON.stringify((pinned ?? []).map((p) => [p.product_id, p.variant_id])) !== JSON.stringify((saved.data ?? []).map((p) => [p.product_id, p.variant_id])), [pinned, saved.data]);
-  const add = (p: Pick) => { if (!pinnedKeys.has(p.key)) setPinned([...(pinned ?? []), { ...p }]); };
+  // Until the saved list has loaded, a pick would start a new list that Save then writes over the real one.
+  const add = (p: Pick) => { if (pinned !== null && !pinnedKeys.has(p.key)) setPinned([...pinned, { ...p }]); };
   const removeAt = (key: string) => setPinned((pinned ?? []).filter((p) => p.key !== key));
   const move = (i: number, dir: -1 | 1) => setPinned(moveItem(pinned ?? [], i, i + dir));
   const save = async () => {
@@ -76,10 +77,10 @@ export default function QuickAddPage() {
         <Card>
           <CardHeader><CardTitle>All products</CardTitle><SearchInput value={q} onChange={setQ} placeholder="Roti, water, drinks…" className="sm:w-60" /></CardHeader>
           <CardBody className="max-h-[70vh] space-y-1 overflow-y-auto p-2">
-            {products.isLoading ? <Loading /> : picks.length ? picks.map((p) => {
+            {products.isLoading ? <Loading /> : products.error ? <ErrorState message={errorMessage(products.error)} onRetry={() => products.refetch()} /> : picks.length ? picks.map((p) => {
               const pinnedAlready = pinnedKeys.has(p.key);
               return (
-                <button key={p.key} type="button" onClick={() => add(p)} disabled={pinnedAlready} className={cn("flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-fg/[0.04] disabled:opacity-50", pinnedAlready && "hover:bg-transparent")}>
+                <button key={p.key} type="button" onClick={() => add(p)} disabled={pinnedAlready || pinned === null} className={cn("flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-fg/[0.04] disabled:opacity-50", pinnedAlready && "hover:bg-transparent")}>
                   <Thumb src={p.image_key} />
                   <span className="min-w-0 flex-1 truncate"><span className="font-medium">{p.name}</span>{p.variant_name ? <span className="ml-2 text-fg-secondary">{p.variant_name}</span> : null}{!p.active ? <Badge className="ml-2">inactive</Badge> : null}</span>
                   <span className="shrink-0 text-xs text-fg-muted tabular">{formatMoney(p.price_minor)}</span>
@@ -92,7 +93,7 @@ export default function QuickAddPage() {
         <Card>
           <CardHeader><CardTitle>Pinned list <span className="ml-1 text-sm font-normal text-fg-muted">{pinned?.length ?? 0}</span></CardTitle><span className="text-xs text-fg-muted">Drag or use the arrows; the till shows this order.</span></CardHeader>
           <CardBody className="space-y-1 p-2">
-            {saved.isLoading || pinned === null ? <Loading /> : pinned.length ? (
+            {saved.error && pinned === null ? <ErrorState message={errorMessage(saved.error)} onRetry={() => saved.refetch()} /> : saved.isLoading || pinned === null ? <Loading /> : pinned.length ? (
               <SortableList items={pinned} getId={(p) => p.key} onReorder={setPinned} disabled={busy}>
                 {(p, i, handle) => (
                   <div key={p.key} ref={handle.ref as React.Ref<HTMLDivElement>} style={handle.style} className={cn("flex items-center gap-2 rounded-lg border bg-card px-2 py-1.5 text-sm", handle.dragging && "shadow-[var(--elev-1)]")}>

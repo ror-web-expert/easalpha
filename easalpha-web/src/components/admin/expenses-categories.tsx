@@ -10,7 +10,8 @@ import { Button, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, Select,
 
 interface Form { id?: string; name: string; parent_id: string; sort_order: number }
 
-export function ExpenseCategoriesManager() {
+/** intro: false when the page header already carries the two-levels description. */
+export function ExpenseCategoriesManager({ intro = true }: { intro?: boolean } = {}) {
   const cats = useExpenseCategories();
   const save = useSave<Form>(["expense_categories"], (f) => (f.id ? `/expenses/categories/${f.id}` : "/expenses/categories"), { onSuccess: () => setForm(null) });
   const remove = useRemove(["expense_categories"], (id) => `/expenses/categories/${id}`, "Category archived");
@@ -32,8 +33,8 @@ export function ExpenseCategoriesManager() {
   return (
     <>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-fg-secondary">Two levels: a category and its sub-categories. Reports group by the top level.</p>
-        <Button onClick={() => setForm({ name: "", parent_id: "", sort_order: roots.length })}><Plus className="h-4 w-4" /> New category</Button>
+        {intro ? <p className="text-sm text-fg-secondary">Two levels: a category and its sub-categories. Reports group by the top level.</p> : null}
+        <Button className="ml-auto" onClick={() => setForm({ name: "", parent_id: "", sort_order: roots.length })}><Plus className="h-4 w-4" /> New category</Button>
       </div>
       {cats.isLoading ? <Loading /> : (
         <Table>

@@ -5,16 +5,17 @@
 import { useState } from "react";
 import { ClipboardSignature } from "lucide-react";
 import { formatMoney } from "@/lib/money";
-import { formatDate, isoDay } from "@/lib/dates";
+import { formatDate } from "@/lib/dates";
 import type { OrderTakerDailyRow } from "@/lib/types";
-import { Cards, type DateRange } from "@/components/admin/page";
+import { Cards, type DateRange, useBusinessToday } from "@/components/admin/page";
 import { ReportShell, useReport } from "@/components/admin/report-shell";
 import { ORDER_TAKER_COLUMNS, OrderTakersTable, type OrderTakerRow, orderTakerExportRows } from "@/components/admin/report-sections";
 import { Card, CardBody, CardHeader, CardTitle, EmptyRow, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { Breakdown } from "@/components/charts/charts";
 
 export default function OrderTakersPage() {
-  const [range, setRange] = useState<DateRange>({ from: isoDay(), to: isoDay() });
+  const today = useBusinessToday();
+  const [range, setRange] = useState<DateRange>({ from: today, to: today });
   const q = useReport<{ data: OrderTakerRow[] }>("order_takers", range);
   const daily = useReport<{ data: OrderTakerDailyRow[] }>("order_takers/daily", range);
   const rows = q.data?.data ?? [];

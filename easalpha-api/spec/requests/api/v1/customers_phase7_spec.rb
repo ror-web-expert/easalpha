@@ -180,9 +180,13 @@ RSpec.describe "Customers phase 7", type: :request do
       expect(json[:error][:code]).to eq("whatsapp.disabled")
       api_patch "/api/v1/settings", { values: { "whatsapp.account.master_enabled" => true } }, headers: headers
 
+      within(biz) { Customer.walk_in }
       get "/api/v1/customers/insights?sort=spent", headers: headers
       expect(json[:rows].first[:customer][:name]).to eq("Zara")
       expect(json[:totals]).to include(:by_status, :by_source)
+      # The status and source chips count the same customers as the Customers figure: never the walk-in placeholder.
+      expect(json[:totals][:by_status].values.sum).to eq(json[:totals][:customers])
+      expect(json[:totals][:by_source].values.sum).to eq(json[:totals][:customers])
       api_patch "/api/v1/customers/#{cust.id}", { status: "deactivated" }, headers: headers
       expect(json[:status]).to eq("deactivated")
       get "/api/v1/customer_payments", headers: headers

@@ -7,9 +7,8 @@ import { FileDown, type LucideIcon } from "lucide-react";
 import { api } from "@/lib/api";
 import type { RiderReport } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { isoDay } from "@/lib/dates";
 import { exportTablePdf, rangeLabel } from "@/lib/pdf";
-import { Cards, DateRangePicker, FilterBar, PageHeader, type DateRange } from "@/components/admin/page";
+import { Cards, DateRangePicker, FilterBar, PageHeader, type DateRange, useBusinessToday } from "@/components/admin/page";
 import { lifetimeLabel } from "@/components/admin/riders-helpers";
 import { Badge, Button, EmptyRow, ErrorState, Loading, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 
@@ -20,7 +19,8 @@ const PDF_COLUMNS = [
 ];
 
 export function RidersReport({ icon, title, description }: { icon: LucideIcon; title: string; description: string }) {
-  const [range, setRange] = useState<DateRange>({ from: isoDay(), to: isoDay() });
+  const today = useBusinessToday();
+  const [range, setRange] = useState<DateRange>({ from: today, to: today });
   const q = useQuery({ queryKey: ["reports_riders", range], queryFn: () => api<RiderReport>("/reports/riders", { query: { from: range.from, to: range.to } }) });
   const r = q.data;
   const rows = r?.rows ?? [];

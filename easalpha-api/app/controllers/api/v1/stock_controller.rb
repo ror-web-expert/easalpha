@@ -11,7 +11,7 @@ module Api
       end
 
       def valuation
-        render json: { data: Reports::Stock.valuation }
+        render json: { data: Reports::Stock.valuation(branch: current_branch) }
       end
 
       def daily_sheet

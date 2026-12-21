@@ -42,7 +42,7 @@ module Api
         end
         render json: { from: from, to: to, sort: params[:sort].presence || "spent", rows: rows.first((params[:limit].presence || 200).to_i),
                        totals: { customers: rows.size, spent_minor: rows.sum { |r| r[:spent_minor] }, orders: rows.sum { |r| r[:orders] }, balance_minor: rows.sum { |r| r[:balance_minor] }, with_balance: rows.count { |r| r[:balance_minor].positive? },
-                                 by_status: Customer.active.group(:status).count, by_source: Customer.active.group(:source).count } }
+                                 by_status: customers.map(&:status).tally, by_source: customers.map(&:source).tally } }
       end
 
       # POST /customers/:id/send_statement  (SPEC Customer Account: SEND_ACCOUNT_BILL)

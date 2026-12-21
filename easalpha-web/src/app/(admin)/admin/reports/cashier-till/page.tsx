@@ -5,10 +5,10 @@ import { Landmark, FileDown, Lock, AlertTriangle } from "lucide-react";
 import { api, errorCode, errorMessage } from "@/lib/api";
 import type { CashierTillReport, DayEndSettlement } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
+import { formatDate, formatDateTime } from "@/lib/dates";
 import { exportTablePdf, rangeLabel } from "@/lib/pdf";
 import { useCan } from "@/store/auth";
-import { Cards, DateRangePicker, FilterBar, PageHeader, type DateRange } from "@/components/admin/page";
+import { Cards, DateRangePicker, FilterBar, PageHeader, type DateRange, useBusinessToday } from "@/components/admin/page";
 import { RIDER_PERMS, dayEndNeedsForce, methodChips, tillNeedsSettlement, tillShiftsText } from "@/components/admin/riders-helpers";
 import { settlementShiftLine, settlementShifts } from "@/components/admin/shift-helpers";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyRow, ErrorState, Field, Input, Loading, SummaryCard, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
@@ -19,7 +19,8 @@ const EXPLANATION = "Orders taken and money collected are different measures and
 export default function CashierTillPage() {
   const can = useCan();
   const qc = useQueryClient();
-  const [range, setRange] = useState<DateRange>({ from: isoDay(), to: isoDay() });
+  const today = useBusinessToday();
+  const [range, setRange] = useState<DateRange>({ from: today, to: today });
   const q = useQuery({ queryKey: ["reports_cashier_till", range], queryFn: () => api<CashierTillReport>("/reports/cashier_till", { query: { from: range.from, to: range.to } }) });
   const [dialog, setDialog] = useState<{ business_day: string; note: string; needsForce: boolean; conflict: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -53,7 +54,7 @@ export default function CashierTillPage() {
       <PageHeader icon={Landmark} title="Cashier Till" description="What each cashier rang up, what each cashier collected, and what is still sitting in their tills."
         actions={<>
           <Button variant="secondary" onClick={exportPdf} disabled={!rows.length}><FileDown className="h-4 w-4" /> PDF</Button>
-          {canSettle ? <Button onClick={() => setDialog({ business_day: range.to || isoDay(), note: "", needsForce: false, conflict: null })}><Lock className="h-4 w-4" /> Day-End Settlement</Button> : null}
+          {canSettle ? <Button onClick={() => setDialog({ business_day: range.to || today, note: "", needsForce: false, conflict: null })}><Lock className="h-4 w-4" /> Day-End Settlement</Button> : null}
         </>} />
       <Card className="mb-6 border-info/40 bg-info-soft/40"><CardBody className="text-sm text-fg-secondary">{EXPLANATION}</CardBody></Card>
       <FilterBar><DateRangePicker value={range} onChange={setRange} /></FilterBar>

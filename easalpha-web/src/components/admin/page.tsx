@@ -4,7 +4,10 @@ import { cn } from "@/lib/utils";
 import type { LucideIcon } from "lucide-react";
 import { Search } from "lucide-react";
 import { Input, Select } from "@/components/ui";
-import { daysAgo, isoDay } from "@/lib/dates";
+import { businessDayFor } from "@/lib/business-day";
+import type { DashboardPeriod } from "@/lib/types";
+import { useAuthStore } from "@/store/auth";
+import { periodRange } from "@/components/admin/order-helpers";
 
 /** Page title band: a white card with an orange icon tile, a bold navy title, optional meta pills beside it,
  *  a muted one-line description and the page actions on the right. Same props as before; `meta` is new and optional. */
@@ -76,18 +79,22 @@ export const StatGrid = Cards;
 
 export interface DateRange { from: string; to: string }
 
-const PRESETS: { label: string; range: () => DateRange }[] = [
-  { label: "Today", range: () => ({ from: isoDay(), to: isoDay() }) },
-  { label: "Yesterday", range: () => ({ from: daysAgo(1), to: daysAgo(1) }) },
-  { label: "Last 7 days", range: () => ({ from: daysAgo(6), to: isoDay() }) },
-  { label: "Last 30 days", range: () => ({ from: daysAgo(29), to: isoDay() }) },
-  { label: "This month", range: () => { const d = new Date(); return { from: isoDay(new Date(d.getFullYear(), d.getMonth(), 1)), to: isoDay() }; } },
+/** The signed-in branch's business day: before its day end time (02:01 by default) it is still the previous date,
+ *  which is the date the API files orders and reports under. */
+export function useBusinessToday(): string {
+  return businessDayFor(useAuthStore((s) => s.session?.branch?.day_end_time ?? null));
+}
+
+const PRESETS: { label: string; period: DashboardPeriod }[] = [
+  { label: "Today", period: "today" }, { label: "Yesterday", period: "yesterday" }, { label: "Last 7 days", period: "7d" },
+  { label: "Last 30 days", period: "30d" }, { label: "This month", period: "month" },
 ];
 
 export function DateRangePicker({ value, onChange }: { value: DateRange; onChange: (r: DateRange) => void }) {
+  const today = useBusinessToday();
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Select className="w-auto" value="" onChange={(e) => { const p = PRESETS.find((x) => x.label === e.target.value); if (p) onChange(p.range()); }} aria-label="Date preset">
+      <Select className="w-auto" value="" onChange={(e) => { const p = PRESETS.find((x) => x.label === e.target.value); if (p) onChange(periodRange(p.period, today)); }} aria-label="Date preset">
         <option value="">Preset…</option>
         {PRESETS.map((p) => <option key={p.label} value={p.label}>{p.label}</option>)}
       </Select>

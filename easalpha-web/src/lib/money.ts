@@ -26,8 +26,10 @@ export function formatUnitPrice(minor: number | string | null | undefined, curre
   const n = Number(minor ?? 0);
   if (!Number.isFinite(n)) return "";
   const cfg = SYMBOLS[currency] ?? { symbol: currency, decimals: 2, space: true };
-  if (cfg.decimals >= 2 || Number.isInteger(n / 100)) return formatMoney(n, currency);
-  const formatted = (Math.abs(n) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (Number.isInteger(n / 100) || (cfg.decimals >= 2 && Number.isInteger(n))) return formatMoney(n, currency);
+  // A price per gram or ml can sit below one rupee, where two decimals round water at Rs 0.004 / ml to nothing.
+  const max = Math.abs(n) < 100 ? 4 : 2;
+  const formatted = (Math.abs(n) / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: max });
   const body = cfg.space ? `${cfg.symbol} ${formatted}` : `${cfg.symbol}${formatted}`;
   return n < 0 ? `-${body}` : body;
 }

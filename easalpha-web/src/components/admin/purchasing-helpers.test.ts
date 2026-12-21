@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adjustmentAmount, balanceLabel, balanceLabelFor, csvCell, ledgerTypeVariant, outstandingOnOrder, paymentStatusFor, poActions, poPaymentLabel, signedPercent, suppliersCsv, toCsv, verdictVariant } from "./purchasing-helpers";
+import { adjustmentAmount, balanceLabel, balanceLabelFor, csvCell, ledgerTypeVariant, moneyPerUnit, outstandingOnOrder, paymentStatusFor, poActions, poPaymentLabel, signedPercent, suppliersCsv, toCsv, verdictVariant } from "./purchasing-helpers";
 import type { SupplierRow } from "@/lib/types";
 
 describe("supplier balance label", () => {
@@ -104,5 +104,14 @@ describe("CSV export", () => {
     expect(signedPercent(12.34)).toBe("+12.3%");
     expect(signedPercent(-4)).toBe("-4.0%");
     expect(signedPercent(null)).toBe("-");
+  });
+});
+
+describe("moneyPerUnit", () => {
+  it("keeps the paisa of a price per gram or ml (price history read Rs 0 / ml)", () => {
+    expect(moneyPerUnit("45.2", "g")).toBe("Rs 0.452 / g");
+    expect(moneyPerUnit(0.4, "ml")).toBe("Rs 0.004 / ml");
+    expect(moneyPerUnit(70_000, "kg")).toBe("Rs 700 / kg");
+    expect(moneyPerUnit(null, "g")).toBe("-");
   });
 });

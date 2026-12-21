@@ -36,6 +36,23 @@ RSpec.describe "Stock", type: :request do
     expect(response).to have_http_status(:unprocessable_content)
   end
 
+  it "values only the sections of the branch being viewed (Stock in Hand listed every branch's Kitchen and Warehouse)" do
+    s = seed_stock!
+    other = within(biz) { Branch.create!(name: "Second") }
+    within(biz) do
+      StockSection.ensure_system!(other)
+      Stock::Posting.post!(Stock::Posting.create!({ kind: "receive", to_section_id: s[:kitchen].id }, lines: [ { stock_item_id: s[:buns].id, quantity: 10, unit_cost_minor: 2_000 } ], actor: owner, branch: branch), actor: owner)
+    end
+    get "/api/v1/stock/valuation", headers: headers
+    expect(response).to have_http_status(:ok), response.body
+    expect(json[:data].map { |r| r[:section][:id] }).to match_array([ s[:kitchen].id, s[:store].id ])
+    expect(json[:data].sum { |r| r[:value_minor] }).to eq(20_000)
+    get "/api/v1/stock/valuation", headers: headers.merge("X-Branch-Id" => other.id)
+    expect(response).to have_http_status(:ok), response.body
+    expect(json[:data].map { |r| r[:section][:id] }).to match_array(within(biz) { StockSection.where(branch_id: other.id).pluck(:id) })
+    expect(json[:data].sum { |r| r[:value_minor] }).to eq(0)
+  end
+
   it "receives stock with weighted average cost, transfers, wastes below zero, and refuses manual moves below zero" do
     s = seed_stock!
     api_post "/api/v1/stock_documents", { kind: "receive", to_section_id: s[:store].id, invoice_ref: "INV-1", post: true,

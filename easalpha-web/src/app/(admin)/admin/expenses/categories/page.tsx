@@ -12,7 +12,7 @@ export default function ExpenseCategoriesPage() {
       <PageHeader icon={Layers} title="Expense categories" description="Two levels: a category and its sub-categories. Reports group by the top level." actions={
         <Link href="/admin/expenses"><Button variant="secondary"><ArrowLeft className="h-4 w-4" /> Expenses</Button></Link>
       } />
-      <ExpenseCategoriesManager />
+      <ExpenseCategoriesManager intro={false} />
     </>
   );
 }

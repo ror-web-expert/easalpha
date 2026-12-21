@@ -2,7 +2,7 @@
 // Kept free of React so they can be unit tested.
 import type { BadgeVariant } from "@/components/ui";
 import type { PoPaymentStatus, PriceVerdict, PurchaseOrderStatus, SupplierBalanceLabel, SupplierLedgerType, SupplierRow } from "@/lib/types";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, formatUnitPrice } from "@/lib/money";
 
 // ---- Supplier balance direction (SPEC: To Pay, To Receive, Settled) ----
 export function balanceLabelFor(balanceMinor: number): SupplierBalanceLabel {
@@ -151,7 +151,7 @@ export function downloadText(filename: string, text: string, mime = "text/csv;ch
 export function moneyPerUnit(minorPerBase: string | number | null | undefined, unitCode: string | null | undefined): string {
   const n = Number(minorPerBase ?? 0);
   if (!n) return "-";
-  return `${formatMoney(Math.round(n))} / ${unitCode ?? "unit"}`;
+  return `${formatUnitPrice(n)} / ${unitCode ?? "unit"}`;
 }
 export function signedPercent(v: number | null | undefined): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return "-";

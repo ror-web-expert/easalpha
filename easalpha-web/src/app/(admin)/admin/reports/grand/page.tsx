@@ -3,16 +3,16 @@ import { useState } from "react";
 import { FileSpreadsheet } from "lucide-react";
 import type { GrandReportFull } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { isoDay } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
-import { Cards, type DateRange } from "@/components/admin/page";
+import { Cards, type DateRange, useBusinessToday } from "@/components/admin/page";
 import { ReportShell, ShareBar, useReport } from "@/components/admin/report-shell";
 import { GrandSections } from "@/components/admin/report-sections";
 import { methodTotalsText, pctOf } from "@/components/admin/report-helpers";
 import { Badge, Card, CardBody, CardHeader, CardTitle, EmptyRow, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 
 export default function GrandReportPage() {
-  const [range, setRange] = useState<DateRange>({ from: isoDay(), to: isoDay() });
+  const today = useBusinessToday();
+  const [range, setRange] = useState<DateRange>({ from: today, to: today });
   const q = useReport<GrandReportFull>("grand", range);
   const g = q.data;
   const s = g?.spec;

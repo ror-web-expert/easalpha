@@ -7,13 +7,13 @@ import { useCan } from "@/store/auth";
 import { api } from "@/lib/api";
 import type { Customer, CustomerGroup, CustomerInsights } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { formatDateTime } from "@/lib/dates";
+import { formatDate, formatDateTime } from "@/lib/dates";
 import { usePagedList, useDebounced } from "@/lib/hooks";
 import { useModules } from "@/lib/modules";
-import { Cards, FilterBar, LoadMore, PageHeader, SearchInput } from "@/components/admin/page";
+import { Cards, FilterBar, LoadMore, PageHeader, SearchInput, useBusinessToday } from "@/components/admin/page";
 import { useAction, useList } from "@/components/admin/crud";
 import { balanceLabel, balanceVariant, customerSourceLabel, customerStatusLabel, customerStatusVariant } from "@/components/admin/marketing-helpers";
-import { DuplicateWarning, usePinRetry, KhataLimitField, useBusinessToday } from "@/components/admin/customer-accounts";
+import { DuplicateWarning, usePinRetry, KhataLimitField } from "@/components/admin/customer-accounts";
 import { cleanPhone, effectiveDay, isFutureDay, khataLimitError, openingAmount } from "@/components/admin/customer-accounts-helpers";
 import { Badge, Button, Checkbox, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Tabs, Textarea } from "@/components/ui";
 
@@ -130,7 +130,7 @@ export default function CustomersPage() {
                 <TD right>{c.orders_count}</TD>
                 <TD right>{formatMoney(c.net_spent_minor)}</TD>
                 {khata ? <TD right><span className={c.balance_minor > 0 ? "font-medium text-danger" : "text-fg-secondary"}>{c.balance_minor ? formatMoney(Math.abs(c.balance_minor)) : ""}</span> <Badge variant={balanceVariant(c.balance_minor)}>{balanceLabel(c.balance_minor)}</Badge></TD> : null}
-                <TD className="text-fg-secondary">{c.last_order_at ? formatDateTime(c.last_order_at) : "-"}</TD>
+                <TD className="whitespace-nowrap text-fg-secondary" title={c.last_order_at ? formatDateTime(c.last_order_at) : undefined}>{c.last_order_at ? formatDate(c.last_order_at) : "-"}</TD>
                 <TD right>
                   {c.is_walk_in ? null : c.status === "pending_approval" ? (
                     <Button size="sm" variant="soft" loading={approve.isPending && busyRow === c.id} onClick={() => { setBusyRow(c.id); approve.mutate(c.id, { onSettled: () => setBusyRow(null) }); }}><Check className="h-4 w-4" /> Approve</Button>

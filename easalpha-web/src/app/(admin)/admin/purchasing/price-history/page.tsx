@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { LineChart } from "lucide-react";
 import { api } from "@/lib/api";
 import type { PriceHistoryReport } from "@/lib/types";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, formatUnitPrice } from "@/lib/money";
 import { daysAgo, formatDate, isoDay } from "@/lib/dates";
 import { formatBaseQty } from "@/lib/units";
 import { useDebounced } from "@/lib/hooks";
@@ -55,7 +55,7 @@ export default function PurchasePriceHistoryPage() {
                 <TD right><div>{formatBaseQty(row.bought_qty, row.unit_code)}</div><div className="text-xs text-fg-muted">{row.purchases} purchase{row.purchases === 1 ? "" : "s"}</div></TD>
                 <TD right className="font-medium">{formatMoney(row.spent_minor)}</TD>
                 <TD right>{moneyPerUnit(row.paid_avg_minor_per_base, row.unit_code)}</TD>
-                <TD right><div>{formatMoney(row.last_price.unit_cost_minor)} / {row.last_price.unit_code ?? row.unit_code}</div><div className="text-xs text-fg-muted">{formatDate(row.last_price.on)}{row.last_price.supplier ? ` · ${row.last_price.supplier}` : ""}</div></TD>
+                <TD right><div>{formatUnitPrice(row.last_price.unit_cost_minor)} / {row.last_price.unit_code ?? row.unit_code}</div><div className="text-xs text-fg-muted">{formatDate(row.last_price.on)}{row.last_price.supplier ? ` · ${row.last_price.supplier}` : ""}</div></TD>
                 <TD right className="text-fg-secondary">{moneyPerUnit(row.avg_cost_minor_per_base, row.unit_code)}</TD>
                 <TD right className={row.difference_percent === null ? "text-fg-muted" : Math.abs(row.difference_percent) >= 20 ? "font-medium text-danger" : ""}>{signedPercent(row.difference_percent)}</TD>
                 <TD><Badge variant={verdictVariant(row.verdict)}>{row.verdict_text}</Badge></TD>
