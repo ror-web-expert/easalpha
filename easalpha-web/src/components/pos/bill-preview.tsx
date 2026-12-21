@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Printer } from "lucide-react";
 import type { Cart } from "@/store/cart";
 import { buildLocalReceipt, cartToLocal } from "@/lib/pos-actions";
-import { printJob, receiptLines, receiptSettings } from "@/lib/print";
+import { printJob, receiptLines, receiptSettings, toastPrintFailed } from "@/lib/print";
 import { useCatalogStore } from "@/store/catalog";
 import { toast } from "@/store/toast";
 import { Button, Dialog } from "@/components/ui";
@@ -29,7 +29,7 @@ export function BillPreviewDialog({ open, onClose, cart }: { open: boolean; onCl
     setPrinting(true);
     const r = await printJob({ role: "receipt", lines: receiptLines(receipt, { settings }) }, { settings });
     setPrinting(false);
-    if (!r.ok) toast.error("Could not print", r.error);
+    if (!r.ok) toastPrintFailed("Could not print", r);
     else toast.success("Bill printed");
   };
   return (

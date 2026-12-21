@@ -10,7 +10,7 @@ import { ReviewCard } from "./review-card";
 import { toast } from "@/store/toast";
 import { isOnline } from "@/lib/sync";
 import { useCatalogStore } from "@/store/catalog";
-import { printJob, receiptLines, receiptSettings, orderSlipLines } from "@/lib/print";
+import { printJob, receiptLines, receiptSettings, orderSlipLines, toastPrintFailed } from "@/lib/print";
 import { settingBool } from "@/lib/pos-rules";
 import { useRouter } from "next/navigation";
 
@@ -28,7 +28,7 @@ export function ReceiptDialog({ receipt, change, onClose, onNew, offline }: { re
     const o = receipt.order;
     const items = receipt.lines.map((l) => ({ quantity: Number(l.quantity) || 0, name: l.name, notes: l.notes, modifiers: l.modifiers }));
     const r = await printJob({ role: "kitchen", lines: orderSlipLines({ label: o.label, order_type: o.order_type, table_code: o.table, waiter_name: o.waiter, cashier_name: o.cashier, guest_name: o.guest_name, customer_name: o.customer?.name ?? null }, items, { settings, businessName: receipt.business?.name }) }, { settings });
-    if (!r.ok) toast.error("Could not print the slip", r.error);
+    if (!r.ok) toastPrintFailed("Could not print the slip", r);
   };
   // Desktop app -> print server -> browser dialog (src/lib/print.ts); all three print the same fixed-width lines.
   const print = async () => {
@@ -36,7 +36,7 @@ export function ReceiptDialog({ receipt, change, onClose, onNew, offline }: { re
     setPrinting(true);
     const r = await printJob({ role: "receipt", lines: receiptLines(receipt, { settings }) }, { settings });
     setPrinting(false);
-    if (!r.ok) { toast.error("Could not print", r.error); return; }
+    if (!r.ok) { toastPrintFailed("Could not print", r); return; }
     if (isOnline()) api(`/orders/${receipt.order.id}/receipt/printed`, { method: "POST", auth: "pos" }).catch(() => {});
   };
   const send = async () => {

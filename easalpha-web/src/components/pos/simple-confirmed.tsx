@@ -8,10 +8,9 @@ import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import type { Receipt } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { toast } from "@/store/toast";
 import { useCatalogStore } from "@/store/catalog";
 import { useDeviceStore } from "@/store/device";
-import { printJob, receiptLines, orderSlipLines, type SlipItem, type SlipOrder } from "@/lib/print";
+import { printJob, receiptLines, orderSlipLines, type SlipItem, type SlipOrder, toastPrintFailed } from "@/lib/print";
 import { SimplePill, typeBadgeClass, typeLabel } from "./simple-chrome";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +31,8 @@ export interface ConfirmedInfo {
   slip: { o: SlipOrder; items: SlipItem[] };
   /** Whether the order slip already went to the printer when the order was placed. */
   slipPrinted: boolean;
+  /** That slip did not print (the error toast says why): the page says so instead of "sent to the printer". */
+  slipFailed?: boolean;
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -45,16 +46,21 @@ export function SimpleConfirmed({ info, onNew }: { info: ConfirmedInfo; onNew: (
   const settings = business?.settings;
   const currency = business?.currency;
   const [printing, setPrinting] = useState(false);
+  // Print slip again here overrides what happened when the order was placed.
+  const [slipAgain, setSlipAgain] = useState<"ok" | "failed" | null>(null);
+  const slipFailed = slipAgain ? slipAgain === "failed" : !!info.slipFailed;
+  const slipSent = slipAgain ? slipAgain === "ok" : info.slipPrinted && !info.slipFailed;
   const printReceipt = async () => {
     if (!info.receipt) return;
     setPrinting(true);
     const r = await printJob({ role: "receipt", lines: receiptLines(info.receipt, { settings }) }, { settings });
     setPrinting(false);
-    if (!r.ok) toast.error("Could not print", r.error);
+    if (!r.ok) toastPrintFailed("Could not print", r);
   };
   const printSlip = async () => {
     const r = await printJob({ role: "kitchen", lines: orderSlipLines(info.slip.o, info.slip.items, { settings, businessName: business?.name }) }, { settings });
-    if (!r.ok) toast.error("Could not print the slip", r.error);
+    if (r.via !== "browser") setSlipAgain(r.ok ? "ok" : "failed");
+    if (!r.ok) toastPrintFailed("Could not print the slip", r);
   };
   // F1 and Escape start the next order, as the till's keys do everywhere else.
   useEffect(() => {
@@ -71,14 +77,15 @@ export function SimpleConfirmed({ info, onNew }: { info: ConfirmedInfo; onNew: (
           <div className="text-[17px] font-bold leading-tight">{business?.name ?? "EasAlpha"}</div>
           <div className="text-[13px] text-white/70">{[device?.name, "EasAlpha"].filter(Boolean).join(" · ")}</div>
         </div>
-        {info.slipPrinted ? <SimplePill className="ml-auto bg-teal-100 px-3.5 py-2 text-teal-800">Order slip sent to the printer</SimplePill> : null}
+        {slipFailed ? <SimplePill className="ml-auto bg-rose-100 px-3.5 py-2 text-rose-800">Order slip not printed</SimplePill>
+          : slipSent ? <SimplePill className="ml-auto bg-teal-100 px-3.5 py-2 text-teal-800">Order slip sent to the printer</SimplePill> : null}
       </header>
       <main className="flex flex-1 items-center justify-center overflow-y-auto p-6">
         <div className="flex w-full max-w-[460px] flex-col items-center gap-4 rounded-3xl border border-border bg-high p-7">
           <span className="grid h-[68px] w-[68px] place-items-center rounded-full bg-success-soft text-success-ink"><Check className="h-9 w-9" strokeWidth={2.4} /></span>
           <div className="text-center">
             <h1 className="text-[26px] font-bold">Order confirmed</h1>
-            <p className="mt-1.5 text-[15px] text-fg-secondary">{info.offline ? "Saved on this till; it syncs when the connection returns." : info.slipPrinted ? "The order is placed and the slip is printing." : "The order is placed."}</p>
+            <p className="mt-1.5 text-[15px] text-fg-secondary">{info.offline ? "Saved on this till; it syncs when the connection returns." : slipFailed ? "The order is placed, but its slip did not print. Fix the printer, then press Print slip again." : slipSent ? "The order is placed and the slip is printing." : "The order is placed."}</p>
           </div>
           <div className="w-full rounded-[18px] bg-pos-bar p-4 text-center text-white">
             <div className="text-xs font-bold tracking-[0.08em] text-white/70">TOKEN NUMBER</div>

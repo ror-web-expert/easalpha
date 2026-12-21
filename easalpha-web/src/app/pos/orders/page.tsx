@@ -12,6 +12,8 @@ import { useBarcodeScanner, playScanTone } from "@/components/pos/scanner";
 import { isOnline } from "@/lib/sync";
 import type { Order } from "@/lib/types";
 import { businessDayFor } from "@/lib/business-day";
+import { inView, OPEN_STATUSES, orderView, type OrderView } from "@/lib/order-views";
+import { useStaffStore } from "@/store/staff";
 import { useDeviceStore, usePosCan } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { useCustomerStore } from "@/store/customers";
@@ -23,7 +25,7 @@ import { formatMoney } from "@/lib/money";
 import { lineAmount } from "@/lib/pricing";
 import { formatDateTime, formatTime } from "@/lib/dates";
 import { cn, titleCase, uuid } from "@/lib/utils";
-import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, type SlipItem } from "@/lib/print";
+import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, type SlipItem, toastPrintFailed } from "@/lib/print";
 import { PosShell } from "@/components/pos/shell";
 import { SimpleHeader, SimplePill, statusBadge, typeBadgeClass, typeLabel } from "@/components/pos/simple-chrome";
 import { settingBool } from "@/lib/pos-rules";
@@ -33,7 +35,7 @@ import { useApproval } from "@/components/approval";
 import { Badge, Button, Dialog, Field, Input, MoneyInput, Select, Tabs, orderStatusVariant, orderTypeVariant, paymentStatusVariant } from "@/components/ui";
 import { toast } from "@/store/toast";
 
-const OPEN = ["draft", "held", "placed", "preparing", "ready", "served", "dispatched"];
+const OPEN = OPEN_STATUSES;
 const VOID_REASONS = ["Customer left", "Wrong order", "Duplicate", "Kitchen error", "Test order"];
 
 /** A sale the server refused is not paid money of the business: it reads Rejected, never "Paid · Paid" beside it (QA K10). */
@@ -54,6 +56,13 @@ function khataPayers(o: LocalOrder | null): { id: string; name: string; amount_m
   return [...out.values()];
 }
 const settledRow = (o: LocalOrder) => ["paid", "closed", "refunded"].includes(o.status) && !rejected(o);
+/**
+ * Whether an order is under the chosen state. The simple till's views (lib/order-views, linked from its Home) keep an
+ * order completed unpaid out of Paid; the classic Paid tab lists every completed order, as it always has.
+ */
+const inTab = (o: LocalOrder, tab: OrderView, simple: boolean) => (!simple && tab === "paid" ? settledRow(o) : inView(o, tab));
+/** The simple list's empty line for each state. */
+const EMPTY_VIEW: Record<OrderView, string> = { open: "No open orders", preparing: "No orders being prepared", unpaid: "No unpaid orders", paid: "No paid orders", all: "Nothing here" };
 /**
  * What an order is called here: its label, or, for one the server never numbered (a draft or a held order saved online
  * is "draft" there), its state and time, so held orders can be told apart (QA T13).
@@ -88,10 +97,11 @@ function OrdersScreen() {
   const [typeF, setTypeF] = useState("all");
   const [cashierF, setCashierF] = useState("all");
   const [rows, setRows] = useState<LocalOrder[]>([]);
-  const [tab, setTab] = useState<"open" | "paid" | "all">(params.get("held") ? "open" : "open");
+  // ?show= and ?waiter= come from the simple Home's quick actions and its Waiters screen.
+  const [tab, setTab] = useState<OrderView>(() => orderView(params.get("show")));
   const [q, setQ] = useState("");
   // The waiter chips over the Open tab (docs/WAITER-ORDERS-PLAN-2026-12.md): the next round is added to the waiter's own order.
-  const [waiter, setWaiter] = useState<string | null>(null);
+  const [waiter, setWaiter] = useState<string | null>(() => params.get("waiter"));
   const [sel, setSel] = useState<LocalOrder | null>(null);
   const [voidOpen, setVoidOpen] = useState(false);
   // id: one refund id per opening of the dialog, sent with every try (web-till#5).
@@ -150,7 +160,8 @@ function OrdersScreen() {
   // ?receipt= comes from a scan on the sell screen; anything not shaped like a receipt number is ignored, not searched.
   useEffect(() => { if (linked) { if (isReceiptNumber(linked)) void openByReceipt(linked); router.replace("/pos/orders"); } }, [linked, openByReceipt, router]);
 
-  const filtered = rows.filter((o) => (tab === "open" ? OPEN.includes(o.status) : tab === "paid" ? settledRow(o) : true)).filter((o) => tab !== "open" || !waiter || o.waiter_id === waiter)
+  // The classic chips filter the Open tab only; the simple screen's waiter list filters every state.
+  const filtered = rows.filter((o) => inTab(o, tab, simple)).filter((o) => !waiter || (!simple && tab !== "open") || o.waiter_id === waiter)
     .filter((o) => typeF === "all" || o.order_type === typeF).filter((o) => cashierF === "all" || (o.cashier_name ?? "") === cashierF)
     .filter((o) => !q || o.label.toLowerCase().includes(q.toLowerCase()) || (o.till_serial ?? "").toLowerCase().includes(q.toLowerCase()) || (o.customer_name ?? "").toLowerCase().includes(q.toLowerCase()) || (o.table_code ?? "").toLowerCase().includes(q.toLowerCase()) || (o.waiter_name ?? "").toLowerCase().includes(q.toLowerCase()));
   // ?focus=<id>: the confirmation page's "View order" lands on that order, whichever tab it lives under.
@@ -162,11 +173,14 @@ function OrdersScreen() {
   }, [focus, rows, router]);
   // Simple mode: the newest order starts selected, as the screen design shows (a list is never beside an empty pane).
   useEffect(() => { if (simple && !sel && !focus && filtered.length) setSel(filtered[0]); }, [simple, sel, focus, filtered]);
+  // Classic: the waiters with open orders. Simple: the waiters with orders under the chosen state, counted there, and
+  // always the one picked (from the Waiters screen), so the list never shows a waiter other than the one filtered on.
   const waiters = useMemo(() => {
     const m = new Map<string, { id: string; name: string; count: number }>();
-    rows.filter((o) => OPEN.includes(o.status) && o.waiter_id).forEach((o) => { const e = m.get(o.waiter_id!) ?? { id: o.waiter_id!, name: o.waiter_name ?? "Waiter", count: 0 }; e.count++; m.set(o.waiter_id!, e); });
+    rows.filter((o) => o.waiter_id && (simple ? inTab(o, tab, true) : OPEN.includes(o.status))).forEach((o) => { const e = m.get(o.waiter_id!) ?? { id: o.waiter_id!, name: o.waiter_name ?? "Waiter", count: 0 }; e.count++; m.set(o.waiter_id!, e); });
+    if (simple && waiter && !m.has(waiter)) m.set(waiter, { id: waiter, name: rows.find((o) => o.waiter_id === waiter)?.waiter_name ?? useStaffStore.getState().staff.find((s) => s.id === waiter)?.name ?? "Waiter", count: 0 });
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [rows]);
+  }, [rows, simple, tab, waiter]);
   const cashiers = useMemo(() => [...new Set(rows.map((o) => o.cashier_name).filter((x): x is string => !!x))].sort(), [rows]);
   const openTotal = rows.filter((o) => OPEN.includes(o.status)).reduce((s, o) => s + o.total_minor, 0);
   // A paid order the server rejected (day locked, product archived) is not money the business has: it stays listed
@@ -205,7 +219,7 @@ function OrdersScreen() {
       toast.success(`${orderName(r.local)} completed`);
       setSel(null);
       // Simple mode: the payment slip prints by itself on completion (07-slips.html, slip 3).
-      if (simple && hasPrinter(settings)) void printJob({ role: "receipt", lines: paymentSlipLines(r.receipt, { settings }) }, { settings }).then((res) => { if (!res.ok) toast.error("Could not print the payment slip", res.error); });
+      if (simple && hasPrinter(settings)) void printJob({ role: "receipt", lines: paymentSlipLines(r.receipt, { settings }) }, { settings }).then((res) => { if (!res.ok) toastPrintFailed("Could not print the payment slip", res); });
       setReceipt(r.receipt);
       reload();
     } catch (e) { toast.error("Could not complete", errorMessage(e)); }
@@ -239,7 +253,7 @@ function OrdersScreen() {
       // With the desktop app or a print server the duplicate goes straight to the printer; in a plain browser the dialog's Print button is the way.
       if (hasPrinter(settings)) {
         const res = await printJob({ role: "receipt", lines: receiptLines(r, { settings }) }, { settings });
-        if (!res.ok) toast.error("Could not print", res.error);
+        if (!res.ok) toastPrintFailed("Could not print", res);
       }
     } catch (e) { toast.error("No receipt", errorMessage(e)); }
   };
@@ -257,7 +271,7 @@ function OrdersScreen() {
     const head = { label: o.label && o.label !== "draft" ? o.label : null, order_type: o.order_type, table_code: o.table_code, waiter_name: o.waiter_name, cashier_name: o.cashier_name, guest_name: o.guest_name, customer_name: o.customer_name };
     const items = addons.length ? addons : lines;
     const r = await printJob({ role: "kitchen", lines: orderSlipLines(head, toSlipItems(items), { settings, businessName, addon: addons.length > 0, totalItems: lines.reduce((s2, l) => s2 + l.quantity, 0) }) }, { settings });
-    if (!r.ok) toast.error("Could not print the slip", r.error);
+    if (!r.ok) toastPrintFailed("Could not print the slip", r);
   };
   /** The Order history cards: placed with its first items, then each add-on round, from the lines' own times. */
   const history = (o: LocalOrder): { at: string; text: string; addon: boolean }[] => {
@@ -284,7 +298,7 @@ function OrdersScreen() {
   if (simple) {
     const selLines = sel ? activeLines(sel) : [];
     const pb = sel ? payBadge(sel) : null;
-    const sb = sel ? (rejected(sel) ? { label: "Rejected", className: "bg-red-100 text-red-800" } : statusBadge(sel.status)) : null;
+    const sb = sel ? (rejected(sel) ? { label: "Rejected", className: "bg-red-100 text-red-800" } : statusBadge(sel.status, sel.payment_status)) : null;
     return (
       <div className="flex h-dvh flex-col bg-page text-fg">
         <SimpleHeader back="/pos/home" backLabel="Home" title="Orders" subtitle={`${day === today ? "Today" : day} · ${openCount} open order${openCount === 1 ? "" : "s"}`}
@@ -309,7 +323,7 @@ function OrdersScreen() {
             <div className="flex flex-wrap gap-1.5">
               <input type="date" value={day} max={today} onChange={(e) => setDay(e.target.value || today)} aria-label="Business day" className={cn(filterBtn, "flex-[1_1_120px]")} />
               <select value={tab} onChange={(e) => setTab(e.target.value as typeof tab)} aria-label="Order state" className={cn(filterBtn, "flex-[1_1_90px]")}>
-                <option value="open">Open</option><option value="paid">Paid</option><option value="all">All</option>
+                <option value="open">Open</option><option value="preparing">Preparing</option><option value="unpaid">Unpaid</option><option value="paid">Paid</option><option value="all">All</option>
               </select>
               <select value={cashierF} onChange={(e) => setCashierF(e.target.value)} aria-label="Cashier" className={cn(filterBtn, "flex-[1_1_90px]")}>
                 <option value="all">All cashiers</option>
@@ -321,7 +335,7 @@ function OrdersScreen() {
               </select>
             </div>
             {filtered.map((o) => {
-              const b = rejected(o) ? { label: "Rejected", className: "bg-red-100 text-red-800" } : statusBadge(o.status);
+              const b = rejected(o) ? { label: "Rejected", className: "bg-red-100 text-red-800" } : statusBadge(o.status, o.payment_status);
               const current = sel?.id === o.id;
               return (
                 <button key={o.id} type="button" aria-current={current} onClick={() => setSel(o)}
@@ -338,7 +352,7 @@ function OrdersScreen() {
                 </button>
               );
             })}
-            {!filtered.length ? <div className="rounded-2xl border border-border bg-high py-12 text-center text-fg-muted">{tab === "open" ? "No open orders" : "Nothing here"}</div> : null}
+            {!filtered.length ? <div className="rounded-2xl border border-border bg-high py-12 text-center text-fg-muted">{EMPTY_VIEW[tab]}</div> : null}
           </nav>
           <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-4 rounded-[20px] border border-border bg-high p-5">
             {!sel ? <div className="py-24 text-center text-fg-muted">Pick an order on the left.</div> : <>

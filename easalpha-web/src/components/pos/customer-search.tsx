@@ -10,8 +10,9 @@ import { formatMoney } from "@/lib/money";
 import { customerDetails, readRecentCustomers, rememberRecentCustomer, searchReady, type RecentCustomer } from "@/lib/pos-customers";
 import { searchCachedCustomers, type CachedCustomer } from "@/lib/offline-customers";
 import { useCustomerStore } from "@/store/customers";
-import { Badge, Button } from "@/components/ui";
+import { Badge } from "@/components/ui";
 import { cn } from "@/lib/utils";
+import { avatarTint, initials } from "./simple-chrome";
 
 /**
  * The till's customer search: one box for a name or a number (phone, khata no., roll no., room, guardian's phone),
@@ -71,17 +72,18 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
   const row = (c: Customer | RecentCustomer | CachedCustomer, i: number) => (
     <li key={c.id}>
       <button type="button" role="option" aria-selected={i === active} onClick={() => pick(c)} onMouseEnter={() => setActive(i)}
-        className={cn("flex min-h-16 w-full items-center gap-3 rounded-xl border px-3.5 py-2 text-left transition-colors", i === active ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary-soft text-base font-bold uppercase text-primary-ink">{c.name.trim().charAt(0) || "?"}</span>
+        className={cn("flex min-h-16 w-full items-center gap-3 rounded-2xl border px-3.5 py-2 text-left transition-colors", i === active ? "border-pos-bar bg-blue-50" : "border-border bg-high hover:bg-page")}>
+        <span className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm font-bold", avatarTint(c.id))}>{initials(c.name)}</span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-base font-semibold">{c.name}</span>
+          <span className="block truncate text-base font-bold">{c.name}</span>
           <span className="block truncate text-sm text-fg-secondary">
             {customerDetails(c as Customer) || "No phone"}
             {c.last_order_at ? <span className="text-fg-muted"> · last order {formatDate(c.last_order_at)}</span> : c.orders_count ? <span className="text-fg-muted"> · {c.orders_count} orders</span> : null}
           </span>
         </span>
         {c.status !== "active" ? <Badge variant="danger">{c.status.replace("_", " ")}</Badge> : null}
-        {c.balance_minor > 0 ? <Badge variant="warning">owes {formatMoney(c.balance_minor)}</Badge> : c.balance_minor < 0 ? <Badge variant="success">{formatMoney(-c.balance_minor)} advance</Badge> : null}
+        {c.balance_minor > 0 ? <span className="shrink-0 rounded-full bg-red-100 px-2.5 py-1 text-xs font-bold text-red-800">owes {formatMoney(c.balance_minor)}</span>
+          : c.balance_minor < 0 ? <span className="shrink-0 rounded-full bg-green-100 px-2.5 py-1 text-xs font-bold text-green-800">{formatMoney(-c.balance_minor)} advance</span> : null}
       </button>
     </li>
   );
@@ -121,7 +123,7 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
         <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-fg-secondary" />
         <input value={q} onChange={(e) => { setQ(e.target.value); setEnterFor(null); }} autoFocus={autoFocus} aria-label="Search customers"
           placeholder="Name or number"
-          className="h-13 w-full rounded-full border-2 border-border bg-card pl-12 pr-12 text-base placeholder:text-fg-muted transition-colors focus:border-primary focus:outline-none"
+          className="h-13 w-full rounded-2xl border-2 border-border bg-page pl-12 pr-12 text-base placeholder:text-fg-muted transition-colors focus:border-pos-bar focus:bg-high focus:outline-none"
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") { e.preventDefault(); setActive((i) => Math.max(0, Math.min(i + 1, listed.length - 1))); }
             if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
@@ -162,9 +164,13 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
           <div className="text-[13px] text-fg-muted">Up and Down to move, Enter to pick, Esc to close.</div>
         </> : null
       ) : onAddNew ? (
-        <Button type="button" variant={noMatch ? "primary" : "secondary"} className="w-full" size="lg" onClick={() => onAddNew(q.trim())}>
-          <UserPlus className="h-4 w-4" /> {q.trim() ? `Add “${q.trim()}” as a new customer` : "New customer"}
-        </Button>
+        // A dashed tile with a green chip: one tap to a new customer; orange when nothing matched what was typed.
+        <button type="button" onClick={() => onAddNew(q.trim())}
+          className={cn("flex min-h-14 w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed px-4 text-[15px] font-bold transition",
+            noMatch ? "border-cta bg-orange-50 text-orange-900 hover:bg-orange-100" : "border-border-strong bg-high text-fg hover:border-pos-bar hover:bg-page")}>
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-green-100 text-green-800"><UserPlus className="h-4.5 w-4.5" /></span>
+          {q.trim() ? `Add “${q.trim()}” as a new customer` : "New customer"}
+        </button>
       ) : null}
     </div>
   );

@@ -2,10 +2,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bike, LayoutGrid, ListOrdered, Megaphone, MonitorPlay, QrCode, BarChart3, ShoppingCart, Wallet } from "lucide-react";
+import { Bike, ChefHat, CircleCheck, HandCoins, ListOrdered, Megaphone, MonitorPlay, QrCode, ShoppingCart, Users, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { type LocalOrder } from "@/lib/db";
 import { listLocalOrders, refreshOrdersFromServer } from "@/lib/pos-actions";
+import { amountDue, isPaidUp, isPreparing, OPEN_STATUSES, owesMoney } from "@/lib/order-views";
 import { businessDayFor } from "@/lib/business-day";
 import { settingBool } from "@/lib/pos-rules";
 import { useDeviceStore, usePosCan } from "@/store/device";
@@ -16,19 +17,22 @@ import { SimpleHomeHeader, SimplePill, statusBadge, typeBadgeClass, typeLabel } 
 
 // Simple mode Home (docs/simple-mode/screens/01-home.html): after the PIN the cashier lands here. One big New Order
 // tile (F1), the day's active orders as a table, and the quick actions. Off-switch or classic mode: /pos.
+//
+// Changed at the owner's request, 22 Dec 2026: the table shows five orders and scrolls for the rest; the quick actions
+// lead with the order states a cashier checks all day (Preparing, Unpaid, Paid, by waiter), each with its count.
+// Reports and More (the admin panel) left the till; Expenses became "Shift & cash", the till's only way to its shift
+// (pay-outs, cash count, closing).
 
-const OPEN = ["draft", "held", "placed", "preparing", "ready", "served", "dispatched"];
+const OPEN = OPEN_STATUSES;
 
 /** The quick actions row, with the soft colour tokens.css gives each one. Every target already exists. */
 const ACTIONS: { label: string; href: string; icon: LucideIcon; tint: string; perms?: string[] }[] = [
   { label: "Orders", href: "/pos/orders", icon: ListOrdered, tint: "bg-blue-100 text-blue-800" },
   { label: "Kitchen display", href: "/kitchen", icon: MonitorPlay, tint: "bg-amber-100 text-amber-800" },
-  { label: "Expenses", href: "/pos/shift", icon: Wallet, tint: "bg-rose-100 text-rose-800" },
-  { label: "Reports", href: "/admin/reports", icon: BarChart3, tint: "bg-green-100 text-green-800" },
   { label: "Rider orders", href: "/pos/delivery", icon: Bike, tint: "bg-teal-100 text-teal-800" },
   { label: "QR orders", href: "/pos/qr", icon: QrCode, tint: "bg-violet-100 text-violet-800" },
   { label: "Marketing", href: "/pos/campaign", icon: Megaphone, tint: "bg-orange-100 text-orange-800", perms: ["MARKETING", "MARKETING_CAMPAIGN", "settings.manage"] },
-  { label: "More", href: "/admin", icon: LayoutGrid, tint: "bg-slate-200 text-slate-700" },
+  { label: "Shift & cash", href: "/pos/shift", icon: Wallet, tint: "bg-slate-200 text-slate-700" },
 ];
 
 function ago(iso: string): string {
@@ -49,23 +53,37 @@ function orderCell(o: LocalOrder): { title: string; context: string } {
   return { title, context: parts.join(" · ") || fallback };
 }
 
-const TH = "px-2 py-2 text-left text-xs font-semibold text-fg-muted border-b border-border";
-const TD = "px-2 py-3 border-b border-border/60";
+// Fixed row heights (header 36px, rows 64px) so the table's window holds exactly five orders: 36 + 5 × 64 = 356px.
+// The header stays put while the rows scroll under it.
+const TH = "sticky top-0 z-[1] h-9 bg-high px-2 py-2 text-left text-xs font-semibold text-fg-muted border-b border-border";
+const TD = "px-2 py-2 border-b border-border/60";
+const VISIBLE_ROWS = 5;
 
 export default function PosHomePage() {
   const router = useRouter();
   const branch = useDeviceStore((s) => s.branch);
   const settings = useCatalogStore((s) => s.catalog?.business.settings);
   const can = usePosCan();
-  const [orders, setOrders] = useState<LocalOrder[]>([]);
+  // The whole business day: the active orders for the table, and every order for the Preparing / Unpaid / Paid counts.
+  const [all, setAll] = useState<LocalOrder[]>([]);
   const day = businessDayFor(branch?.day_end_time);
   const simple = settingBool((settings ?? {}) as never, "pos.simple_mode", false);
 
   const load = useCallback(async () => {
     await refreshOrdersFromServer(day).catch(() => {});
-    const rows = await listLocalOrders(day);
-    setOrders(rows.filter((o) => OPEN.includes(o.status) && o.sync_status !== "rejected"));
+    // The local list cannot be read where IndexedDB is unavailable (some private windows): it stays as it was.
+    try { setAll(await listLocalOrders(day)); } catch {}
   }, [day]);
+  const orders = all.filter((o) => OPEN.includes(o.status) && o.sync_status !== "rejected");
+  const due = amountDue(all);
+  const waitersBusy = new Set(orders.map((o) => o.waiter_id).filter(Boolean)).size;
+  // The order states a cashier checks all day, each opening the Orders screen on that state (lib/order-views).
+  const STATES: { label: string; sub: string; count: number; href: string; icon: LucideIcon; tint: string; testid: string }[] = [
+    { label: "Preparing", sub: "In the kitchen", count: all.filter(isPreparing).length, href: "/pos/orders?show=preparing", icon: ChefHat, tint: "bg-amber-100 text-amber-800", testid: "state-preparing" },
+    { label: "Unpaid", sub: due > 0 ? `${formatMoney(due)} due` : "Nothing due", count: all.filter(owesMoney).length, href: "/pos/orders?show=unpaid", icon: HandCoins, tint: "bg-rose-100 text-rose-800", testid: "state-unpaid" },
+    { label: "Paid", sub: "Completed today", count: all.filter(isPaidUp).length, href: "/pos/orders?show=paid", icon: CircleCheck, tint: "bg-green-100 text-green-800", testid: "state-paid" },
+    { label: "Waiters", sub: waitersBusy === 1 ? "1 with open orders" : `${waitersBusy} with open orders`, count: waitersBusy, href: "/pos/waiters", icon: Users, tint: "bg-sky-100 text-sky-800", testid: "state-waiters" },
+  ];
   useEffect(() => { void load(); const t = setInterval(() => void load(), 30_000); return () => clearInterval(t); }, [load]);
   // The catalog loads a moment after the page: only an explicit "off" sends the cashier back to the sell screen.
   useEffect(() => { if (settings && !simple) router.replace("/pos"); }, [settings, simple, router]);
@@ -95,18 +113,18 @@ export default function PosHomePage() {
               <Link href="/pos/orders" className="ml-auto py-3 text-sm font-semibold text-fg underline underline-offset-4 hover:text-cta">View all orders</Link>
             </div>
             {orders.length ? (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[620px]">
+              <div data-testid="active-orders-scroll" className={cn("scrollbar-thin mt-1 overflow-auto", orders.length > VISIBLE_ROWS && "max-h-[357px] pr-1")}>
+                <table className="w-full min-w-[620px] border-separate border-spacing-0">
                   <thead><tr>
                     <th className={cn(TH, "w-[10%]")}>Token</th><th className={cn(TH, "w-[15%]")}>Type</th><th className={cn(TH, "w-[35%]")}>Order</th>
                     <th className={cn(TH, "w-[13%]")}>Time</th><th className={cn(TH, "w-[12%] text-right")}>Amount</th><th className={cn(TH, "w-[15%]")}>Status</th>
                   </tr></thead>
                   <tbody>
-                    {orders.slice(0, 6).map((o) => {
+                    {orders.map((o) => {
                       const cell = orderCell(o);
-                      const st = statusBadge(o.status);
+                      const st = statusBadge(o.status, o.payment_status);
                       return (
-                        <tr key={o.id} className="cursor-pointer hover:bg-page" onClick={() => router.push("/pos/orders")}>
+                        <tr key={o.id} className="h-16 cursor-pointer hover:bg-page" onClick={() => router.push(`/pos/orders?focus=${o.id}`)}>
                           <td className={cn(TD, "text-base font-bold tabular text-fg")}>{o.label}</td>
                           <td className={TD}><SimplePill className={typeBadgeClass(o.order_type)}>{typeLabel(o.order_type)}</SimplePill></td>
                           <td className={cn(TD, "text-sm")}><div className="truncate font-semibold text-fg">{cell.title}</div><div className="truncate text-[13px] text-fg-muted">{cell.context}</div></td>
@@ -124,6 +142,18 @@ export default function PosHomePage() {
         </section>
         <section aria-label="Quick actions" className="flex flex-col gap-3.5">
           <h2 className="text-center text-xl font-bold text-fg">Quick actions</h2>
+          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+            {STATES.map((s) => (
+              <Link key={s.label} href={s.href} data-testid={s.testid} className="flex min-h-[92px] items-center gap-3.5 rounded-[18px] border border-border bg-high px-4 py-3.5 transition hover:-translate-y-0.5 hover:border-primary/40">
+                <span className={cn("grid h-14 w-14 shrink-0 place-items-center rounded-2xl", s.tint)}><s.icon className="h-7 w-7" /></span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-base font-bold text-fg">{s.label}</span>
+                  <span className="block truncate text-[13px] text-fg-muted">{s.sub}</span>
+                </span>
+                <span className="text-[30px] font-bold leading-none tabular text-fg">{s.count}</span>
+              </Link>
+            ))}
+          </div>
           <div className="flex flex-wrap gap-4">
             {ACTIONS.filter((a) => !a.perms || can(...a.perms)).map((a) => (
               <Link key={a.label} href={a.href} className="flex flex-[1_1_130px] flex-col items-center gap-2.5 rounded-[18px] border border-border bg-high px-2.5 py-7 text-center transition hover:-translate-y-0.5 hover:border-primary/40">

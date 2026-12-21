@@ -14,7 +14,7 @@ import { useSyncStore } from "@/store/sync";
 import { useCustomerStore } from "@/store/customers";
 import { settingBool, allowedOrderTypes, confirmationPopup, customerRequired, directUnpaidAllowed, ORDER_TYPE_LABELS, orderTakerOptions, orderTakerRequired } from "@/lib/pos-rules";
 import { useStaffStore } from "@/store/staff";
-import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, type SlipItem, type SlipOrder } from "@/lib/print";
+import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, type SlipItem, type SlipOrder, toastPrintFailed } from "@/lib/print";
 import { formatMoney } from "@/lib/money";
 import { titleCase } from "@/lib/utils";
 import { customerDetails, rememberRecentCustomer, toCartCustomer } from "@/lib/pos-customers";
@@ -123,7 +123,6 @@ function SellScreen() {
   const needsPin = reopened && can("REQUIRE_PIN_FOR_ORDER_UPDATE");
   // SPEC "Direct Unpaid Orders": never for a reopened order.
   const unpaidOk = directUnpaidAllowed(settings, perms, staffType) && !reopened;
-  const unpaidLabel = cart.saved && !["draft", "held"].includes(cart.status) ? "Complete unpaid" : "Place unpaid";
   // Lines loaded from the server or an older cache carry no product discount; copy it from the catalog so totals match.
   const loadCart = useCallback((c: Parameters<typeof load>[0]) => load({ ...c, lines: attachDiscounts(c.lines, useCatalogStore.getState().catalog) }), [load]);
 
@@ -227,6 +226,8 @@ function SellScreen() {
   // Simple mode (docs/simple-mode/screens): the whole till swaps to the screen designs - the menu page, the
   // choose-size page, the payment page and the confirmation page are full screens of their own, never popups.
   const simple = settingBool(settings ?? {}, "pos.simple_mode", false);
+  // Simple mode's tile reads "Unpaid, pay later" (04-payment.html) and always keeps the order open.
+  const unpaidLabel = simple ? "Unpaid" : cart.saved && !["draft", "held"].includes(cart.status) ? "Complete unpaid" : "Place unpaid";
   const repeatOrder = (o: Order) => {
     const lines: CartLine[] = (o.items ?? []).filter((i) => i.status !== "cancelled").map((i) => {
       const p = catalog?.products.find((x) => x.id === i.product_id) ?? null;
@@ -394,7 +395,7 @@ function SellScreen() {
   };
   const printReceipt = async (r: Receipt) => {
     const res = await printJob({ role: "receipt", lines: receiptLines(r, { settings }) }, { settings });
-    if (!res.ok) toast.error("Could not print", res.error);
+    if (!res.ok) toastPrintFailed("Could not print", res);
   };
   /**
    * Simple mode phase 3 (docs/simple-mode): the waiter's order slip prints by itself when an order is placed, and an
@@ -405,7 +406,12 @@ function SellScreen() {
     if (!items.length || !settingBool(settings ?? {}, "kitchen_ticket_print", true) || !hasPrinter(settings)) return false;
     const o = { label, order_type: cart.order_type, table_code: cart.table_code, waiter_name: cart.waiter_name, guest_name: cart.guest_name || null, customer_name: cart.customer?.name ?? null, cashier_name: session?.user?.name ?? null };
     void printJob({ role: "kitchen", lines: orderSlipLines(o, items, { settings, businessName: catalog?.business.name, addon }) }, { settings })
-      .then((res) => { if (!res.ok) toast.error("Could not print the order slip", res.error); });
+      .then((res) => {
+        if (res.ok) return;
+        toastPrintFailed("Could not print the order slip", res);
+        // The confirmation page on screen for this order says the slip did not print, not "sent to the printer".
+        setConfirmed((c) => (c && c.label === label ? { ...c, slipFailed: true } : c));
+      });
     return true;
   };
   /** Everything the confirmation page's "Print slip again" needs: the whole order as slip items. */
@@ -483,7 +489,7 @@ function SellScreen() {
       // screen brought it back to be sold again (QA T9). The receipt dialog keeps its own copy.
       newOrder();
       if (info) {
-        if (hasPrinter(settings)) void printJob({ role: "receipt", lines: paymentSlipLines(r.receipt, { settings }) }, { settings }).then((res) => { if (!res.ok) toast.error("Could not print the payment slip", res.error); });
+        if (hasPrinter(settings)) void printJob({ role: "receipt", lines: paymentSlipLines(r.receipt, { settings }) }, { settings }).then((res) => { if (!res.ok) toastPrintFailed("Could not print the payment slip", res); });
         setConfirmed(info);
       }
       // SPEC "Order confirmation popup": on shows the receipt; off goes straight to a new order (and prints when a printer is reachable).
@@ -513,10 +519,10 @@ function SellScreen() {
     setBusy(true);
     try {
       const slip = slipState();
-      // Simple mode: a fresh unpaid order is PLACED and stays open (Preparing - Unpaid on the Orders screen, where
-      // Take payment and Complete live, 06-orders-and-add-items.html). Only an order already placed and brought back
-      // to the payment page is completed directly, as SPEC "Direct Unpaid Orders" has it.
-      if (simple && !(cart.saved && !["draft", "held"].includes(cart.status))) {
+      // Simple mode: unpaid PLACES the order and keeps it open, a fresh order and items added to one already placed
+      // alike ("Unpaid keeps the order open", 04-payment.html); Take payment and Complete live on the Orders screen.
+      // Completing an order with nothing paid is the classic till's SPEC "Direct Unpaid Orders" only.
+      if (simple) {
         const r2 = await run((pin) => saveOrder(cart, { place: true, approver_pin: pin }), what("Place unpaid"));
         const slipPrinted2 = printOrderSlip(r2.local.label, slip.fresh, slip.addon);
         if (cart.table_id) refreshTables();

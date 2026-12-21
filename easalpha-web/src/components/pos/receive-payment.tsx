@@ -5,7 +5,7 @@ import { ApiError, errorMessage } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { accountPaymentReceipt, receiveCustomerPayment, type AccountCustomer, type ReceiveResult } from "@/lib/customer-payments";
 import { uuid } from "@/lib/utils";
-import { paymentReceiptLines, printJob } from "@/lib/print";
+import { paymentReceiptLines, printJob, toastPrintFailed } from "@/lib/print";
 import { useApproval } from "@/components/approval";
 import { useCatalogStore } from "@/store/catalog";
 import { useSyncStore } from "@/store/sync";
@@ -58,7 +58,7 @@ export function ReceivePaymentDialog({ open, onClose, customer, onReceived }: { 
   const printReceipt = async (r: ReceiveResult) => {
     try {
       const printed = await printJob({ role: "receipt", lines: paymentReceiptLines(accountPaymentReceipt(r), { settings }) }, { settings });
-      if (!printed.ok) toast.error("Payment recorded, but the receipt did not print", printed.error);
+      if (!printed.ok) toastPrintFailed("Payment recorded, but the receipt did not print", printed);
     } catch (e) { toast.error("Payment recorded, but the receipt did not print", errorMessage(e)); }
   };
 

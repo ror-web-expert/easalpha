@@ -9,7 +9,7 @@ vi.mock("@/lib/api", async () => {
   return { ...actual, api: (...args: unknown[]) => apiMock(...args) };
 });
 
-import { CustomerDialog } from "./dialogs";
+import { CustomerDialog, WaiterPicker } from "./dialogs";
 
 const customer = (id: string, name: string, phone: string | null): Customer => ({
   id, khata_no: null, name, phone, email: null, company: null, group_id: null, source: "in_store", status: "active", is_walk_in: false,
@@ -124,5 +124,29 @@ describe("CustomerDialog new customer for a delivery", () => {
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /Add customer/ })); });
     expect(apiMock).toHaveBeenCalledWith("/customers", expect.objectContaining({ body: expect.objectContaining({ addresses: undefined }) }));
     expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ id: "hira" }), undefined);
+  });
+});
+
+// Owner's request, 22 Dec 2026: the waiter picker as the simple till's cards (avatar, name, role), the chosen one marked.
+describe("WaiterPicker", () => {
+  const options = [{ id: "w1", name: "Usman Ali", role: "Waiter" }, { id: "w2", name: "Bilal", role: null }];
+  it("picks a waiter with one tap and marks the one already on the order", () => {
+    const onPick = vi.fn(); const onClose = vi.fn();
+    render(<WaiterPicker open onClose={onClose} options={options} current="w2" allowNone onPick={onPick} />);
+    expect(screen.getByRole("heading", { name: "Choose the waiter" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Bilal/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /Usman Ali/ })).toHaveTextContent("UA");
+    fireEvent.click(screen.getByRole("button", { name: /Usman Ali/ }));
+    expect(onPick).toHaveBeenCalledWith(options[0]);
+    expect(onClose).toHaveBeenCalled();
+  });
+  it("offers No waiter only where the order type does not need one", () => {
+    const onPick = vi.fn();
+    const { rerender } = render(<WaiterPicker open onClose={vi.fn()} options={options} current={null} allowNone onPick={onPick} />);
+    fireEvent.click(screen.getByRole("button", { name: /No waiter/ }));
+    expect(onPick).toHaveBeenCalledWith(null);
+    rerender(<WaiterPicker open onClose={vi.fn()} options={options} current={null} allowNone={false} onPick={onPick} />);
+    expect(screen.queryByRole("button", { name: /No waiter/ })).toBeNull();
+    expect(screen.getByText("This order type needs a waiter.")).toBeInTheDocument();
   });
 });

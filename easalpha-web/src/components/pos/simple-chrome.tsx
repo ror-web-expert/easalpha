@@ -30,13 +30,35 @@ export function typeLabel(t: string): string {
   return ORDER_TYPE_LABELS[t as OrderType] ?? t;
 }
 
-/** Preparing is amber and Ready green (tokens.css); anything else open stays quiet. */
-export function statusBadge(status: string): { label: string; className: string } {
+/** Preparing is amber and Ready green (tokens.css). A finished order reads Paid only when its money is in: one
+ *  completed with nothing paid still reads Unpaid. */
+export function statusBadge(status: string, paymentStatus?: string | null): { label: string; className: string } {
   if (["ready", "served"].includes(status)) return { label: "Ready", className: "bg-green-100 text-green-800" };
   if (status === "dispatched") return { label: "On the way", className: "bg-teal-100 text-teal-800" };
   if (status === "held") return { label: "Held", className: "bg-slate-200 text-slate-700" };
-  if (["paid", "closed"].includes(status)) return { label: "Paid", className: "bg-green-100 text-green-800" };
+  if (status === "draft") return { label: "Draft", className: "bg-slate-200 text-slate-700" };
+  if (status === "voided") return { label: "Voided", className: "bg-red-100 text-red-800" };
+  if (status === "refunded") return { label: "Refunded", className: "bg-rose-100 text-rose-800" };
+  if (["paid", "closed"].includes(status)) {
+    if (!paymentStatus || paymentStatus === "paid") return { label: "Paid", className: "bg-green-100 text-green-800" };
+    if (paymentStatus === "refunded") return { label: "Refunded", className: "bg-rose-100 text-rose-800" };
+    if (paymentStatus === "partial") return { label: "Part paid", className: "bg-amber-100 text-amber-800" };
+    return { label: "Unpaid", className: "bg-rose-100 text-rose-800" };
+  }
   return { label: "Preparing", className: "bg-amber-100 text-amber-800" };
+}
+
+/** Up to two initials of a name ("Ali Raza" is "AR"), for the soft round avatars. */
+export function initials(name: string): string {
+  return name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w.charAt(0)).join("").toUpperCase() || "?";
+}
+
+const AVATAR_TINTS = ["bg-blue-100 text-blue-800", "bg-amber-100 text-amber-800", "bg-rose-100 text-rose-800", "bg-green-100 text-green-800", "bg-teal-100 text-teal-800", "bg-violet-100 text-violet-800", "bg-orange-100 text-orange-800", "bg-sky-100 text-sky-800"];
+/** A person's soft avatar colour, the same on every screen (picked from their id). */
+export function avatarTint(key: string): string {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return AVATAR_TINTS[h % AVATAR_TINTS.length];
 }
 
 export function SimplePill({ className, children }: { className?: string; children: React.ReactNode }) {

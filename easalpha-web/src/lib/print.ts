@@ -578,6 +578,32 @@ async function printInBrowser(job: PrintJob, settings: BusinessSettings | undefi
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /**
+ * A failed print in words a cashier can act on (owner's report, 22 Dec 2026: the desktop app's "No printers are set
+ * up. Open Printers from the app menu to add one." flashed past and nobody knew what to do). Says what happened and
+ * the one thing to do next; the technical reason, when there is one, stays at the end for whoever helps. openPrinters:
+ * the desktop app's Printers window is the fix, and the toast offers it as a button.
+ */
+export function explainPrintError(res: Pick<PrintResult, "via" | "error">): { text: string; openPrinters: boolean } {
+  const raw = (res.error ?? "").trim().replace(/\.$/, "");
+  const why = raw ? ` (${raw.length > 120 ? `${raw.slice(0, 117)}...` : raw})` : "";
+  if (res.via === "desktop") {
+    if (/no printers? (are|is) set up/i.test(raw)) return { text: "No printer has been added on this computer yet, so nothing printed. Press Open Printers, add the receipt printer, then print again.", openPrinters: true };
+    if (/no printer matched/i.test(raw)) return { text: "No printer on this computer is set to print this. Press Open Printers and pick one for it, then print again.", openPrinters: true };
+    return { text: `The printer did not print${why}. Check it is switched on, has paper and its cable or Wi-Fi is connected, then print again.`, openPrinters: true };
+  }
+  if (res.via === "server") return { text: `The print server did not take the job${why}. Check the computer with the printer is switched on and the EasAlpha app is open on it, then print again.`, openPrinters: false };
+  return { text: `This browser could not print${why}. Print from the EasAlpha desktop app, or set a print server under Settings, Printers.`, openPrinters: false };
+}
+
+/** Tells the cashier a print failed and why, for 10 seconds; on the desktop app the message has an Open Printers button. */
+export function toastPrintFailed(title: string, res: Pick<PrintResult, "via" | "error">): void {
+  const { text, openPrinters } = explainPrintError(res);
+  const desktop = desktopApp();
+  const fix = openPrinters && typeof desktop?.openPrinterSettings === "function" ? { label: "Open Printers", onClick: () => desktop.openPrinterSettings() } : undefined;
+  toast.error(title, text, fix);
+}
+
+/**
  * Send a job to (a) the desktop app, else (b) the print server from the till settings, else (c) the browser print dialog
  * with the same lines as fixed-width text (printInBrowser). Never throws: the result says which path was used and why it failed.
  */

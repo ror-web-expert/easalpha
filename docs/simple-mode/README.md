@@ -142,4 +142,15 @@ All eight screens are built behind the per-restaurant switch `pos.simple_mode`, 
 - **07 Slips** — `src/lib/print.ts`: order slip, add-on slip (same token, only the new items) and payment slip, printed by themselves when a printer is reachable.
 - **08 Customer in cart** — `src/components/pos/customer-search.tsx` (`simple`): results with initials, phone and the Due badge; "Add new customer".
 
-In simple mode the Unpaid tile **places** a fresh order (it stays open as Preparing · Unpaid; Take payment and Complete live on the Orders screen); only an order already placed is completed directly. Classic mode is untouched when the switch is off.
+In simple mode the Unpaid tile always **places** the order and keeps it open (Preparing · Unpaid; Take payment and Complete live on the Orders screen), a fresh order and items added to a running one alike. Classic mode is untouched when the switch is off.
+
+### Changes asked for by the owner (22 Dec 2026)
+
+These go past the screen designs, on the owner's instructions:
+
+- **Unpaid after adding items.** An order placed "Unpaid, pay later", then reopened for more items and placed unpaid again, used to be completed and read Paid. Unpaid now always keeps the order open, and a completed order reads Paid only when its money is in (`statusBadge` in `simple-chrome.tsx`).
+- **Home, Active orders.** Five rows in view; more scroll under a sticky header, with a scrollbar that always shows. A row opens that order on the Orders screen.
+- **Home, Quick actions.** The first row holds the order states a cashier checks all day, each with its count: Preparing, Unpaid (with the amount due), Paid and Waiters. They open Orders on that state (`/pos/orders?show=preparing|unpaid|paid`) or the new Waiters page (`/pos/waiters`: each waiter's open orders, amount and completed orders; a tap opens their orders). The rules live in `src/lib/order-views.ts`, so a count on Home is always the number Orders lists. Reports and More (the admin panel) are gone from the till. Expenses is now **Shift & cash**: it is the till's only way to its shift (pay-outs, cash count, closing).
+- **Orders, state filter.** Open, Preparing, Unpaid, Paid, All. Paid leaves out an order completed unpaid, and the waiter filter works on every state.
+- **Waiter and customer popups.** They keep the navy-band look (`Dialog tone="navy"`): waiters as avatar cards with the chosen one marked; the customer as a profile card (orders, balance, last order) with Use this customer, Repeat last order and Receive payment.
+- **Messages.** They sit top right, under the bar. An error stays 10 seconds with a countdown bar and a close button, and the pointer over a message holds it. A failed print says what to do in plain words (`explainPrintError` in `src/lib/print.ts`); on the desktop app it has an **Open Printers** button. The confirmation page says "Order slip not printed" when the slip failed.

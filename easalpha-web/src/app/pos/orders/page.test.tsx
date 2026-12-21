@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   pin: undefined as string | undefined,
   labels: [] as (string | undefined)[],
   findLocal: (async () => null) as (code: string) => Promise<LocalOrder | null>,
+  /** The business settings the catalog serves: pos.simple_mode switches the screen to the simple till's layout. */
+  settings: {} as Record<string, unknown>,
 }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => h.router, useSearchParams: () => h.params }));
@@ -27,7 +29,7 @@ vi.mock("@/store/device", () => {
   return { useDeviceStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }), usePosCan: () => (...codes: string[]) => codes.some((c) => !h.lacks.includes(c)) };
 });
 vi.mock("@/store/catalog", () => {
-  const state = { paymentMethods: [], catalog: { business: { currency: "PKR", settings: {} } } };
+  const state = { paymentMethods: [], catalog: { business: { currency: "PKR", get settings() { return h.settings; } } } };
   return { useCatalogStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }) };
 });
 vi.mock("@/lib/barcode", () => ({ scannerConfig: () => ({ enabled: true, beep: false }) }));
@@ -78,6 +80,8 @@ beforeEach(() => {
   h.pin = undefined;
   h.labels.length = 0;
   h.findLocal = async () => null;
+  h.settings = {};
+  h.params = new URLSearchParams();
   vi.mocked(refundOrder).mockReset();
   vi.mocked(reopenOrder).mockReset();
   vi.mocked(completeOrder).mockReset();
@@ -257,5 +261,48 @@ describe("held orders (QA T13)", () => {
     render(<OrdersPage />);
     expect(await screen.findByText(/^Held \d/)).toBeInTheDocument();
     expect(screen.queryByText("draft")).toBeNull();
+  });
+});
+
+// Owner's request, 22 Dec 2026: the simple Home's Preparing, Unpaid, Paid and Waiters buttons open this screen on that
+// state (?show=) or waiter (?waiter=). An order kept "Unpaid, pay later" or completed unpaid is under Unpaid, never Paid.
+describe("the simple till's states, opened from Home", () => {
+  const row = (id: string, label: string, status: string, paid: number, total: number, waiter?: string) => ({
+    id, label, status, order_type: "dine_in", payment_status: paid >= total ? "paid" : paid > 0 ? "partial" : "unpaid", total_minor: total, paid_minor: paid,
+    created_at: "2026-12-22T10:00:00Z", payments: [], lines: [], waiter_id: waiter ?? null, waiter_name: waiter ? `Waiter ${waiter}` : null,
+  }) as unknown as LocalOrder;
+  const rows = [
+    row("a", "#1", "preparing", 0, 1000, "w1"),
+    row("b", "#2", "ready", 1000, 1000, "w2"),
+    row("c", "#3", "closed", 0, 1500, "w1"),
+    row("d", "#4", "closed", 2000, 2000, "w2"),
+    row("e", "#5", "voided", 0, 500),
+  ];
+  /** The labels of the order cards in the list on the left. */
+  const listed = () => [...screen.getByRole("navigation", { name: "Order list" }).querySelectorAll("button span.text-lg")].map((s) => s.textContent);
+  const open = (query: string) => {
+    h.settings = { "pos.simple_mode": true };
+    h.params = new URLSearchParams(query);
+    h.listLocal = async () => rows;
+    render(<OrdersPage />);
+  };
+
+  it("Unpaid lists every order that still owes money, open or completed", async () => {
+    open("show=unpaid");
+    await waitFor(() => expect(listed()).toEqual(["#1", "#3"]));
+    expect(screen.getByRole("combobox", { name: "Order state" })).toHaveValue("unpaid");
+  });
+  it("Paid leaves out an order completed unpaid", async () => {
+    open("show=paid");
+    await waitFor(() => expect(listed()).toEqual(["#4"]));
+  });
+  it("Preparing lists what is in the kitchen", async () => {
+    open("show=preparing");
+    await waitFor(() => expect(listed()).toEqual(["#1"]));
+  });
+  it("a waiter from the Waiters screen filters every state, not only Open", async () => {
+    open("show=all&waiter=w1");
+    await waitFor(() => expect(listed()).toEqual(["#1", "#3"]));
+    expect(screen.getByRole("combobox", { name: "Waiter" })).toHaveValue("w1");
   });
 });

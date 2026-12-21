@@ -224,6 +224,11 @@ select.appearance-none {
 
 @keyframes easalpha-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .animate-in { animation: easalpha-in 150ms ease-out; }
+/* A toast's countdown bar shrinks over the toast's time and holds while the pointer is over the toast (the store pauses its timer too). */
+@keyframes toast-countdown { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.toast-countdown { animation-name: toast-countdown; animation-timing-function: linear; animation-fill-mode: forwards; }
+.toast-card:hover .toast-countdown { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) { .toast-countdown { animation: none; } }
 
 @keyframes hero-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
 

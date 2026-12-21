@@ -15,7 +15,7 @@ import type { MyTill, ZReport } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
-import { printJob, zReportLines } from "@/lib/print";
+import { printJob, zReportLines, toastPrintFailed } from "@/lib/print";
 import { PosShell } from "@/components/pos/shell";
 import { PushToggle } from "@/components/admin/push-enable";
 import { ZReportView } from "@/components/z-report";
@@ -86,7 +86,7 @@ export default function ShiftPage() {
   const printZ = async () => {
     if (!z) return;
     const r = await printJob({ role: "report", lines: zReportLines(z, { currency, settings }) }, { settings });
-    if (!r.ok) toast.error("Could not print", r.error);
+    if (!r.ok) toastPrintFailed("Could not print", r);
   };
   const doClose = async () => {
     if (!shift) return;

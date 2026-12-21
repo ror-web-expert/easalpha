@@ -1,0 +1,56 @@
+import type { LocalOrder } from "@/lib/db";
+
+/**
+ * The simple till's order views (22 Dec 2026, at the owner's request): the Home quick actions count Preparing, Unpaid
+ * and Paid, and open the Orders screen on that view (/pos/orders?show=…). One set of rules for both, so a count on
+ * Home is always the number of rows the Orders screen lists.
+ */
+
+/** An order still being worked on: on the till, or sent and not completed yet. */
+export const OPEN_STATUSES = ["draft", "held", "placed", "preparing", "ready", "served", "dispatched"];
+
+export type OrderView = "open" | "preparing" | "unpaid" | "paid" | "all";
+export const ORDER_VIEWS: readonly OrderView[] = ["open", "preparing", "unpaid", "paid", "all"];
+/** The view a ?show= value names; anything else is Open, the screen's usual start. */
+export const orderView = (v: string | null | undefined): OrderView => (ORDER_VIEWS.includes(v as OrderView) ? (v as OrderView) : "open");
+
+type Row = Pick<LocalOrder, "status" | "sync_status" | "total_minor" | "paid_minor">;
+/** A sale the server refused is no money of the business: it is counted nowhere but All. */
+const refused = (o: Row) => o.sync_status === "rejected";
+
+/** In the kitchen: placed and not ready yet. */
+export const isPreparing = (o: Row) => !refused(o) && ["placed", "preparing"].includes(o.status);
+/**
+ * Money still due: an order sent to the kitchen or completed that was not paid in full, whether it is still open
+ * ("Unpaid, pay later") or was completed unpaid. A draft or held order is not a sale yet; a voided or refunded one owes nothing.
+ */
+export const owesMoney = (o: Row) => !refused(o) && !["draft", "held", "voided", "refunded"].includes(o.status) && o.total_minor > 0 && o.paid_minor < o.total_minor;
+/** Completed (or refunded) with nothing left to pay: an order completed unpaid is under Unpaid, never under Paid. */
+export const isPaidUp = (o: Row) => !refused(o) && ["paid", "closed", "refunded"].includes(o.status) && !owesMoney(o);
+
+export function inView(o: Row, view: OrderView): boolean {
+  if (view === "open") return OPEN_STATUSES.includes(o.status);
+  if (view === "preparing") return isPreparing(o);
+  if (view === "unpaid") return owesMoney(o);
+  if (view === "paid") return isPaidUp(o);
+  return true;
+}
+
+/** What is still due on the orders that owe money. */
+export const amountDue = (rows: readonly Row[]) => rows.filter(owesMoney).reduce((s, o) => s + (o.total_minor - o.paid_minor), 0);
+
+/** The Waiters screen's cards (owner's request, 22 Dec 2026). */
+export interface WaiterCard { id: string; name: string; role: string | null; open: number; openMinor: number; done: number }
+
+/** The cards: every active order taker of the branch, and anyone else who took an order today; the busiest first. */
+export function waiterCards(orders: readonly LocalOrder[], takers: readonly { id: string; name: string; role: string | null }[]): WaiterCard[] {
+  const cards = new Map<string, WaiterCard>(takers.map((t) => [t.id, { id: t.id, name: t.name, role: t.role, open: 0, openMinor: 0, done: 0 }]));
+  for (const o of orders) {
+    if (!o.waiter_id || o.sync_status === "rejected") continue;
+    const c = cards.get(o.waiter_id) ?? { id: o.waiter_id, name: o.waiter_name ?? "Waiter", role: null, open: 0, openMinor: 0, done: 0 };
+    if (OPEN_STATUSES.includes(o.status)) { c.open++; c.openMinor += o.total_minor; }
+    else if (isPaidUp(o)) c.done++;
+    cards.set(o.waiter_id, c);
+  }
+  return [...cards.values()].sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
+}

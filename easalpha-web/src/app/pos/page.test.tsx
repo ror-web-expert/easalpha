@@ -1,6 +1,6 @@
 import { forwardRef } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Product } from "@/lib/types";
 
 // The sell screen with its heavy children stubbed: what matters here is the paused flag it hands the barcode scanner.
@@ -56,7 +56,20 @@ vi.mock("@/components/pos/dialogs", () => ({
   StaffMealDialog: ({ open, onConfirm }: { open: boolean; onConfirm: (reason: string) => void }) => (open ? <button onClick={() => onConfirm("Rider")}>Confirm staff meal</button> : null),
 }));
 vi.mock("@/components/pos/payment-dialog", () => ({
-  PaymentDialog: ({ open, onPay }: { open: boolean; onPay: (p: unknown[], tip: number, due: number) => Promise<void> }) => (open ? <button onClick={() => void onPay([{ method_code: "cash", amount_minor: 10000, tendered_minor: 10000 }], 0, 10000)}>Pay now</button> : null),
+  PaymentDialog: ({ open, onPay, onUnpaid, unpaidLabel }: { open: boolean; onPay: (p: unknown[], tip: number, due: number) => Promise<void>; onUnpaid?: () => void; unpaidLabel?: string }) => (open ? (
+    <div>
+      <button onClick={() => void onPay([{ method_code: "cash", amount_minor: 10000, tendered_minor: 10000 }], 0, 10000)}>Pay now</button>
+      {onUnpaid ? <button onClick={onUnpaid}>{unpaidLabel}, pay later</button> : null}
+    </div>
+  ) : null),
+}));
+vi.mock("@/components/pos/simple-sell", () => ({
+  SimpleSell: forwardRef<HTMLInputElement, { onProduct: (p: Product) => void; onPay: () => void; children: React.ReactNode }>(function SimpleSell({ onProduct, onPay, children }, ref) {
+    return <div><input ref={ref} aria-label="Search" /><button onClick={() => onProduct(tea)}>Add tea</button><button onClick={() => void onPay()}>Order and pay</button>{children}</div>;
+  }),
+}));
+vi.mock("@/components/pos/simple-confirmed", () => ({
+  SimpleConfirmed: ({ info }: { info: { label: string | null; payment: { label: string } } }) => <div>Confirmed {info.label} · {info.payment.label}</div>,
 }));
 vi.mock("@/components/pos/receipt-dialog", () => ({ ReceiptDialog: ({ receipt }: { receipt: unknown }) => (receipt ? <div>Receipt on screen</div> : null) }));
 // Like the real dialog: a refusal a PIN can lift is retried with the manager's PIN, or cancelled when none is typed.
@@ -81,7 +94,7 @@ import PosPage from "./page";
 import { useCartStore } from "@/store/cart";
 import { useSyncStore } from "@/store/sync";
 import { ApiError } from "@/lib/api";
-import { payOrder, saveOrder, syncForPayment } from "@/lib/pos-actions";
+import { completeUnpaid, payOrder, saveOrder, syncForPayment } from "@/lib/pos-actions";
 
 const paused = () => h.paused[h.paused.length - 1];
 
@@ -96,6 +109,7 @@ beforeEach(() => {
   vi.mocked(saveOrder).mockReset();
   vi.mocked(payOrder).mockReset();
   vi.mocked(syncForPayment).mockReset();
+  vi.mocked(completeUnpaid).mockReset();
   useSyncStore.setState({ status: "online" });
   useCartStore.getState().reset("takeaway");
   h.catalog.business.settings = {};
@@ -302,5 +316,41 @@ describe("the manager PIN dialog's title (QA T6)", () => {
     fireEvent.keyDown(window, { key: "F8" });
     await act(async () => { fireEvent.click(await screen.findByText("Pay now")); });
     expect(h.labels.at(-1)).toBe("Take payment: Tea Rs 100 to Rs 1");
+  });
+});
+
+describe("simple mode: Unpaid, pay later keeps the order open (22 Dec 2026)", () => {
+  // The client placed an order unpaid, added an item to it later and chose Unpaid again: the till completed the
+  // order on the server, and the Orders screen read Paid with no money taken.
+  beforeEach(() => {
+    h.catalog.business.settings = { "pos.simple_mode": true, "pos.order_behavior.direct_unpaid_orders": true };
+    h.session.membership.staff_type = "admin";
+  });
+  afterEach(() => { h.session.membership.staff_type = "cashier"; });
+
+  async function chooseUnpaid() {
+    await act(async () => { fireEvent.click(screen.getByText("Order and pay")); });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Unpaid, pay later" })); });
+  }
+
+  it("places a fresh order and keeps it open", async () => {
+    vi.mocked(saveOrder).mockResolvedValue({ local: { id: "o-1", label: "#12", total_minor: 10000 }, offline: false } as never);
+    render(<PosPage />);
+    fireEvent.click(screen.getByText("Add tea"));
+    await chooseUnpaid();
+    expect(saveOrder).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ place: true }));
+    expect(completeUnpaid).not.toHaveBeenCalled();
+    expect(screen.getByText("Confirmed #12 · Unpaid, pay later")).toBeInTheDocument();
+  });
+
+  it("sends the items added to an order already placed and keeps it open, never completing it", async () => {
+    vi.mocked(saveOrder).mockResolvedValue({ local: { id: "o-1", label: "#12", total_minor: 20000 }, offline: false } as never);
+    render(<PosPage />);
+    fireEvent.click(screen.getByText("Add tea"));
+    act(() => useCartStore.getState().patch({ saved: true, id: "o-1", status: "preparing", label: "#12" }));
+    await chooseUnpaid();
+    expect(saveOrder).toHaveBeenCalledWith(expect.objectContaining({ id: "o-1" }), expect.objectContaining({ place: true }));
+    expect(completeUnpaid).not.toHaveBeenCalled();
+    expect(screen.getByText("Confirmed #12 · Unpaid, pay later")).toBeInTheDocument();
   });
 });

@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { Banknote, Repeat, UserPlus } from "lucide-react";
+import { Banknote, Check, ChevronRight, Info, Repeat, Search, UserPlus, UserRound, UserX, Users } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { Customer, CustomerLookup, DiningTable, Order, OrderType } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
+import { formatDate } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 import type { CartCustomer } from "@/store/cart";
 import { Badge, Button, Dialog, Field, Input, MoneyInput, Textarea, tableStatusVariant } from "@/components/ui";
@@ -14,6 +15,20 @@ import type { OrderTakerOption } from "@/lib/pos-rules";
 import { useCatalogStore } from "@/store/catalog";
 import { CustomerSearch } from "./customer-search";
 import { ReceivePaymentDialog } from "./receive-payment";
+import { avatarTint, initials } from "./simple-chrome";
+
+/** The big orange button of the simple till (docs/simple-mode/tokens.css): one clear next step. */
+const CTA = "flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-cta px-4 text-base font-bold text-white transition hover:brightness-110 disabled:opacity-50";
+/** A soft tile for a second choice: tinted icon chip, label, and a line under it. */
+function ChoiceTile({ icon, tint, label, sub, onClick }: { icon: React.ReactNode; tint: string; label: string; sub?: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex min-h-16 items-center gap-3 rounded-2xl border border-border bg-high p-3 text-left transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-sm">
+      <span className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-xl", tint)}>{icon}</span>
+      <span className="min-w-0 flex-1"><span className="block text-[15px] font-bold">{label}</span>{sub ? <span className="block truncate text-[13px] text-fg-muted">{sub}</span> : null}</span>
+      <ChevronRight className="h-4.5 w-4.5 shrink-0 text-fg-muted" />
+    </button>
+  );
+}
 
 /**
  * onPick gets the customer and, for a new customer added with an address, that address's id: on a delivery order the
@@ -58,44 +73,62 @@ export function CustomerDialog({ open, onClose, onPick, onRepeat, orderType }: {
     finally { setBusy(false); }
   };
   return (
-    <Dialog open={open} onClose={onClose} title="Customer" description="Pick a recent customer, search by name or number, or add a new one. One tap repeats the last order." size="md">
-      <div className="space-y-4">
+    <Dialog open={open} onClose={onClose} title="Customer" description="Search by name or number, or add a new customer. One tap repeats the last order." size="md"
+      tone="navy" icon={<UserRound className="h-6 w-6" />}>
+      <div className="space-y-4 pb-4">
         {adding ? (
-          <form onSubmit={(e) => { e.preventDefault(); void create(); }} className="space-y-3 rounded-lg border p-3">
-            <div className="text-sm font-semibold">New customer</div>
-            <Input placeholder="Name" value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} className="h-12 text-base" autoFocus={!adding.name} />
-            <Input type="tel" placeholder="Phone" value={adding.phone} onChange={(e) => setAdding({ ...adding, phone: e.target.value })} className="h-12 text-base" autoFocus={!!adding.name && adding.phone === "+92"} />
+          <form onSubmit={(e) => { e.preventDefault(); void create(); }} className="space-y-3">
+            <div className="flex items-center gap-3 rounded-2xl bg-green-50 p-3">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-green-100 text-green-800"><UserPlus className="h-5.5 w-5.5" /></span>
+              <span className="min-w-0">
+                <span className="block text-base font-bold">New customer</span>
+                <span className="block text-[13px] text-fg-secondary">{delivery ? "The name, a phone and where the order goes." : "A name is enough. A phone finds them again next time."}</span>
+              </span>
+            </div>
+            <Input placeholder="Name" value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} className="h-12 rounded-xl text-base" autoFocus={!adding.name} />
+            <Input type="tel" placeholder="Phone" value={adding.phone} onChange={(e) => setAdding({ ...adding, phone: e.target.value })} className="h-12 rounded-xl text-base" autoFocus={!!adding.name && adding.phone === "+92"} />
             {delivery ? (
               <div className="grid grid-cols-[2fr_1fr] gap-2">
-                <Input placeholder="Delivery address" aria-label="Delivery address" value={adding.address} onChange={(e) => setAdding({ ...adding, address: e.target.value })} className="h-12 text-base" />
-                <Input placeholder="Area" aria-label="Area" value={adding.area} onChange={(e) => setAdding({ ...adding, area: e.target.value })} className="h-12 text-base" />
+                <Input placeholder="Delivery address" aria-label="Delivery address" value={adding.address} onChange={(e) => setAdding({ ...adding, address: e.target.value })} className="h-12 rounded-xl text-base" />
+                <Input placeholder="Area" aria-label="Area" value={adding.area} onChange={(e) => setAdding({ ...adding, area: e.target.value })} className="h-12 rounded-xl text-base" />
               </div>
             ) : (
               <div className="grid grid-cols-2 gap-2">
-                <Input placeholder="Room" value={adding.room} onChange={(e) => setAdding({ ...adding, room: e.target.value })} className="h-12 text-base" />
-                <Input placeholder="Roll / ID no." value={adding.member_no} onChange={(e) => setAdding({ ...adding, member_no: e.target.value })} className="h-12 text-base" />
+                <Input placeholder="Room" value={adding.room} onChange={(e) => setAdding({ ...adding, room: e.target.value })} className="h-12 rounded-xl text-base" />
+                <Input placeholder="Roll / ID no." value={adding.member_no} onChange={(e) => setAdding({ ...adding, member_no: e.target.value })} className="h-12 rounded-xl text-base" />
               </div>
             )}
-            <div className="flex gap-2">
-              <Button type="button" variant="secondary" size="lg" onClick={() => setAdding(null)}>Back</Button>
-              <Button type="submit" size="lg" className="flex-1" disabled={!adding.name.trim()} loading={busy}><UserPlus className="h-4 w-4" /> Add customer</Button>
+            <div className="flex gap-2 pt-1">
+              <Button type="button" variant="secondary" size="lg" className="min-h-14 rounded-2xl" onClick={() => setAdding(null)}>Back</Button>
+              <button type="submit" className={cn(CTA, "flex-1")} disabled={!adding.name.trim() || busy}><UserPlus className="h-5 w-5" /> {busy ? "Adding…" : "Add customer"}</button>
             </div>
           </form>
         ) : picked ? (
-          <div className="space-y-3 rounded-lg border p-3">
-            <div className="flex items-start justify-between gap-2">
-              <div className="min-w-0"><div className="text-lg font-semibold">{picked.name}</div><div className="text-sm text-fg-secondary">{customerDetails(picked) || "No phone"} · {picked.orders_count} orders</div></div>
-              {picked.balance_minor > 0 ? <Badge variant="warning">owes {formatMoney(picked.balance_minor)}</Badge> : null}
+          <div className="space-y-3">
+            <div className="flex items-center gap-3.5 rounded-2xl bg-page p-4">
+              <span className={cn("grid h-14 w-14 shrink-0 place-items-center rounded-full text-lg font-bold", avatarTint(picked.id))}>{initials(picked.name)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-lg font-bold">{picked.name}</span>
+                <span className="block truncate text-sm text-fg-secondary">{customerDetails(picked) || "No phone"}</span>
+              </span>
             </div>
-            {picked.status !== "active" ? <p className="text-sm text-danger">This customer is {picked.status.replace("_", " ")}.</p> : null}
-            <Button className="w-full" size="lg" onClick={() => attach(picked)}>Use this customer</Button>
-            {khataOn && !picked.is_walk_in ? <Button className="w-full" size="lg" variant="secondary" onClick={() => setReceiving(true)}><Banknote className="h-4 w-4" /> Receive payment</Button> : null}
-            {lastOrder ? (
-              <Button className="w-full" size="lg" variant="secondary" onClick={() => { onPick(toCartCustomer(picked)); onRepeat(lastOrder); onClose(); }}>
-                <Repeat className="h-4 w-4" /> Repeat last order · {formatMoney(lastOrder.total_minor)} · {lastOrder.items?.length} items
-              </Button>
+            <div className="grid grid-cols-3 gap-2">
+              <div className="rounded-[14px] bg-page px-3 py-2.5"><div className="text-xs text-fg-secondary">Orders</div><div className="text-[17px] font-bold tabular">{picked.orders_count}</div></div>
+              <div className={cn("rounded-[14px] px-3 py-2.5", picked.balance_minor > 0 ? "bg-red-100 text-red-900" : picked.balance_minor < 0 ? "bg-green-100 text-green-900" : "bg-page")}>
+                <div className="text-xs opacity-80">{picked.balance_minor > 0 ? "Owes" : picked.balance_minor < 0 ? "Advance" : "Balance"}</div>
+                <div className="truncate text-[17px] font-bold tabular">{picked.balance_minor ? formatMoney(Math.abs(picked.balance_minor)) : "No dues"}</div>
+              </div>
+              <div className="rounded-[14px] bg-page px-3 py-2.5"><div className="text-xs text-fg-secondary">Last order</div><div className="truncate text-[15px] font-bold leading-[26px]">{picked.last_order_at ? formatDate(picked.last_order_at) : "None yet"}</div></div>
+            </div>
+            {picked.status !== "active" ? <p className="rounded-xl bg-red-100 px-3 py-2 text-sm font-semibold text-red-800">This customer is {picked.status.replace("_", " ")}.</p> : null}
+            <button type="button" className={CTA} onClick={() => attach(picked)}><Check className="h-5 w-5" /> Use this customer</button>
+            {lastOrder || (khataOn && !picked.is_walk_in) ? (
+              <div className="grid gap-2 sm:grid-cols-2">
+                {lastOrder ? <ChoiceTile icon={<Repeat className="h-5 w-5" />} tint="bg-violet-100 text-violet-800" label="Repeat last order" sub={`${formatMoney(lastOrder.total_minor)} · ${lastOrder.items?.length ?? 0} items`} onClick={() => { onPick(toCartCustomer(picked)); onRepeat(lastOrder); onClose(); }} /> : null}
+                {khataOn && !picked.is_walk_in ? <ChoiceTile icon={<Banknote className="h-5 w-5" />} tint="bg-green-100 text-green-800" label="Receive payment" sub="Khata payment" onClick={() => setReceiving(true)} /> : null}
+              </div>
             ) : null}
-            <Button className="w-full" variant="ghost" onClick={searchAgain}>Search again</Button>
+            <button type="button" onClick={searchAgain} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl text-sm font-semibold text-fg-secondary hover:bg-muted hover:text-fg"><Search className="h-4 w-4" />Search again</button>
           </div>
         ) : (
           <CustomerSearch autoFocus onPick={(c) => void choose(c)} onAddNew={(q) => setAdding({ ...newCustomerPrefill(q), room: "", member_no: "", address: "", area: "" })} />
@@ -133,20 +166,47 @@ export function WaiterPicker({ open, onClose, options, current, allowNone, onPic
   const [q, setQ] = useState("");
   useEffect(() => { if (open) { setQ(""); onRefresh?.(); } }, [open, onRefresh]);
   const shown = options.filter((o) => !q.trim() || o.name.toLowerCase().includes(q.trim().toLowerCase()));
+  const choose = (w: OrderTakerOption | null) => { onPick(w); onClose(); };
   return (
-    <Dialog open={open} onClose={onClose} title="Waiter" description="Who took this order? The kitchen ticket, the bill and the daily report carry the name." size="lg"
-      footer={allowNone ? <Button variant="secondary" onClick={() => { onPick(null); onClose(); }}>No waiter</Button> : <span className="text-sm text-fg-secondary">This order type needs a waiter.</span>}>
-      {options.length > 8 ? <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search waiters" className="mb-3 h-12 text-base" autoFocus /> : null}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
-        {shown.map((w) => (
-          <button key={w.id} onClick={() => { onPick(w); onClose(); }} className={cn("flex min-h-20 flex-col items-center justify-center rounded-lg border p-2 text-center", current === w.id ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>
-            <span className="text-lg font-bold leading-tight">{w.name}</span>
-            {w.role ? <span className="mt-1 text-xs text-fg-muted">{w.role}</span> : null}
-          </button>
-        ))}
-        {!options.length ? <p className="col-span-full py-8 text-center text-fg-muted">No order takers at this branch yet. Add the waiters under Staff, Order Takers in the admin; the till lists them on its next sync.</p> : null}
-        {options.length && !shown.length ? <p className="col-span-full py-8 text-center text-fg-muted">No waiter matches “{q}”.</p> : null}
+    <Dialog open={open} onClose={onClose} title="Choose the waiter" description="Who took this order? The kitchen slip, the bill and the day's report carry the name." size="lg"
+      tone="navy" icon={<Users className="h-6 w-6" />}
+      footer={allowNone ? (
+        <button type="button" onClick={() => choose(null)} className={cn("flex min-h-12 items-center gap-2 rounded-xl border px-4 text-sm font-bold transition", current === null ? "border-2 border-cta bg-orange-50 text-fg" : "border-border-strong bg-high text-fg hover:bg-muted")}>
+          <UserX className="h-4.5 w-4.5" /> No waiter
+        </button>
+      ) : (
+        <span className="flex items-center gap-2 rounded-xl bg-amber-100 px-3.5 py-2.5 text-sm font-semibold text-amber-900"><Info className="h-4.5 w-4.5 shrink-0" /> This order type needs a waiter.</span>
+      )}>
+      {options.length > 8 ? (
+        <label className="mb-4 flex min-h-12 items-center gap-2 rounded-xl border border-border bg-page px-3 text-fg-muted focus-within:border-2 focus-within:border-pos-bar focus-within:bg-high">
+          <Search className="h-4.5 w-4.5 shrink-0" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name" aria-label="Search waiters" autoFocus className="min-w-0 flex-1 bg-transparent text-base text-fg outline-none placeholder:text-fg-muted" />
+        </label>
+      ) : null}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        {shown.map((w) => {
+          const on = current === w.id;
+          return (
+            <button key={w.id} type="button" aria-pressed={on} onClick={() => choose(w)}
+              className={cn("relative flex min-h-[76px] items-center gap-3 rounded-2xl p-3 text-left transition hover:-translate-y-0.5 hover:shadow-sm", on ? "border-2 border-cta bg-orange-50" : "border border-border bg-high hover:border-primary/40")}>
+              <span className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-full text-base font-bold", avatarTint(w.id))}>{initials(w.name)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="line-clamp-2 break-words text-base font-bold leading-tight">{w.name}</span>
+                <span className="mt-0.5 block truncate text-[13px] text-fg-muted">{w.role || "Waiter"}</span>
+              </span>
+              {on ? <span className="absolute -right-2 -top-2 grid h-7 w-7 place-items-center rounded-full bg-cta text-white ring-[3px] ring-high"><Check className="h-4 w-4" strokeWidth={3} /></span> : null}
+            </button>
+          );
+        })}
       </div>
+      {!options.length ? (
+        <div className="flex flex-col items-center gap-2 py-8 text-center">
+          <span className="grid h-14 w-14 place-items-center rounded-2xl bg-sky-100 text-sky-800"><Users className="h-7 w-7" /></span>
+          <p className="text-base font-bold">No waiters at this branch yet</p>
+          <p className="max-w-md text-sm text-fg-secondary">Add them in the admin under Staff, Order Takers. This till lists them the next time it syncs.</p>
+        </div>
+      ) : null}
+      {options.length && !shown.length ? <p className="py-8 text-center text-fg-muted">No waiter matches “{q}”.</p> : null}
     </Dialog>
   );
 }
