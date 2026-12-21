@@ -41,7 +41,9 @@ function ago(iso: string): string {
 /** The order cell: its first item in bold, then where it sits (table and waiter, or the counter, or the road). */
 function orderCell(o: LocalOrder): { title: string; context: string } {
   const names = o.lines.filter((l) => l.status !== "cancelled").map((l) => `${l.quantity > 1 ? `${l.quantity} × ` : ""}${l.name}`);
-  const title = names[0] ? names[0] + (names.length > 1 ? ` +${names.length - 1}` : "") : "No items yet";
+  // An order this till only knows from a server summary row carries a count but no lines.
+  const counted = !names[0] && o.item_count ? `${o.item_count} ${o.item_count === 1 ? "item" : "items"}` : null;
+  const title = names[0] ? names[0] + (names.length > 1 ? ` +${names.length - 1}` : "") : counted ?? "No items yet";
   const parts = [o.table_code ? `Table ${o.table_code}` : null, o.waiter_name, o.customer_name].filter(Boolean) as string[];
   const fallback = o.order_type === "takeaway" ? "Counter pickup" : o.order_type === "delivery" ? "Delivery" : typeLabel(o.order_type);
   return { title, context: parts.join(" · ") || fallback };
