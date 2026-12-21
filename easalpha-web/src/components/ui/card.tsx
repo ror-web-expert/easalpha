@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { statIcon, type StatTone } from "./stat-icon";
 
 export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return <div className={cn("min-w-0 rounded-2xl border bg-card", className)} {...props} />;
@@ -13,11 +14,15 @@ export function CardBody({ className, ...props }: React.HTMLAttributes<HTMLDivEl
   return <div className={cn("p-5", className)} {...props} />;
 }
 
-/** Stat tile: small uppercase label, big navy figure, optional sub-text and an icon tile at the top right. */
-/** A KPI tile. `size="compact"` is the small tile for a secondary strip (the dashboard's second tier). The helper
- *  line wraps instead of being clamped, so it is never cut off mid-sentence (review 4.5). */
-export function SummaryCard({ label, value, sub, icon: Icon, tone = "primary", className, size = "default" }: { label: string; value: React.ReactNode; sub?: React.ReactNode; icon?: React.ComponentType<{ className?: string }>; tone?: "primary" | "success" | "danger" | "warning" | "info" | "neutral"; className?: string; size?: "default" | "large" | "compact" }) {
-  const tones: Record<string, string> = { primary: "bg-primary-soft text-primary-ink", success: "bg-success-soft text-success-ink", danger: "bg-danger-soft text-danger-ink", warning: "bg-warning-soft text-warning-ink", info: "bg-info-soft text-info-ink", neutral: "bg-muted text-fg-secondary" };
+/** A KPI tile: small uppercase label, big navy figure, optional sub-text and a soft icon chip at the top right.
+ *  Without an `icon` the chip comes from the label (stat-icon.ts), so the same figure looks alike on every page;
+ *  `icon={null}` leaves the chip out. `size="compact"` is the small tile for a secondary strip (the dashboard's
+ *  second tier). The helper line wraps instead of being clamped, so it is never cut off mid-sentence (review 4.5). */
+export function SummaryCard({ label, value, sub, icon, tone, className, size = "default" }: { label: string; value: React.ReactNode; sub?: React.ReactNode; icon?: React.ComponentType<{ className?: string }> | null; tone?: StatTone; className?: string; size?: "default" | "large" | "compact" }) {
+  const tones: Record<StatTone, string> = { primary: "bg-primary-soft text-primary-ink", success: "bg-success-soft text-success-ink", danger: "bg-danger-soft text-danger-ink", warning: "bg-warning-soft text-warning-ink", info: "bg-info-soft text-info-ink", neutral: "bg-muted text-fg-secondary" };
+  const auto = icon === undefined ? statIcon(label) : null;
+  const Icon = auto ? auto.icon : icon;
+  const chip = tones[tone ?? auto?.tone ?? "primary"];
   const compact = size === "compact", large = size === "large";
   return (
     <Card className={cn("flex items-start justify-between gap-3", compact ? "p-3.5" : large ? "p-6" : "p-5", className)}>
@@ -27,7 +32,7 @@ export function SummaryCard({ label, value, sub, icon: Icon, tone = "primary", c
         {sub ? <div className={cn("mt-1 leading-4 text-fg-muted", compact ? "text-xs" : "text-[13px]")}>{sub}</div> : null}
       </div>
       {Icon ? (
-        <span className={cn("grid shrink-0 place-items-center rounded-xl", compact ? "h-8 w-8" : "h-10 w-10", tones[tone])} aria-hidden="true">
+        <span className={cn("grid shrink-0 place-items-center rounded-xl", compact ? "h-8 w-8" : "h-10 w-10", chip)} aria-hidden="true">
           <Icon className={compact ? "h-4 w-4" : "h-5 w-5"} />
         </span>
       ) : null}
@@ -38,10 +43,13 @@ export function SummaryCard({ label, value, sub, icon: Icon, tone = "primary", c
 /** The shape of a SummaryCard while its figure loads, so nobody reads a false Rs 0 (review 6). */
 export function SummaryCardSkeleton({ size = "default", className }: { size?: "default" | "large" | "compact"; className?: string }) {
   return (
-    <Card aria-hidden className={cn("animate-pulse", size === "compact" ? "p-3.5" : size === "large" ? "p-6" : "p-5", className)}>
-      <div className="h-3 w-24 rounded bg-muted" />
-      <div className={cn("mt-3 rounded bg-muted", size === "large" ? "h-8 w-40" : size === "compact" ? "h-5 w-20" : "h-7 w-32")} />
-      {size === "compact" ? null : <div className="mt-2 h-3 w-36 rounded bg-muted" />}
+    <Card aria-hidden className={cn("flex animate-pulse items-start justify-between gap-3", size === "compact" ? "p-3.5" : size === "large" ? "p-6" : "p-5", className)}>
+      <div className="min-w-0">
+        <div className="h-3 w-24 rounded bg-muted" />
+        <div className={cn("mt-3 rounded bg-muted", size === "large" ? "h-8 w-40" : size === "compact" ? "h-5 w-20" : "h-7 w-32")} />
+        {size === "compact" ? null : <div className="mt-2 h-3 w-36 rounded bg-muted" />}
+      </div>
+      <div className={cn("shrink-0 rounded-xl bg-muted", size === "compact" ? "h-8 w-8" : "h-10 w-10")} />
     </Card>
   );
 }
