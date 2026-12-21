@@ -128,3 +128,18 @@ Import the client's items with photos and customers with balances, run both syst
 - The orange "E" block is a placeholder, not the real logo.
 - Items and prices come from the Demo Cafe menu. Customers, phone numbers, tokens and cash amounts are made-up samples.
 - Not yet checked on the live till: what EasAlpha prints today, and whether items can be added to a running order. The first prompt above asks for this.
+
+## Build state (22 Dec 2026)
+
+All eight screens are built behind the per-restaurant switch `pos.simple_mode`, exactly as `screens/*.html` draw them — every screen is a full page with its own navy header, no popups:
+
+- **01 Home** — `src/app/pos/home/page.tsx`: the PIN lands here; New Order tile, Active orders table, Quick actions.
+- **02 Menu and cart** — `src/components/pos/simple-sell.tsx`: category rail with photos and counts, one scrolling page, one search box (name, barcode or item code), the cart aside with the customer search inside it (08), Note / Table / Waiter row, "Order & Pay Rs X" and "Hold order (F4)".
+- **03 Choose size** — `src/components/pos/modifier-sheet.tsx` (`simple`): a full page with size tiles, extras, kitchen note, quantity and "Add to order · Rs X"; Esc / arrows / Enter work.
+- **04 Payment** — `src/components/pos/payment-dialog.tsx` (`SimplePayPage`): Discount / Service charge / Tip rows with Add, the method tile grid with icons, the navy-clock "Unpaid, pay later" tile, cash keys under Cash, Split payment, and the Order summary aside with "Place order · Rs X".
+- **05 Order confirmed** — `src/components/pos/simple-confirmed.tsx`: green check, TOKEN NUMBER block, facts rows, New order / View order / Customer receipt / Print slip again / Go to Home. The payment slip prints by itself on completion.
+- **06 Orders and add items** — `src/app/pos/orders/page.tsx` (simple branch): list and detail on one screen; filters for type, date, state, cashier and waiter; Add items, Print order/add-on slip, Print bill, Take payment (straight to the payment page), Complete, Refund, Reopen, Void; the items table with Added times and Add-on rows; Order history.
+- **07 Slips** — `src/lib/print.ts`: order slip, add-on slip (same token, only the new items) and payment slip, printed by themselves when a printer is reachable.
+- **08 Customer in cart** — `src/components/pos/customer-search.tsx` (`simple`): results with initials, phone and the Due badge; "Add new customer".
+
+In simple mode the Unpaid tile **places** a fresh order (it stays open as Preparing · Unpaid; Take payment and Complete live on the Orders screen); only an order already placed is completed directly. Classic mode is untouched when the switch is off.

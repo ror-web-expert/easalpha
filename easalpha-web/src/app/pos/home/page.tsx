@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bike, LayoutGrid, ListOrdered, Megaphone, MonitorPlay, QrCode, BarChart3, ShoppingCart, Wallet } from "lucide-react";
@@ -11,22 +11,20 @@ import { settingBool } from "@/lib/pos-rules";
 import { useDeviceStore, usePosCan } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { formatMoney } from "@/lib/money";
-import { cn, titleCase } from "@/lib/utils";
-import { PosShell } from "@/components/pos/shell";
-import { Badge, orderStatusVariant, orderTypeVariant } from "@/components/ui";
+import { cn } from "@/lib/utils";
+import { SimpleHomeHeader, SimplePill, statusBadge, typeBadgeClass, typeLabel } from "@/components/pos/simple-chrome";
 
-// Simple mode phase 2 (docs/simple-mode/screens/01-home.html): after the PIN the cashier lands here. One big
-// New Order tile (F1), the day's active orders, and a row of quick actions. Off-switch or classic mode: /pos.
+// Simple mode Home (docs/simple-mode/screens/01-home.html): after the PIN the cashier lands here. One big New Order
+// tile (F1), the day's active orders as a table, and the quick actions. Off-switch or classic mode: /pos.
 
 const OPEN = ["draft", "held", "placed", "preparing", "ready", "served", "dispatched"];
 
-/** The quick actions row: each goes to a screen that already exists. Kitchen display opens that screen on this
- *  machine; Expenses live on the Shift screen (cash drawer and expenses); More is the whole admin. */
+/** The quick actions row, with the soft colour tokens.css gives each one. Every target already exists. */
 const ACTIONS: { label: string; href: string; icon: LucideIcon; tint: string; perms?: string[] }[] = [
-  { label: "Orders", href: "/pos/orders", icon: ListOrdered, tint: "bg-sky-100 text-sky-800" },
+  { label: "Orders", href: "/pos/orders", icon: ListOrdered, tint: "bg-blue-100 text-blue-800" },
   { label: "Kitchen display", href: "/kitchen", icon: MonitorPlay, tint: "bg-amber-100 text-amber-800" },
   { label: "Expenses", href: "/pos/shift", icon: Wallet, tint: "bg-rose-100 text-rose-800" },
-  { label: "Reports", href: "/admin/reports", icon: BarChart3, tint: "bg-emerald-100 text-emerald-800" },
+  { label: "Reports", href: "/admin/reports", icon: BarChart3, tint: "bg-green-100 text-green-800" },
   { label: "Rider orders", href: "/pos/delivery", icon: Bike, tint: "bg-teal-100 text-teal-800" },
   { label: "QR orders", href: "/pos/qr", icon: QrCode, tint: "bg-violet-100 text-violet-800" },
   { label: "Marketing", href: "/pos/campaign", icon: Megaphone, tint: "bg-orange-100 text-orange-800", perms: ["MARKETING", "MARKETING_CAMPAIGN", "settings.manage"] },
@@ -40,20 +38,24 @@ function ago(iso: string): string {
   return `${Math.floor(m / 60)} h ${m % 60} min ago`;
 }
 
-/** The order's one-line summary: its items, else the guest or table. */
-function orderSummary(o: Pick<LocalOrder, "lines">): string {
-  const names = o.lines.filter((l) => l.status !== "cancelled").map((l) => `${l.quantity > 1 ? `${l.quantity}x ` : ""}${l.name}`);
-  return names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2}` : "");
+/** The order cell: its first item in bold, then where it sits (table and waiter, or the counter, or the road). */
+function orderCell(o: LocalOrder): { title: string; context: string } {
+  const names = o.lines.filter((l) => l.status !== "cancelled").map((l) => `${l.quantity > 1 ? `${l.quantity} × ` : ""}${l.name}`);
+  const title = names[0] ? names[0] + (names.length > 1 ? ` +${names.length - 1}` : "") : "No items yet";
+  const parts = [o.table_code ? `Table ${o.table_code}` : null, o.waiter_name, o.customer_name].filter(Boolean) as string[];
+  const fallback = o.order_type === "takeaway" ? "Counter pickup" : o.order_type === "delivery" ? "Delivery" : typeLabel(o.order_type);
+  return { title, context: parts.join(" · ") || fallback };
 }
+
+const TH = "px-2 py-2 text-left text-xs font-semibold text-fg-muted border-b border-border";
+const TD = "px-2 py-3 border-b border-border/60";
 
 export default function PosHomePage() {
   const router = useRouter();
   const branch = useDeviceStore((s) => s.branch);
-  const session = useDeviceStore((s) => s.session);
   const settings = useCatalogStore((s) => s.catalog?.business.settings);
   const can = usePosCan();
   const [orders, setOrders] = useState<LocalOrder[]>([]);
-  const [now, setNow] = useState(() => new Date());
   const day = businessDayFor(branch?.day_end_time);
   const simple = settingBool((settings ?? {}) as never, "pos.simple_mode", false);
 
@@ -62,75 +64,75 @@ export default function PosHomePage() {
     const rows = await listLocalOrders(day);
     setOrders(rows.filter((o) => OPEN.includes(o.status) && o.sync_status !== "rejected"));
   }, [day]);
-  useEffect(() => { void load(); const t = setInterval(() => { void load(); setNow(new Date()); }, 30_000); return () => clearInterval(t); }, [load]);
-  // The catalog loads a moment after the shell: only an explicit "off" sends the cashier back to the sell screen.
+  useEffect(() => { void load(); const t = setInterval(() => void load(), 30_000); return () => clearInterval(t); }, [load]);
+  // The catalog loads a moment after the page: only an explicit "off" sends the cashier back to the sell screen.
   useEffect(() => { if (settings && !simple) router.replace("/pos"); }, [settings, simple, router]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "F1") { e.preventDefault(); router.push("/pos"); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [router]);
-  const clock = useMemo(() => ({
-    time: now.toLocaleTimeString("en-PK", { hour: "numeric", minute: "2-digit" }),
-    date: now.toLocaleDateString("en-PK", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
-  }), [now]);
 
   return (
-    <PosShell title={<span className="tabular">{clock.time} · {clock.date}</span>}>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto bg-page p-4 lg:p-6">
-        <div className="grid gap-4 lg:grid-cols-[minmax(260px,320px)_1fr]">
-          {/* The one clear way to start: a big navy tile, as on the client's POS. */}
+    <div className="flex h-dvh flex-col overflow-y-auto bg-page">
+      <SimpleHomeHeader />
+      <main className="mx-auto flex w-full max-w-[1400px] flex-col gap-7 p-6">
+        <section className="flex flex-wrap items-stretch gap-6">
+          {/* The one clear way to start: the big navy tile with the orange cart. */}
           <button data-testid="new-order-tile" onClick={() => router.push("/pos")}
-            className="flex min-h-72 flex-col items-start justify-center gap-4 rounded-[20px] bg-pos-bar p-7 text-left text-white shadow-lg transition hover:brightness-110 active:scale-[0.99]">
-            <span className="grid h-16 w-16 place-items-center rounded-2xl bg-cta"><ShoppingCart className="h-8 w-8" /></span>
-            <span className="text-4xl font-extrabold tracking-tight">New Order</span>
-            <span className="text-[15px] leading-relaxed text-white/75">Walk-in, dine-in, takeaway or delivery</span>
-            <span className="rounded-lg bg-white/10 px-3 py-1.5 text-sm font-semibold">Press F1</span>
+            className="flex min-h-[290px] max-w-[400px] flex-[1_1_300px] flex-col justify-center gap-3.5 rounded-3xl bg-pos-bar p-8 text-left text-white shadow-lg transition hover:brightness-110 active:scale-[0.99]">
+            <span className="grid h-[72px] w-[72px] place-items-center rounded-[20px] bg-cta"><ShoppingCart className="h-9 w-9" /></span>
+            <span className="text-[34px] font-bold leading-[1.1]">New Order</span>
+            <span className="text-[15px] leading-snug text-white/75">Walk-in, dine-in, takeaway or delivery</span>
+            <span className="self-start rounded-lg bg-white/15 px-3 py-1 text-[13px] font-semibold">Press F1</span>
           </button>
-          <section aria-label="Active orders" className="rounded-[20px] bg-high p-5 shadow-[0_1px_2px_rgb(0_0_0/0.06)]">
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2.5 text-xl font-bold text-fg">Active orders
-                <span className={cn("grid h-7 min-w-7 place-items-center rounded-full px-1.5 text-sm font-bold", orders.length ? "bg-orange-100 text-orange-800" : "bg-muted text-fg-muted")}>{orders.length}</span>
-              </h2>
-              <Link href="/pos/orders" className="text-sm font-semibold text-fg underline underline-offset-4 hover:text-primary">View all orders</Link>
+          <section aria-label="Active orders" className="min-w-0 flex-[999_1_560px] rounded-3xl border border-border bg-high px-6 py-5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="text-xl font-bold text-fg">Active orders</h2>
+              <SimplePill className="bg-orange-100 px-3 text-sm text-orange-800">{orders.length}</SimplePill>
+              <Link href="/pos/orders" className="ml-auto py-3 text-sm font-semibold text-fg underline underline-offset-4 hover:text-cta">View all orders</Link>
             </div>
             {orders.length ? (
-              <table className="w-full text-[15px]">
-                <thead><tr className="text-left text-xs font-semibold uppercase tracking-wide text-fg-muted">
-                  <th className="py-2 pr-2">Order</th><th className="px-2 py-2">Type</th><th className="hidden px-2 py-2 md:table-cell">Items</th><th className="px-2 py-2">Time</th><th className="px-2 py-2 text-right">Amount</th><th className="py-2 pl-2">Status</th>
-                </tr></thead>
-                <tbody>
-                  {orders.slice(0, 6).map((o) => (
-                    <tr key={o.id} className="cursor-pointer border-t border-line/60 hover:bg-page" onClick={() => router.push("/pos/orders")}>
-                      <td className="py-2.5 pr-2 font-bold text-fg tabular">{o.label}</td>
-                      <td className="px-2 py-2.5"><Badge variant={orderTypeVariant(o.order_type)}>{titleCase(o.order_type)}</Badge></td>
-                      <td className="hidden max-w-60 truncate px-2 py-2.5 text-fg-secondary md:table-cell">
-                        <span className="block truncate font-medium text-fg">{orderSummary(o) || "No items yet"}</span>
-                        <span className="block truncate text-xs text-fg-muted">{[o.table_code ? `Table ${o.table_code}` : null, o.waiter_name, o.customer_name].filter(Boolean).join(" · ") || titleCase(o.order_type)}</span>
-                      </td>
-                      <td className="whitespace-nowrap px-2 py-2.5 text-fg-secondary">{ago(o.created_at)}</td>
-                      <td className="whitespace-nowrap px-2 py-2.5 text-right font-bold text-fg tabular">{formatMoney(o.total_minor)}</td>
-                      <td className="py-2.5 pl-2"><Badge variant={orderStatusVariant(o.status)}>{titleCase(o.status)}</Badge></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[620px]">
+                  <thead><tr>
+                    <th className={cn(TH, "w-[10%]")}>Token</th><th className={cn(TH, "w-[15%]")}>Type</th><th className={cn(TH, "w-[35%]")}>Order</th>
+                    <th className={cn(TH, "w-[13%]")}>Time</th><th className={cn(TH, "w-[12%] text-right")}>Amount</th><th className={cn(TH, "w-[15%]")}>Status</th>
+                  </tr></thead>
+                  <tbody>
+                    {orders.slice(0, 6).map((o) => {
+                      const cell = orderCell(o);
+                      const st = statusBadge(o.status);
+                      return (
+                        <tr key={o.id} className="cursor-pointer hover:bg-page" onClick={() => router.push("/pos/orders")}>
+                          <td className={cn(TD, "text-base font-bold tabular text-fg")}>{o.label}</td>
+                          <td className={TD}><SimplePill className={typeBadgeClass(o.order_type)}>{typeLabel(o.order_type)}</SimplePill></td>
+                          <td className={cn(TD, "text-sm")}><div className="truncate font-semibold text-fg">{cell.title}</div><div className="truncate text-[13px] text-fg-muted">{cell.context}</div></td>
+                          <td className={cn(TD, "whitespace-nowrap text-sm text-fg-muted")}>{ago(o.created_at)}</td>
+                          <td className={cn(TD, "whitespace-nowrap text-right text-[15px] font-bold tabular text-fg")}>{formatMoney(o.total_minor)}</td>
+                          <td className={TD}><SimplePill className={st.className}>{st.label}</SimplePill></td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             ) : <p className="py-10 text-center text-fg-muted">No active orders. Press New Order to start one.</p>}
           </section>
-        </div>
-        <section aria-label="Quick actions">
-          <h2 className="mb-3 text-center text-xl font-bold text-fg">Quick actions</h2>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+        </section>
+        <section aria-label="Quick actions" className="flex flex-col gap-3.5">
+          <h2 className="text-center text-xl font-bold text-fg">Quick actions</h2>
+          <div className="flex flex-wrap gap-4">
             {ACTIONS.filter((a) => !a.perms || can(...a.perms)).map((a) => (
-              <Link key={a.label} href={a.href} className="flex min-h-28 flex-col items-center justify-center gap-2.5 rounded-[16px] border border-line/60 bg-high p-3 text-center shadow-[0_1px_2px_rgb(0_0_0/0.06)] transition hover:-translate-y-0.5 hover:border-primary/40">
-                <span className={cn("grid h-12 w-12 place-items-center rounded-2xl", a.tint)}><a.icon className="h-6 w-6" /></span>
+              <Link key={a.label} href={a.href} className="flex flex-[1_1_130px] flex-col items-center gap-2.5 rounded-[18px] border border-border bg-high px-2.5 py-7 text-center transition hover:-translate-y-0.5 hover:border-primary/40">
+                <span className={cn("grid h-14 w-14 place-items-center rounded-2xl", a.tint)}><a.icon className="h-7 w-7" /></span>
                 <span className="text-sm font-semibold text-fg">{a.label}</span>
               </Link>
             ))}
           </div>
-          <p className="mt-4 text-center text-sm text-fg-muted">F1 New order · F2 Search · F3 Customer · F8 Pay{session?.user?.name ? ` · ${session.user.name}` : ""}</p>
         </section>
-      </div>
-    </PosShell>
+        <p className="text-center text-[13px] text-fg-muted">F1 New order · F2 Search · F3 Customer · F8 Pay</p>
+      </main>
+    </div>
   );
 }

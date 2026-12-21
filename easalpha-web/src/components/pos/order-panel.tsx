@@ -61,12 +61,9 @@ interface Props {
   onPlaceUnpaid?: () => void; unpaidLabel?: string;
   /** T3/F3: a delivery order's address and zone; opens the address picker. */
   onAddress?: () => void;
-  /** Simple mode phase 4 (docs/simple-mode/screens/08-customer-in-cart.html): the customer search lives inside the
-   *  cart; this node replaces the Customer button. */
-  inlineCustomer?: React.ReactNode;
 }
 
-export function OrderPanel({ cart, currency, settings, onQty, onEditLine, onOverride, onRemove, onCustomer, onTable, onWaiter, waiterRequired, onNotes, onStaffMeal, onHold, onSend, onPay, onNew, busy, canOverride, overrideNeedsPin, onPreview, canRemove = true, canDecrease = true, onPlaceUnpaid, unpaidLabel, onAddress, inlineCustomer }: Props) {
+export function OrderPanel({ cart, currency, settings, onQty, onEditLine, onOverride, onRemove, onCustomer, onTable, onWaiter, waiterRequired, onNotes, onStaffMeal, onHold, onSend, onPay, onNew, busy, canOverride, overrideNeedsPin, onPreview, canRemove = true, canDecrease = true, onPlaceUnpaid, unpaidLabel, onAddress }: Props) {
   // SPEC Charges: the same totals as the payment page, with the charges in force on this order, plus the cash rounding
   // and tips earlier payments stored (the server keeps both in the order's total).
   const t = totalsWithCharges(cart.lines, cart, { settings, staffMeal: cart.is_staff_meal, discount_minor: cart.discount_minor, rounding_minor: cart.rounding_minor, tip_minor: cart.tip_minor });
@@ -95,9 +92,8 @@ export function OrderPanel({ cart, currency, settings, onQty, onEditLine, onOver
       {/* Two rows of full words (owner, 8 Dec 2026: "Cust..." and "Wait..." were truncated): who the order is for and who
           took it on the first, where and how on the second. A row with one button fills the width. */}
       <div className="space-y-1.5 border-b p-2">
-        {inlineCustomer}
-        <div className={cn("grid gap-1.5", !inlineCustomer && onWaiter ? "grid-cols-2" : "grid-cols-1")}>
-          {!inlineCustomer ? <ToolButton icon={User} label={cart.customer?.name ?? "Customer"} hint="F3" active={!!cart.customer} onClick={onCustomer} title="Customer (F3)" /> : null}
+        <div className={cn("grid gap-1.5", onWaiter ? "grid-cols-2" : "grid-cols-1")}>
+          <ToolButton icon={User} label={cart.customer?.name ?? "Customer"} hint="F3" active={!!cart.customer} onClick={onCustomer} title="Customer (F3)" />
           {onWaiter ? <ToolButton icon={Users} label={cart.waiter_name ?? "Waiter"} hint="F6" active={!!cart.waiter_id} missing={waiterRequired && !cart.waiter_id} onClick={onWaiter} title={waiterRequired && !cart.waiter_id ? "This order needs the waiter who took it (F6)" : "Waiter who took the order (F6)"} /> : null}
         </div>
         <div className={cn("grid gap-1.5", cart.order_type === "dine_in" ? "grid-cols-3" : "grid-cols-2")}>

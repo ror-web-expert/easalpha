@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Banknote, ChevronDown, Trash2, Users } from "lucide-react";
+import { Banknote, ChevronDown, Clock3, CreditCard, Landmark, NotebookText, Percent, QrCode, Smartphone, Tag, Trash2, Users } from "lucide-react";
 import type { Customer, PaymentInput, PaymentMethod } from "@/lib/types";
 import { api } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
@@ -22,6 +22,7 @@ import { useCatalogStore } from "@/store/catalog";
 import { useSyncStore } from "@/store/sync";
 import { Button, Dialog, Field, Input, MoneyInput, Tabs } from "@/components/ui";
 import { cn, titleCase } from "@/lib/utils";
+import { SimpleHeader, SimplePill, typeBadgeClass, typeLabel } from "./simple-chrome";
 
 export type TaxChoiceInput = { none: true } | { tax_rate_id: string };
 
@@ -40,6 +41,8 @@ interface Props {
   /** Khata without a customer: the cashier searches and attaches the customer here, without leaving payment. Also
    *  fills in the account figures of a customer that came with a saved order. */
   onCustomer?: (c: CartCustomer) => void;
+  /** Simple mode (docs/simple-mode/screens/04-payment.html): the whole screen is a page of its own, not a popup. */
+  simple?: boolean;
 }
 
 /** payer: whose part this is on a split bill (a group order); a khata part goes on that person's own account. Unset: the order's customer. */
@@ -53,7 +56,7 @@ interface Split { method: PaymentMethod; amount_minor: number; tendered_minor: n
  * fixed amount and can be changed or removed here. SPEC "Tax": a No Tax / rate choice appears only when the selected
  * method's finance account is linked to a tax rate.
  */
-export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onTaxChoice, onDiscount, onCustomer, onUnpaid, unpaidLabel }: Props) {
+export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onTaxChoice, onDiscount, onCustomer, onUnpaid, unpaidLabel, simple }: Props) {
   const [changingCustomer, setChangingCustomer] = useState(false);
   // Internal methods (the canteen's company subsidy, salary deductions) are the system's, never a button on the till.
   const allMethods = useCatalogStore((s) => s.paymentMethods);
@@ -196,6 +199,91 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
   const loyaltyLine = (cart.discounts ?? []).find((d) => d.kind === "loyalty");
   const manualOff = base.discount_minor - (loyaltyLine?.amount_minor ?? 0);
 
+  // The box under the methods: amount, tendered with the cash keys, reference, and the khata account lines. The same
+  // box serves the classic dialog and the simple page.
+  const methodBox = draft.method ? (
+    <div className="space-y-3 rounded-lg border p-3">
+      <div className="flex items-center justify-between"><span className="font-semibold">{draft.method.name}</span><span className="text-sm text-fg-secondary">{titleCase(draft.method.kind)}</span></div>
+      <div className={cn("grid gap-3", draft.method.kind === "cash" && "sm:grid-cols-2")}>
+        <Field label="Amount" hint={partial ? `Part payment: ${formatMoney(remaining - draftAmount, currency)} stays due and the order stays open as Pending.` : undefined}><MoneyInput value={amountShown} onChange={(v) => setDraft({ ...draft, amount: v })} className="h-12 text-lg" /></Field>
+        {draft.method.kind === "cash" ? <Field label="Tendered"><MoneyInput value={tenderedShown} onChange={(v) => setDraft({ ...draft, tendered: v })} className="h-12 text-lg" /></Field> : null}
+      </div>
+      {draft.method.kind === "cash" ? (
+        <div className="flex flex-wrap gap-2">{quick.map((v) => <button key={v} onClick={() => setDraft({ ...draft, tendered: v })} className={cn("min-h-11 rounded-lg border px-4 text-sm font-medium", draft.tendered === v ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>{formatMoney(v, currency)}</button>)}</div>
+      ) : null}
+      {draft.method.needs_reference || draft.method.kind === "card" || draft.method.kind === "wallet" || draft.method.kind === "bank" ? (
+        <Field label={`Reference${draft.method.needs_reference ? " (required)" : ""}`}><Input value={draft.reference} onChange={(e) => setDraft({ ...draft, reference: e.target.value })} placeholder="Transaction id / last 4 digits" className="h-12 text-base" /></Field>
+      ) : null}
+      {draft.method.kind === "khata" && onCustomer && (khataBlocked || changingCustomer) ? (
+        <div className="space-y-2 rounded-lg bg-warning-soft/50 p-3">
+          <p className="text-sm font-semibold">Whose account is this for?</p>
+          <CustomerSearch autoFocus onPick={(c) => { onCustomer(toCartCustomer(c)); setChangingCustomer(false); }} />
+          <p className="text-xs text-fg-muted">A new customer: close this, add them with Customer (F3), then pay. Several people sharing the bill: use Split the bill below.</p>
+        </div>
+      ) : khataBlocked ? <p className="text-sm text-danger">Khata needs a customer on the order. Close this and pick one (F3).</p> : null}
+      {draft.method.kind === "khata" && cart.customer && pickingPayer ? (
+        <div className="space-y-2 rounded-lg bg-warning-soft/50 p-3" data-testid="payer-search">
+          <p className="text-sm font-semibold">Whose account does this part go on?</p>
+          <CustomerSearch autoFocus onPick={(c) => { setDraft((d) => ({ ...d, payer: { ...toCartCustomer(c), is_walk_in: c.is_walk_in } })); setPickingPayer(false); }} />
+          <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setPickingPayer(false)}>Keep it on {cart.customer.name}</button>
+        </div>
+      ) : null}
+      {draft.method.kind === "khata" && payer && !changingCustomer && !pickingPayer ? (() => {
+        const acct = accountSummary(payer, draftAmount, currency);
+        const known = [acct.owes, acct.limitText].filter(Boolean).join(" · ");
+        const overText = acct.over && status === "offline" ? `${(acct.overText ?? "").replace(/ The till will refuse it\.$/, "")} With no internet the till cannot put this on account: take another method, or a smaller amount on khata.` : acct.overText;
+        const other = !!draft.payer && draft.payer.id !== cart.customer?.id;
+        return (
+          <div className="space-y-1 rounded-lg border p-3 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="min-w-0 truncate"><span className="text-fg-secondary">On account of </span><span className="font-semibold">{payer.name}</span>{other ? <span className="text-fg-secondary"> · this part only</span> : null}</span>
+              <span className="flex shrink-0 gap-3">
+                {other ? <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setDraft((d) => ({ ...d, payer: null }))}>Back to {cart.customer?.name ?? "the order's customer"}</button> : null}
+                {!other && cart.customer ? <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setPickingPayer(true)}>Someone else&apos;s account</button> : null}
+                {!other && onCustomer ? <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setChangingCustomer(true)}>Change</button> : null}
+              </span>
+            </div>
+            {known || acct.afterText ? <div className="text-fg-secondary">{known}{known && acct.afterText ? " · " : ""}{acct.afterText ? <span className="font-medium text-fg">{acct.afterText}</span> : null}</div> : null}
+            {overText ? <p className="text-danger">{overText}</p> : null}
+          </div>
+        );
+      })() : null}
+      {offlineBlocked ? <p className="text-sm text-danger">{draft.method.name} needs the internet. Use cash or khata while offline.</p> : null}
+      {partial ? <Button variant="secondary" className="w-full" size="lg" onClick={addSplit} disabled={needsRef || khataBlocked || !!offlineBlocked || khataOverOffline || amountShown <= 0}>Add {formatMoney(draftAmount, currency)} and split the rest</Button> : null}
+    </div>
+  ) : null;
+
+  if (simple) {
+    if (!open) return null;
+    return (
+      <SimplePayPage cart={cart} currency={currency} onClose={onClose} busy={busy} status={status}
+        active={active} draft={draft} pick={pick} onUnpaid={onUnpaid} unpaidLabel={unpaidLabel} methodBox={methodBox}
+        linked={linked ? <Field label="Tax" hint={`${draft.method?.name} is linked to ${taxRateLabel(linked)}. The order is re-priced with your choice.`}>
+          <Tabs value={taxValue} onChange={(v) => { if (busy) return; void onTaxChoice?.(v === "none" ? { none: true } : { tax_rate_id: linked.id }); }} items={[{ value: "none", label: "No Tax" }, { value: "rate", label: taxRateLabel(linked) }]} size="lg" />
+        </Field> : null}
+        discount={showDiscounts || showLoyalty ? { summary: manualOff > 0 ? `-${formatMoney(manualOff, currency)}` : "None",
+          panel: <div className="space-y-4">
+            {showDiscounts ? <DiscountsPanel part="discounts" cart={cart} currency={currency} online={online} busy={busy} locked={discountsLocked} totalDiscountMinor={base.discount_minor} onRun={onDiscount!} /> : null}
+            {showLoyalty ? <div><p className="mb-1 text-sm font-semibold">Loyalty points</p><DiscountsPanel part="loyalty" cart={cart} currency={currency} online={online} busy={busy} locked={discountsLocked} totalDiscountMinor={base.discount_minor} onRun={onDiscount!} /></div> : null}
+          </div> } : null}
+        service={showService ? { summary: service.value > 0 ? `${chargeDisplay(service, currency)} · ${formatMoney(chargeAmount(service, net), currency)}` : "None",
+          panel: <ChargeControl label="Service charge" state={service} netMinor={net} currency={currency} busy={busy} onApply={(x) => onCharges!(serviceChargeFields(x))} onRemove={() => onCharges!(serviceChargeFields({ mode: "percent", value: 0 }))} /> } : null}
+        deliveryRow={showDelivery && delivery ? { summary: delivery.value > 0 ? formatMoney(chargeAmount(delivery, net), currency) : "None",
+          panel: <ChargeControl label="Delivery charge" state={delivery} netMinor={net} currency={currency} busy={busy} onApply={(x) => onCharges!(deliveryChargeFields(x))} onRemove={() => onCharges!(deliveryChargeFields({ mode: "fixed", value: 0 }))} /> } : null}
+        tip={showTip ? { value: tip, panel: <div className="flex flex-wrap gap-2"><MoneyInput value={tip} onChange={setTip} className="h-12 w-40" aria-label="Tip amount" />{[0, 5000, 10000, 20000].map((v) => <button key={v} onClick={() => setTip(v)} className={cn("min-h-12 rounded-lg border px-4 text-sm", tip === v ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>{v ? formatMoney(v, currency) : "None"}</button>)}</div> } : null}
+        split={showSplit ? <SplitBillPanel remainingMinor={remaining} methods={active} currency={currency} offline={status === "offline"} host={cart.customer && !cart.customer.is_walk_in ? cart.customer : null} onApply={takeSplitRows} /> : null}
+        splits={splits.length ? (
+          <ul className="space-y-1 border-t pt-3 text-sm">
+            {splits.map((x, i) => <li key={i} className="flex items-center justify-between"><span>{x.method.name}{x.payer ? ` · ${x.payer.name}` : ""}{x.reference ? ` · ${x.reference}` : ""}</span><span className="flex items-center gap-2 tabular">{formatMoney(x.amount_minor, currency)}<button onClick={() => setSplits(splits.filter((_, j) => j !== i))} aria-label="Remove"><Trash2 className="h-4 w-4 text-danger" /></button></span></li>)}
+            <li className="flex justify-between font-semibold"><span>Remaining</span><span className="tabular">{formatMoney(remaining, currency)}</span></li>
+          </ul>
+        ) : null}
+        billRows={billRows({ ...base, is_staff_meal: cart.is_staff_meal, discounts: discountLines, service_charge_label: `Service charge ${chargeDisplay(service, currency)}`.trim(), delivery_label: `Delivery ${delivery?.mode === "percent" ? chargeDisplay(delivery, currency) : ""}`.trim(), tax_label: cart.tax_choice === "none" ? "Tax (none)" : "Tax" }, currency)}
+        total={total} due={due} paidBefore={paidBefore} change={change} settled={settled} overpaidMinor={overpaidMinor}
+        canPay={canPay} payLabel={settled ? "Complete order" : remaining === 0 && splits.length ? "Finish" : partial ? `Pay ${formatMoney(draftAmount, currency)} now` : `Place order · ${formatMoney(remaining, currency)}`} payAll={payAll} />
+    );
+  }
+
   return (
     // Reviews 3.1 and 3.2: a fixed height that always fits the screen (1024 x 768 included). Only the method column
     // scrolls; the right column keeps the total and the change at the top, the itemised bill in the middle, and Pay
@@ -222,57 +310,7 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
               <Tabs value={taxValue} onChange={(v) => { if (busy) return; void onTaxChoice?.(v === "none" ? { none: true } : { tax_rate_id: linked.id }); }} items={[{ value: "none", label: "No Tax" }, { value: "rate", label: taxRateLabel(linked) }]} size="lg" />
             </Field>
           ) : null}
-          {draft.method ? (
-            <div className="space-y-3 rounded-lg border p-3">
-              <div className="flex items-center justify-between"><span className="font-semibold">{draft.method.name}</span><span className="text-sm text-fg-secondary">{titleCase(draft.method.kind)}</span></div>
-              <div className={cn("grid gap-3", draft.method.kind === "cash" && "sm:grid-cols-2")}>
-                <Field label="Amount" hint={partial ? `Part payment: ${formatMoney(remaining - draftAmount, currency)} stays due and the order stays open as Pending.` : undefined}><MoneyInput value={amountShown} onChange={(v) => setDraft({ ...draft, amount: v })} className="h-12 text-lg" /></Field>
-                {draft.method.kind === "cash" ? <Field label="Tendered"><MoneyInput value={tenderedShown} onChange={(v) => setDraft({ ...draft, tendered: v })} className="h-12 text-lg" /></Field> : null}
-              </div>
-              {draft.method.kind === "cash" ? (
-                <div className="flex flex-wrap gap-2">{quick.map((v) => <button key={v} onClick={() => setDraft({ ...draft, tendered: v })} className={cn("min-h-11 rounded-lg border px-4 text-sm font-medium", draft.tendered === v ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>{formatMoney(v, currency)}</button>)}</div>
-              ) : null}
-              {draft.method.needs_reference || draft.method.kind === "card" || draft.method.kind === "wallet" || draft.method.kind === "bank" ? (
-                <Field label={`Reference${draft.method.needs_reference ? " (required)" : ""}`}><Input value={draft.reference} onChange={(e) => setDraft({ ...draft, reference: e.target.value })} placeholder="Transaction id / last 4 digits" className="h-12 text-base" /></Field>
-              ) : null}
-              {draft.method.kind === "khata" && onCustomer && (khataBlocked || changingCustomer) ? (
-                <div className="space-y-2 rounded-lg bg-warning-soft/50 p-3">
-                  <p className="text-sm font-semibold">Whose account is this for?</p>
-                  <CustomerSearch autoFocus onPick={(c) => { onCustomer(toCartCustomer(c)); setChangingCustomer(false); }} />
-                  <p className="text-xs text-fg-muted">A new customer: close this, add them with Customer (F3), then pay. Several people sharing the bill: use Split the bill below.</p>
-                </div>
-              ) : khataBlocked ? <p className="text-sm text-danger">Khata needs a customer on the order. Close this and pick one (F3).</p> : null}
-              {draft.method.kind === "khata" && cart.customer && pickingPayer ? (
-                <div className="space-y-2 rounded-lg bg-warning-soft/50 p-3" data-testid="payer-search">
-                  <p className="text-sm font-semibold">Whose account does this part go on?</p>
-                  <CustomerSearch autoFocus onPick={(c) => { setDraft((d) => ({ ...d, payer: { ...toCartCustomer(c), is_walk_in: c.is_walk_in } })); setPickingPayer(false); }} />
-                  <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setPickingPayer(false)}>Keep it on {cart.customer.name}</button>
-                </div>
-              ) : null}
-              {draft.method.kind === "khata" && payer && !changingCustomer && !pickingPayer ? (() => {
-                const acct = accountSummary(payer, draftAmount, currency);
-                const known = [acct.owes, acct.limitText].filter(Boolean).join(" · ");
-                const overText = acct.over && status === "offline" ? `${(acct.overText ?? "").replace(/ The till will refuse it\.$/, "")} With no internet the till cannot put this on account: take another method, or a smaller amount on khata.` : acct.overText;
-                const other = !!draft.payer && draft.payer.id !== cart.customer?.id;
-                return (
-                  <div className="space-y-1 rounded-lg border p-3 text-sm">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="min-w-0 truncate"><span className="text-fg-secondary">On account of </span><span className="font-semibold">{payer.name}</span>{other ? <span className="text-fg-secondary"> · this part only</span> : null}</span>
-                      <span className="flex shrink-0 gap-3">
-                        {other ? <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setDraft((d) => ({ ...d, payer: null }))}>Back to {cart.customer?.name ?? "the order's customer"}</button> : null}
-                        {!other && cart.customer ? <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setPickingPayer(true)}>Someone else&apos;s account</button> : null}
-                        {!other && onCustomer ? <button type="button" className="text-sm font-medium text-primary hover:underline" onClick={() => setChangingCustomer(true)}>Change</button> : null}
-                      </span>
-                    </div>
-                    {known || acct.afterText ? <div className="text-fg-secondary">{known}{known && acct.afterText ? " · " : ""}{acct.afterText ? <span className="font-medium text-fg">{acct.afterText}</span> : null}</div> : null}
-                    {overText ? <p className="text-danger">{overText}</p> : null}
-                  </div>
-                );
-              })() : null}
-              {offlineBlocked ? <p className="text-sm text-danger">{draft.method.name} needs the internet. Use cash or khata while offline.</p> : null}
-              {partial ? <Button variant="secondary" className="w-full" size="lg" onClick={addSplit} disabled={needsRef || khataBlocked || !!offlineBlocked || khataOverOffline || amountShown <= 0}>Add {formatMoney(draftAmount, currency)} and split the rest</Button> : null}
-            </div>
-          ) : null}
+          {methodBox}
           {showSplit || showService || showDelivery || showDiscounts || showLoyalty || showTip ? (
             <div className="divide-y rounded-lg border" data-testid="payment-extras">
               {showSplit ? (
@@ -402,6 +440,145 @@ function Section({ id, title, summary, open, onToggle, icon, children }: { id: s
         <ChevronDown className={cn("h-4 w-4 shrink-0 text-fg-muted transition-transform", open && "rotate-180")} />
       </button>
       {open ? <div id={`pay-${id}`} className="px-3 pb-3 pt-1">{children}</div> : null}
+    </div>
+  );
+}
+
+/** The soft tile icon for a payment method, by its kind (docs/simple-mode/screens/04-payment.html). */
+function methodTileIcon(m: PaymentMethod, i: number): { icon: React.ReactNode; tint: string } {
+  const wallets = ["bg-teal-100 text-teal-800", "bg-rose-100 text-rose-800"];
+  switch (m.kind) {
+    case "cash": return { icon: <Banknote className="h-6 w-6" />, tint: "bg-green-100 text-green-800" };
+    case "card": return { icon: <CreditCard className="h-6 w-6" />, tint: "bg-blue-100 text-blue-800" };
+    case "wallet": return { icon: <Smartphone className="h-6 w-6" />, tint: wallets[i % wallets.length] };
+    case "bank": return { icon: <Landmark className="h-6 w-6" />, tint: "bg-violet-100 text-violet-800" };
+    case "khata": return { icon: <NotebookText className="h-6 w-6" />, tint: "bg-orange-100 text-orange-800" };
+    default: return { icon: <QrCode className="h-6 w-6" />, tint: "bg-amber-100 text-amber-800" };
+  }
+}
+
+/** One card row of the simple payment page: Discount or Service charge, with its value and an Add button that opens it. */
+function SimplePayRow({ icon, tint, title, summary, open, onToggle, children }: { icon: React.ReactNode; tint: string; title: string; summary?: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
+  return (
+    <div className="rounded-[18px] border border-border bg-high px-4 py-3">
+      <div className="flex items-center gap-3">
+        <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-xl", tint)}>{icon}</span>
+        <span className="text-base font-bold">{title}</span>
+        {summary && summary !== "None" ? <span className="text-sm font-semibold text-fg-secondary">{summary}</span> : null}
+        <button type="button" aria-expanded={open} onClick={onToggle} className="ml-auto min-h-11 rounded-xl border border-pos-bar bg-high px-5 text-sm font-semibold text-primary-ink hover:bg-primary-soft">{open ? "Close" : summary && summary !== "None" ? "Edit" : "Add"}</button>
+      </div>
+      {open ? <div className="pt-3">{children}</div> : null}
+    </div>
+  );
+}
+
+interface SimplePayPageProps {
+  cart: Cart; currency?: string; onClose: () => void; busy: boolean; status: string;
+  active: PaymentMethod[]; draft: { method: PaymentMethod | null }; pick: (m: PaymentMethod) => void;
+  onUnpaid?: () => void; unpaidLabel?: string; methodBox: React.ReactNode; linked: React.ReactNode;
+  discount: { summary: string; panel: React.ReactNode } | null;
+  service: { summary: string; panel: React.ReactNode } | null;
+  deliveryRow: { summary: string; panel: React.ReactNode } | null;
+  tip: { value: number; panel: React.ReactNode } | null;
+  split: React.ReactNode; splits: React.ReactNode;
+  billRows: { key: string; label: string; amount_minor: number; info?: boolean }[];
+  total: number; due: number; paidBefore: number; change: number; settled: boolean; overpaidMinor: number;
+  canPay: boolean; payLabel: string; payAll: () => Promise<void>;
+}
+
+/** Simple mode's Complete payment page (04-payment.html): a full screen, no popup. */
+function SimplePayPage(p: SimplePayPageProps) {
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const items = p.cart.lines.filter((l) => l.status !== "cancelled");
+  const count = items.reduce((s, l) => s + l.quantity, 0);
+  const toggleRow = (id: string) => setOpenRow((cur) => (cur === id ? null : id));
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !(e.target instanceof HTMLInputElement)) { e.preventDefault(); p.onClose(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-page">
+      <SimpleHeader back={p.onClose} backLabel="Back to order" title={p.cart.reopened ? "Complete payment · reopened order" : "Complete payment"} subtitle={`${count} item${count === 1 ? "" : "s"} · ${formatMoney(p.total, p.currency)}`}
+        right={<SimplePill className={cn("px-4 py-2 text-sm", typeBadgeClass(p.cart.order_type))}>{typeLabel(p.cart.order_type)}</SimplePill>} />
+      <div className="flex min-h-0 flex-1 flex-wrap items-start gap-4 overflow-y-auto p-5">
+        <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-3.5">
+          {p.discount ? <SimplePayRow icon={<Tag className="h-5 w-5" />} tint="bg-rose-100 text-rose-800" title="Discount" summary={p.discount.summary} open={openRow === "discount"} onToggle={() => toggleRow("discount")}>{p.discount.panel}</SimplePayRow> : null}
+          {p.service ? <SimplePayRow icon={<Percent className="h-5 w-5" />} tint="bg-blue-100 text-blue-800" title="Service charge" summary={p.service.summary} open={openRow === "service"} onToggle={() => toggleRow("service")}>{p.service.panel}</SimplePayRow> : null}
+          {p.deliveryRow ? <SimplePayRow icon={<Percent className="h-5 w-5" />} tint="bg-teal-100 text-teal-800" title="Delivery charge" summary={p.deliveryRow.summary} open={openRow === "delivery"} onToggle={() => toggleRow("delivery")}>{p.deliveryRow.panel}</SimplePayRow> : null}
+          {p.tip ? <SimplePayRow icon={<Banknote className="h-5 w-5" />} tint="bg-green-100 text-green-800" title="Tip" summary={p.tip.value ? formatMoney(p.tip.value, p.currency) : "None"} open={openRow === "tip"} onToggle={() => toggleRow("tip")}>{p.tip.panel}</SimplePayRow> : null}
+          <section className="flex flex-col gap-3.5 rounded-[18px] border border-border bg-high p-4.5">
+            <h2 className="text-lg font-bold">Payment method</h2>
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="payment-methods">
+              {p.active.map((m, i) => {
+                const { icon, tint } = methodTileIcon(m, i);
+                const off = p.status === "offline" && !m.works_offline;
+                const sel = p.draft.method?.id === m.id;
+                return (
+                  <button key={m.id} type="button" aria-pressed={sel} disabled={off} onClick={() => p.pick(m)}
+                    className={cn("flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-2xl border-2 p-2 transition disabled:opacity-40", sel ? "border-cta bg-orange-100/60" : "border-border bg-high hover:border-cta/50")}>
+                    <span className={cn("grid h-12 w-12 place-items-center rounded-[14px]", tint)}>{icon}</span>
+                    <span className="text-sm font-semibold">{m.name}</span>
+                    {off ? <span className="text-xs text-fg-muted">needs internet</span> : null}
+                  </button>
+                );
+              })}
+              {p.onUnpaid ? (
+                <button type="button" onClick={() => { p.onClose(); p.onUnpaid?.(); }} disabled={p.busy} title="Place the order with nothing paid; take the money later from Orders"
+                  className="flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-cta bg-orange-100/60 p-2 transition hover:brightness-105 disabled:opacity-40">
+                  <span className="grid h-12 w-12 place-items-center rounded-[14px] bg-pos-bar text-white"><Clock3 className="h-6 w-6" /></span>
+                  <span className="text-sm font-bold">{p.unpaidLabel ?? "Unpaid"}, pay later</span>
+                </button>
+              ) : null}
+              {!p.active.length ? <p className="col-span-full text-sm text-fg-muted">No payment methods. Add them in the admin.</p> : null}
+            </div>
+            {p.onUnpaid ? <p className="text-sm text-fg-muted">Unpaid keeps the order open. Take the payment later from Orders.</p> : null}
+            {p.linked}
+            {p.methodBox}
+            {p.split ? (
+              <div>
+                <button type="button" aria-expanded={openRow === "split"} onClick={() => toggleRow("split")} className="min-h-11 rounded-xl border border-pos-bar bg-high px-4 text-sm font-semibold text-primary-ink hover:bg-primary-soft">Split payment</button>
+                {openRow === "split" ? <div className="pt-3">{p.split}</div> : null}
+              </div>
+            ) : null}
+          </section>
+        </main>
+        <aside aria-label="Order summary" className="flex max-w-[420px] flex-[1_1_360px] flex-col gap-3.5 rounded-[20px] border border-border bg-high p-4.5">
+          <h2 className="text-lg font-bold">Order summary</h2>
+          <table className="w-full">
+            <thead><tr>
+              <th className="w-1/2 border-b border-border px-1 py-1.5 text-left text-xs font-semibold text-fg-muted">Item</th>
+              <th className="w-[14%] border-b border-border px-1 py-1.5 text-center text-xs font-semibold text-fg-muted">Qty</th>
+              <th className="border-b border-border px-1 py-1.5 text-right text-xs font-semibold text-fg-muted">Amount</th>
+            </tr></thead>
+            <tbody>
+              {items.map((l) => (
+                <tr key={l.key}>
+                  <td className="border-b border-border/60 px-1 py-2.5 text-[15px] font-semibold">{l.name}{l.modifiers.length ? <span className="block text-xs font-normal text-fg-secondary">{l.modifiers.map((m) => m.name).join(", ")}</span> : null}</td>
+                  <td className="border-b border-border/60 px-1 py-2.5 text-center text-[15px] tabular">{l.quantity}</td>
+                  <td className="border-b border-border/60 px-1 py-2.5 text-right text-[15px] font-semibold tabular">{formatMoney(lineAmount(l), p.currency)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <div className="flex flex-col gap-1 text-sm text-fg-secondary">
+            {p.billRows.map((r) => (
+              <div key={r.key} className={cn("flex justify-between gap-2", r.info && "text-xs text-fg-muted")}><span className="truncate">{r.label}</span><span className="shrink-0 tabular">{r.amount_minor < 0 ? `-${formatMoney(-r.amount_minor, p.currency)}` : formatMoney(r.amount_minor, p.currency)}</span></div>
+            ))}
+            {p.paidBefore ? <div className="flex justify-between"><span>Already paid</span><span className="tabular">-{formatMoney(p.paidBefore, p.currency)}</span></div> : null}
+          </div>
+          <div className="flex items-baseline justify-between"><span className="text-lg font-bold">{p.paidBefore ? "Due" : "Total"}</span><span className="whitespace-nowrap text-[22px] font-bold tabular">{formatMoney(p.due, p.currency)}</span></div>
+          {p.settled ? <p className={cn("text-sm", p.overpaidMinor ? "text-warning-ink" : "text-fg-secondary")}>{p.overpaidMinor ? `${formatMoney(p.overpaidMinor, p.currency)} was paid above the new total. Refund it first (Orders, Refund overpaid), then complete the order.` : "Paid in full. Complete the order to close it."}</p> : null}
+          {p.change > 0 ? <div className="rounded-[14px] bg-success-soft p-3 text-success-ink"><div className="text-sm font-medium">Change</div><div className="text-3xl font-bold tabular">{formatMoney(p.change, p.currency)}</div></div> : null}
+          {p.splits}
+          <div className="flex flex-col gap-1.5 rounded-[14px] bg-page px-3.5 py-3 text-sm">
+            <div className="flex justify-between"><span className="text-fg-muted">Customer</span><span className="font-semibold">{p.cart.customer?.name || p.cart.guest_name || "Walk-in customer"}</span></div>
+            {p.cart.waiter_name ? <div className="flex justify-between"><span className="text-fg-muted">Waiter</span><span className="font-semibold">{p.cart.waiter_name}</span></div> : null}
+            {p.cart.table_code ? <div className="flex justify-between"><span className="text-fg-muted">Table</span><span className="font-semibold">{p.cart.table_code}</span></div> : null}
+          </div>
+          <Button size="xl" className="min-h-[58px] w-full rounded-2xl text-[17px]" onClick={p.payAll} loading={p.busy} disabled={!p.canPay}>{p.payLabel}</Button>
+        </aside>
+      </div>
     </div>
   );
 }

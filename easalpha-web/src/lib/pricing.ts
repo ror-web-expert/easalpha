@@ -20,6 +20,8 @@ export interface CartLine {
   station_id?: string | null;
   status?: string;
   sent?: boolean;
+  /** When the kitchen got the line (the server's sent_at): the Added column of the simple Orders screen. */
+  sent_at?: string | null;
   /** SPEC: the discount set on the product itself (% or Rs), snapshotted onto the line so offline totals match the server. */
   discount_value?: number | string | null;
   discount_type?: DiscountType | null;

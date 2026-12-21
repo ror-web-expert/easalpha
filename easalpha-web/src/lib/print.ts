@@ -6,7 +6,7 @@ import QRCode from "qrcode";
 import type { BusinessSettings, Receipt, ZReport } from "@/lib/types";
 import { toast } from "@/store/toast";
 import { formatMoney } from "@/lib/money";
-import { formatDateTime } from "@/lib/dates";
+import { formatDate, formatDateTime, formatTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 import { settingValue } from "@/lib/pricing";
 import { formatQty } from "@/components/pos/receipt";
@@ -156,28 +156,44 @@ function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string 
 export interface SlipItem { quantity: number; name: string; notes?: string | null; modifiers: { name: string; price_minor?: number | null }[] }
 export interface SlipOrder { label?: string | null; order_type: string; table_code?: string | null; waiter_name?: string | null; cashier_name?: string | null; guest_name?: string | null; customer_name?: string | null }
 
-/**
- * The slip the waiter or kitchen works from: token number big, the order facts, then only quantities and items with
- * their notes - no prices. An add-on slip carries the same token and only the items added, marked ADD-ON, so the
- * kitchen cooks just those. Printed by itself on every placed order (setting kitchen_ticket_print).
- */
-export function orderSlipLines(o: SlipOrder, items: SlipItem[], opts: { settings?: BusinessSettings | null; businessName?: string | null; addon?: boolean } = {}): PrintLine[] {
-  const width = paperWidth(receiptSettings(opts.settings).paper);
+/** "#126" between dashed rules with the order type under it, as every slip in docs/simple-mode/screens/07-slips.html carries. */
+function slipTop(businessName: string | null | undefined, title: string, o: Pick<SlipOrder, "label" | "order_type">): PrintLine[] {
   const lines: PrintLine[] = [];
-  if (opts.businessName) lines.push(center(opts.businessName, { bold: true }));
-  lines.push(center(opts.addon ? "ADD-ON" : "ORDER SLIP", { bold: true, size: 2 }));
-  if (o.label) lines.push(center(o.label, { bold: true, size: 2 }));
-  if (opts.addon) lines.push(center("Only the new items are below"));
+  if (businessName) lines.push(center(businessName.toUpperCase(), { bold: true }));
+  lines.push(center(title, { bold: true }));
   lines.push({ divider: true });
-  lines.push(...row("Type", titleCase(o.order_type), width));
+  if (o.label) lines.push(center(o.label, { bold: true, size: 2 }));
+  lines.push(center(o.order_type.replace(/_/g, "-").toUpperCase(), { bold: true }));
+  lines.push({ divider: true });
+  return lines;
+}
+
+/** Date, Time and who is on the order: the facts block under the token on every slip. */
+function slipFacts(o: SlipOrder, width: number, withCashier: boolean): PrintLine[] {
+  const now = new Date();
+  const lines: PrintLine[] = [];
+  lines.push(...row("Date", formatDate(now.toISOString()), width));
+  lines.push(...row("Time", formatTime(now.toISOString()), width));
   if (o.table_code) lines.push(...row("Table", o.table_code, width));
   if (o.waiter_name) lines.push(...row("Waiter", o.waiter_name, width));
   if (o.customer_name || o.guest_name) lines.push(...row(o.customer_name ? "Customer" : "Guest", o.customer_name ?? o.guest_name ?? "", width));
-  if (o.cashier_name) lines.push(...row("Cashier", o.cashier_name, width));
-  lines.push(...row("Time", formatDateTime(new Date().toISOString()), width));
+  if (withCashier && o.cashier_name) lines.push(...row("Cashier", o.cashier_name, width));
+  return lines;
+}
+
+/**
+ * The slip the waiter or kitchen works from (docs/simple-mode/screens/07-slips.html, slips 1 and 2): token number big,
+ * the order facts, then only quantities and items with their notes - no prices - and an item count. An add-on slip
+ * carries the same token and only the items added, marked ADD-ON SLIP, with how many the order now has. Printed by
+ * itself on every placed order (setting kitchen_ticket_print).
+ */
+export function orderSlipLines(o: SlipOrder, items: SlipItem[], opts: { settings?: BusinessSettings | null; businessName?: string | null; addon?: boolean; totalItems?: number } = {}): PrintLine[] {
+  const width = paperWidth(receiptSettings(opts.settings).paper);
+  const lines: PrintLine[] = [];
+  lines.push(...slipTop(opts.businessName, opts.addon ? "ADD-ON SLIP" : "ORDER SLIP", o));
+  lines.push(...slipFacts(o, width, false));
   lines.push({ divider: true });
   lines.push(text("QTY  ITEM", { bold: true }));
-  lines.push({ divider: true });
   const indent = "     ";
   for (const it of items) {
     // wrap() joins words with single spaces, so the quantity column is glued on after wrapping the name alone.
@@ -188,6 +204,47 @@ export function orderSlipLines(o: SlipOrder, items: SlipItem[], opts: { settings
     if (it.notes) lines.push(...wrap(`* ${it.notes}`, width - indent.length).map((t) => text(indent + t)));
   }
   lines.push({ divider: true });
+  const count = items.reduce((s2, it) => s2 + it.quantity, 0);
+  lines.push(text(opts.addon ? `Added: ${formatQty(count)}. Order now has ${formatQty(opts.totalItems ?? count)} items.` : `Items: ${formatQty(count)}`, { bold: true }));
+  lines.push({ feed: 1 }, { cut: true });
+  return lines;
+}
+
+/**
+ * The payment slip (docs/simple-mode/screens/07-slips.html, slip 3): prints when the order is paid and completed.
+ * Every item with its amount, add-ons included, the TOTAL, what it was paid by, cash received and change, then PAID.
+ */
+export function paymentSlipLines(r: Receipt, opts: { settings?: BusinessSettings | null } = {}): PrintLine[] {
+  const width = paperWidth(receiptSettings(opts.settings, r).paper);
+  const c = r.business?.currency ?? "PKR";
+  const m = (v: number | null | undefined) => formatMoney(v, c);
+  const lines: PrintLine[] = [];
+  lines.push(...slipTop(r.business?.name, "PAYMENT SLIP", { label: r.order.label, order_type: r.order.order_type }));
+  const when = r.order.paid_at ?? r.printed_at;
+  lines.push(...row("Date", formatDate(when), width));
+  lines.push(...row("Time", formatTime(when), width));
+  if (r.order.table) lines.push(...row("Table", r.order.table, width));
+  if (r.order.waiter) lines.push(...row("Waiter", r.order.waiter, width));
+  if (r.order.cashier) lines.push(...row("Cashier", r.order.cashier, width));
+  lines.push({ divider: true });
+  lines.push(...row("QTY  ITEM", "AMOUNT", width, true));
+  for (const l of r.lines) {
+    const prefix = `${formatQty(Number(l.quantity)).padStart(3)}  `;
+    const name = wrap(l.name, width - prefix.length);
+    lines.push(...row(prefix + name[0], name.length === 1 ? m(l.line_total_minor) : "", width));
+    lines.push(...name.slice(1).map((t, i2) => row("     " + t, i2 === name.length - 2 ? m(l.line_total_minor) : "", width)).flat());
+  }
+  lines.push({ divider: true });
+  lines.push(...row("Items", formatQty(r.lines.reduce((s2, l) => s2 + Number(l.quantity), 0)), width));
+  lines.push(...row("TOTAL", m(r.totals.total_minor), Math.floor(width / 2), true).map((x) => ({ ...x, size: 2 as const })));
+  for (const p of r.payments) {
+    lines.push(...row("Paid by", paymentLineLabel(p), width));
+    if (p.tendered_minor != null && p.tendered_minor !== p.amount_minor) lines.push(...row("Cash received", m(p.tendered_minor), width));
+    if (p.change_minor) lines.push(...row("Change", m(p.change_minor), width));
+  }
+  if (r.totals.due_minor > 0) lines.push(...row("Still due", m(r.totals.due_minor), width, true));
+  lines.push(center(r.totals.due_minor > 0 ? "PART PAID" : "PAID", { bold: true }));
+  lines.push(center("Thank you"));
   lines.push({ feed: 1 }, { cut: true });
   return lines;
 }

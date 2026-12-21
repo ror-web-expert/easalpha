@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { orderSlipLines, BROWSER_PRINT_HINT, CUT_MARGIN_MM, pageSizeCss, hasPrinter, paperWidth, paymentReceiptLines, printDocument, printJob, printServer, receiptLines, row, textRows, withBarcodeBars, zReportLines, type PrintLine, printServerHeaders } from "./print";
+import { orderSlipLines, paymentSlipLines, BROWSER_PRINT_HINT, CUT_MARGIN_MM, pageSizeCss, hasPrinter, paperWidth, paymentReceiptLines, printDocument, printJob, printServer, receiptLines, row, textRows, withBarcodeBars, zReportLines, type PrintLine, printServerHeaders } from "./print";
 import type { Receipt, ZReport } from "./types";
 
 const receipt: Receipt = {
@@ -385,32 +385,68 @@ describe("paymentReceiptLines", () => {
   });
 });
 
-describe("order slip (Simple mode phase 3)", () => {
+describe("order and payment slips (Simple mode, docs/simple-mode/screens/07-slips.html)", () => {
   const texts = (ls: ReturnType<typeof orderSlipLines>) => ls.filter((l) => "text" in l).map((l) => (l as { text: string }).text);
   const items = [
     { quantity: 2, name: "Zinger Burger", notes: "no mayo", modifiers: [{ name: "Extra cheese", price_minor: 5000 }] },
     { quantity: 1, name: "Chai", modifiers: [] },
   ];
 
-  it("prints the token big, the order facts, and quantities with notes but no prices", () => {
-    const lines = orderSlipLines({ label: "T1-026", order_type: "walk_in", table_code: null, waiter_name: "Waiter One", cashier_name: "Demo Cashier" }, items, { businessName: "Demo Cafe" });
-    expect(lines[1]).toMatchObject({ text: "ORDER SLIP", bold: true, size: 2, align: "center" });
-    expect(lines[2]).toMatchObject({ text: "T1-026", size: 2 });
+  it("prints the token big over the type, the date block, and quantities with notes but no prices", () => {
+    const lines = orderSlipLines({ label: "#126", order_type: "walk_in", table_code: null, waiter_name: "waiter one", cashier_name: "Demo Cashier" }, items, { businessName: "Demo Cafe" });
+    expect(lines[0]).toMatchObject({ text: "DEMO CAFE", bold: true, align: "center" });
+    expect(lines[1]).toMatchObject({ text: "ORDER SLIP", bold: true, align: "center" });
+    expect(lines[3]).toMatchObject({ text: "#126", size: 2, align: "center" });
+    expect(lines[4]).toMatchObject({ text: "WALK-IN", bold: true, align: "center" });
     const t = texts(lines);
-    expect(t.find((x) => x.startsWith("Type"))).toMatch(/Walk In$/);
-    expect(t.find((x) => x.startsWith("Waiter"))).toMatch(/Waiter One$/);
+    expect(t.find((x) => x.startsWith("Date"))).toBeTruthy();
+    expect(t.find((x) => x.startsWith("Time"))).toBeTruthy();
+    expect(t.find((x) => x.startsWith("Waiter"))).toMatch(/waiter one$/);
+    expect(t.find((x) => x.startsWith("Cashier"))).toBeUndefined(); // the payment slip carries the cashier, not this one
     expect(t).toContain("  2  Zinger Burger");
     expect(t).toContain("     + Extra cheese");
     expect(t).toContain("     * no mayo");
+    expect(t).toContain("Items: 3");
     expect(t.join("\n")).not.toMatch(/Rs/); // the kitchen never sees prices
     expect(lines.at(-1)).toEqual({ cut: true });
   });
 
-  it("marks an add-on slip and says only the new items are on it", () => {
-    const lines = orderSlipLines({ label: "T1-026", order_type: "dine_in", table_code: "5" }, [items[1]], { addon: true });
-    expect(lines[0]).toMatchObject({ text: "ADD-ON", size: 2 });
-    expect(texts(lines)).toContain("Only the new items are below");
+  it("marks an add-on slip with only the new items and how many the order now has", () => {
+    const lines = orderSlipLines({ label: "#126", order_type: "dine_in", table_code: "5" }, [items[1]], { addon: true, totalItems: 3, businessName: "Demo Cafe" });
+    expect(lines[1]).toMatchObject({ text: "ADD-ON SLIP", bold: true });
+    expect(lines[4]).toMatchObject({ text: "DINE-IN" });
     expect(texts(lines).find((x) => x.startsWith("Table"))).toMatch(/5$/);
+    expect(texts(lines)).toContain("Added: 1. Order now has 3 items.");
     expect(texts(lines)).not.toContain("  2  Zinger Burger");
+  });
+
+  it("payment slip: every item with its amount, the total, cash received, change and PAID", () => {
+    const r = {
+      receipt_number: "261221-B1-2", duplicate: false, printed_at: "2026-12-21T21:45:00Z",
+      business: { name: "Demo Cafe", legal_name: null, phone: null, logo_key: null, currency: "PKR" },
+      branch: { name: "Main", address: null, city: null, phone: null, tax_registration: null },
+      header: null, footer: null, language: "en", paper: "80",
+      order: { id: "o1", serial: 126, label: "#126", order_type: "walk_in", table: null, business_day: "2026-12-21", placed_at: null, paid_at: "2026-12-21T21:45:00Z", cashier: "Demo Manager", customer: null, guest_name: null, notes: null, waiter: "waiter one" },
+      lines: [
+        { name: "Zinger Burger (Regular)", quantity: "1", unit_price_minor: 45000, modifiers: [], line_total_minor: 45000, discount_minor: 0, notes: null },
+        { name: "Fries", quantity: "1", unit_price_minor: 22000, modifiers: [], line_total_minor: 22000, discount_minor: 0, notes: null },
+      ],
+      totals: { subtotal_minor: 67000, discount_minor: 0, service_charge_minor: 0, tax_minor: 0, tax_lines: [], delivery_charge_minor: 0, rounding_minor: 0, tip_minor: 0, total_minor: 67000, paid_minor: 67000, due_minor: 0 },
+      payments: [{ method: "cash", method_name: "Cash", amount_minor: 67000, tendered_minor: 70000, change_minor: 3000, reference: null }],
+      refunds: [], khata: null, tax_invoice: { number: null, qr: null, status: "none" }, feedback_whatsapp: null,
+    } as unknown as Parameters<typeof paymentSlipLines>[0];
+    const lines = paymentSlipLines(r);
+    const t = texts(lines);
+    expect(lines[1]).toMatchObject({ text: "PAYMENT SLIP", bold: true, align: "center" });
+    expect(lines[3]).toMatchObject({ text: "#126", size: 2 });
+    expect(t.find((x) => x.startsWith("Cashier"))).toMatch(/Demo Manager$/);
+    expect(t.find((x) => x.includes("Zinger Burger"))).toMatch(/Rs 450$/);
+    expect(t.find((x) => x.startsWith("Items"))).toMatch(/2$/);
+    expect(t.find((x) => x.startsWith("TOTAL"))).toMatch(/Rs 670$/);
+    expect(t.find((x) => x.startsWith("Paid by"))).toMatch(/Cash$/);
+    expect(t.find((x) => x.startsWith("Cash received"))).toMatch(/Rs 700$/);
+    expect(t.find((x) => x.startsWith("Change"))).toMatch(/Rs 30$/);
+    expect(t).toContain("PAID");
+    expect(t).toContain("Thank you");
   });
 });

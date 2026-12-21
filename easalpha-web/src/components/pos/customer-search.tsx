@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Clock, Loader2, Search, UserPlus, WifiOff, X } from "lucide-react";
+import { Clock, Loader2, Search, UserPlus, UserRound, WifiOff, X } from "lucide-react";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import type { Customer } from "@/lib/types";
 import { useDebounced, useOnline } from "@/lib/hooks";
@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
  * With no internet (or when the server cannot be reached) it searches the customers saved on this till instead, by the
  * same rules (offline-customers.ts), so a canteen or hostel till can still find a student and put the sale on khata.
  */
-export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact }: { onPick: (c: Customer) => void; onAddNew?: (query: string) => void; autoFocus?: boolean; className?: string; /** Simple mode: inside the cart - no hint or recent list, shorter results. */ compact?: boolean }) {
+export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact, simple }: { onPick: (c: Customer) => void; onAddNew?: (query: string) => void; autoFocus?: boolean; className?: string; /** Inside the cart - no hint or recent list, shorter results. */ compact?: boolean; /** Simple mode (docs/simple-mode/screens/08-customer-in-cart.html): the Customer labelled box, MATCHES, Due badges and the dashed Add new customer. */ simple?: boolean }) {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   // The text Enter was pressed on before its results arrived.
@@ -51,6 +51,17 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
   // The rows answer the text as typed now, not an earlier search still showing while the debounce runs.
   const settled = local || (typed === term && (rows.length > 0 || !results.isFetching));
   const pick = (c: Customer | RecentCustomer | CachedCustomer) => { setRecent(rememberRecentCustomer(c)); onPick(c as Customer); };
+  const onSearchKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setActive((i) => Math.max(0, Math.min(i + 1, listed.length - 1))); }
+    if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
+    if (e.key === "Escape" && q) { e.preventDefault(); setQ(""); setEnterFor(null); }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (!q.trim()) { if (listed[active]) pick(listed[active]); }
+      else if (!settled) setEnterFor(q.trim());
+      else if (rows[active]) pick(rows[active]);
+    }
+  };
   useEffect(() => {
     if (enterFor === null || enterFor !== q.trim() || !settled) return;
     setEnterFor(null);
@@ -74,10 +85,39 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
       </button>
     </li>
   );
+  const AVATARS = ["bg-blue-100 text-blue-800", "bg-violet-100 text-violet-800", "bg-teal-100 text-teal-800", "bg-amber-100 text-amber-800", "bg-rose-100 text-rose-800"];
+  const simpleRow = (c: Customer | RecentCustomer | CachedCustomer, i: number) => {
+    const initials = c.name.trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join("").toUpperCase() || "?";
+    return (
+      <li key={c.id}>
+        <button type="button" role="option" aria-selected={i === active} onClick={() => pick(c)} onMouseEnter={() => setActive(i)}
+          className={cn("flex w-full items-center gap-2.5 rounded-[14px] border p-2.5 text-left transition-colors", i === active ? "border-2 border-pos-bar bg-blue-50" : "border-border bg-high hover:bg-muted")}>
+          <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold", AVATARS[i % AVATARS.length])}>{initials}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px] font-bold">{c.name}</span>
+            <span className="block truncate text-[13px] text-fg-muted">{customerDetails(c as Customer) || "No phone"}</span>
+          </span>
+          {c.balance_minor > 0 ? <span className="shrink-0 rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-800">Due {formatMoney(c.balance_minor)}</span>
+            : c.balance_minor < 0 ? <span className="shrink-0 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-bold text-green-800">{formatMoney(-c.balance_minor)} advance</span>
+            : <span className="shrink-0 rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-bold text-green-800">No dues</span>}
+        </button>
+      </li>
+    );
+  };
   const noMatch = local ? searchReady(typed) && saved.length > 0 && !rows.length : ready && online && !searching && results.isSuccess && !rows.length;
   return (
     <div className={cn("space-y-3", className)}>
       <div className="relative">
+        {simple ? (
+          <label className="flex min-h-12 items-center gap-2 rounded-xl border border-border bg-page px-3 text-fg-muted focus-within:border-2 focus-within:border-pos-bar focus-within:bg-high">
+            <UserRound className="h-4.5 w-4.5 shrink-0" />
+            <span className="text-[13px] font-semibold text-fg">Customer</span>
+            <input value={q} onChange={(e) => { setQ(e.target.value); setEnterFor(null); }} autoFocus={autoFocus} aria-label="Search customers" data-simple-customer
+              type="search" placeholder="Name or phone (F3)" className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg-muted"
+              onKeyDown={onSearchKey} />
+            {searching ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : q ? <button type="button" onClick={() => { setQ(""); setEnterFor(null); }} aria-label="Clear search" className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-fg/8"><X className="h-4 w-4" /></button> : null}
+          </label>
+        ) : (<>
         <Search className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-fg-secondary" />
         <input value={q} onChange={(e) => { setQ(e.target.value); setEnterFor(null); }} autoFocus={autoFocus} aria-label="Search customers"
           placeholder="Name or number"
@@ -95,6 +135,7 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
         {searching ? <Loader2 className="absolute right-4 top-1/2 h-5 w-5 -translate-y-1/2 animate-spin text-fg-muted" /> : q ? (
           <button type="button" onClick={() => { setQ(""); setEnterFor(null); }} aria-label="Clear search" className="absolute right-3 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-fg-muted hover:bg-fg/8"><X className="h-4 w-4" /></button>
         ) : null}
+        </>)}
       </div>
       {!q.trim() && !compact ? <p className="text-xs text-fg-muted">A name, or any number: phone, khata no., roll no. or room. A guardian&apos;s phone finds every child on it.</p> : null}
       {local ? (
@@ -102,8 +143,9 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
           {saved.length ? `No internet: searching the ${saved.length.toLocaleString("en-PK")} customers saved on this till. Balances catch up when it is back online.` : "No internet, and no customers are saved on this till yet. They download the next time it is online."}
         </p>
       ) : results.isError ? <p className="text-sm text-danger">{errorMessage(results.error)}</p> : null}
+      {simple && q.trim() && rows.length ? <div className="text-xs font-bold tracking-[0.06em] text-fg-muted">MATCHES</div> : null}
       {q.trim() && rows.length ? (
-        <ul className={cn("space-y-1.5 overflow-y-auto", compact ? "max-h-56" : "max-h-80")} role="listbox" aria-label="Customers found">{rows.map(row)}</ul>
+        <ul className={cn("space-y-1.5 overflow-y-auto", compact ? "max-h-64" : "max-h-80")} role="listbox" aria-label="Customers found">{rows.map(simple ? simpleRow : row)}</ul>
       ) : null}
       {!q.trim() && !compact && recent.length ? (
         <div>
@@ -114,7 +156,12 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
       {noMatch ? (
         <p className="rounded-xl border border-dashed px-3 py-2.5 text-sm text-fg-secondary">No customer matches &ldquo;{local ? typed : term}&rdquo;.</p>
       ) : null}
-      {onAddNew ? (
+      {onAddNew && simple ? (
+        q.trim() ? <>
+          <button type="button" onClick={() => onAddNew(q.trim())} className="min-h-11 w-full rounded-[14px] border border-dashed border-pos-bar bg-high text-sm font-semibold text-primary-ink hover:bg-primary-soft">Add new customer</button>
+          <div className="text-[13px] text-fg-muted">Up and Down to move, Enter to pick, Esc to close.</div>
+        </> : null
+      ) : onAddNew ? (
         <Button type="button" variant={noMatch ? "primary" : "secondary"} className="w-full" size="lg" onClick={() => onAddNew(q.trim())}>
           <UserPlus className="h-4 w-4" /> {q.trim() ? `Add “${q.trim()}” as a new customer` : "New customer"}
         </Button>

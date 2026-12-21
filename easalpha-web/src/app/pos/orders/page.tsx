@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { RefreshCw, Printer, Ban, RotateCcw, Play, Pencil, Unlock, CheckCircle2 } from "lucide-react";
+import { RefreshCw, Printer, Ban, RotateCcw, Play, Pencil, Unlock, CheckCircle2, Plus, Search } from "lucide-react";
 import { type LocalOrder } from "@/lib/db";
 import { completeOrder, fetchReceipt, findLocalOrder, listLocalOrders, refreshOrdersFromServer, refundOrder, reopenOrder, resumeOrder, serverToLocal, storeServerOrder, voidOrder } from "@/lib/pos-actions";
 import { isReceiptNumber, isTillSerial } from "@/lib/receipt-format";
@@ -21,10 +21,12 @@ import { api, ApiError, errorMessage } from "@/lib/api";
 import type { Receipt } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { lineAmount } from "@/lib/pricing";
-import { formatTime } from "@/lib/dates";
+import { formatDateTime, formatTime } from "@/lib/dates";
 import { cn, titleCase, uuid } from "@/lib/utils";
-import { hasPrinter, printJob, receiptLines } from "@/lib/print";
+import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, type SlipItem } from "@/lib/print";
 import { PosShell } from "@/components/pos/shell";
+import { SimpleHeader, SimplePill, statusBadge, typeBadgeClass, typeLabel } from "@/components/pos/simple-chrome";
+import { settingBool } from "@/lib/pos-rules";
 import { ReceiptDialog } from "@/components/pos/receipt-dialog";
 import { ReasonDialog } from "@/components/pos/dialogs";
 import { useApproval } from "@/components/approval";
@@ -75,6 +77,7 @@ function OrdersScreen() {
   const methods = useMemo(() => allMethods.filter((m) => !m.internal), [allMethods]);
   const currency = useCatalogStore((s) => s.catalog?.business.currency);
   const settings = useCatalogStore((s) => s.catalog?.business.settings);
+  const businessName = useCatalogStore((s) => s.catalog?.business.name);
   const status = useSyncStore((s) => s.status);
   const load = useCartStore((s) => s.load);
   const { run, dialog } = useApproval();
@@ -97,6 +100,8 @@ function OrdersScreen() {
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // Simple mode phase 6 (docs/simple-mode/screens/06-orders-and-add-items.html): list and detail on one screen.
+  const simple = settingBool(settings ?? {}, "pos.simple_mode", false);
   // The local list cannot be read where IndexedDB is unavailable (some private windows): it stays as it was.
   const reload = useCallback(async () => { try { setRows(await listLocalOrders(day)); } catch {} }, [day]);
   // Review R31: whatever fails, the Refresh button stops spinning.
@@ -148,6 +153,15 @@ function OrdersScreen() {
   const filtered = rows.filter((o) => (tab === "open" ? OPEN.includes(o.status) : tab === "paid" ? settledRow(o) : true)).filter((o) => tab !== "open" || !waiter || o.waiter_id === waiter)
     .filter((o) => typeF === "all" || o.order_type === typeF).filter((o) => cashierF === "all" || (o.cashier_name ?? "") === cashierF)
     .filter((o) => !q || o.label.toLowerCase().includes(q.toLowerCase()) || (o.till_serial ?? "").toLowerCase().includes(q.toLowerCase()) || (o.customer_name ?? "").toLowerCase().includes(q.toLowerCase()) || (o.table_code ?? "").toLowerCase().includes(q.toLowerCase()) || (o.waiter_name ?? "").toLowerCase().includes(q.toLowerCase()));
+  // ?focus=<id>: the confirmation page's "View order" lands on that order, whichever tab it lives under.
+  const focus = params.get("focus");
+  useEffect(() => {
+    if (!focus || !rows.length) return;
+    const o = rows.find((x) => x.id === focus);
+    if (o) { setTab(OPEN.includes(o.status) ? "open" : "all"); setSel(o); router.replace("/pos/orders"); }
+  }, [focus, rows, router]);
+  // Simple mode: the newest order starts selected, as the screen design shows (a list is never beside an empty pane).
+  useEffect(() => { if (simple && !sel && !focus && filtered.length) setSel(filtered[0]); }, [simple, sel, focus, filtered]);
   const waiters = useMemo(() => {
     const m = new Map<string, { id: string; name: string; count: number }>();
     rows.filter((o) => OPEN.includes(o.status) && o.waiter_id).forEach((o) => { const e = m.get(o.waiter_id!) ?? { id: o.waiter_id!, name: o.waiter_name ?? "Waiter", count: 0 }; e.count++; m.set(o.waiter_id!, e); });
@@ -190,6 +204,8 @@ function OrdersScreen() {
       const r = await completeOrder(o.id);
       toast.success(`${orderName(r.local)} completed`);
       setSel(null);
+      // Simple mode: the payment slip prints by itself on completion (07-slips.html, slip 3).
+      if (simple && hasPrinter(settings)) void printJob({ role: "receipt", lines: paymentSlipLines(r.receipt, { settings }) }, { settings }).then((res) => { if (!res.ok) toast.error("Could not print the payment slip", res.error); });
       setReceipt(r.receipt);
       reload();
     } catch (e) { toast.error("Could not complete", errorMessage(e)); }
@@ -228,6 +244,197 @@ function OrdersScreen() {
     } catch (e) { toast.error("No receipt", errorMessage(e)); }
   };
 
+  // ---- Simple mode (06-orders-and-add-items.html): the order list on the left, the order itself on the right ----
+  const activeLines = (o: LocalOrder) => o.lines.filter((l) => l.status !== "cancelled");
+  /** The first kitchen batch's time: every line sent noticeably later is an add-on (the orange rows and badge). */
+  const firstSentAt = (o: LocalOrder) => activeLines(o).map((l) => l.sent_at).filter((x): x is string => !!x).sort()[0] ?? null;
+  const isAddon = (o: LocalOrder, l: (typeof o.lines)[number]) => { const f = firstSentAt(o); return !!(f && l.sent_at && new Date(l.sent_at).getTime() - new Date(f).getTime() > 60_000); };
+  const toSlipItems = (lines: LocalOrder["lines"]): SlipItem[] => lines.map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: l.modifiers }));
+  /** Print slip again: the add-on slip when the order has add-ons (the latest round), else the whole order slip. */
+  const printSlipFor = async (o: LocalOrder) => {
+    const lines = activeLines(o);
+    const addons = lines.filter((l) => isAddon(o, l));
+    const head = { label: o.label && o.label !== "draft" ? o.label : null, order_type: o.order_type, table_code: o.table_code, waiter_name: o.waiter_name, cashier_name: o.cashier_name, guest_name: o.guest_name, customer_name: o.customer_name };
+    const items = addons.length ? addons : lines;
+    const r = await printJob({ role: "kitchen", lines: orderSlipLines(head, toSlipItems(items), { settings, businessName, addon: addons.length > 0, totalItems: lines.reduce((s2, l) => s2 + l.quantity, 0) }) }, { settings });
+    if (!r.ok) toast.error("Could not print the slip", r.error);
+  };
+  /** The Order history cards: placed with its first items, then each add-on round, from the lines' own times. */
+  const history = (o: LocalOrder): { at: string; text: string; addon: boolean }[] => {
+    const lines = activeLines(o);
+    const first = lines.filter((l) => !isAddon(o, l)).reduce((s2, l) => s2 + l.quantity, 0);
+    const events = [{ at: o.client_created_at ?? o.created_at, text: `Order placed with ${first} item${first === 1 ? "" : "s"}.`, addon: false }];
+    const rounds = new Map<string, number>();
+    for (const l of lines) if (isAddon(o, l) && l.sent_at) { const k = formatTime(l.sent_at); rounds.set(k, (rounds.get(k) ?? 0) + l.quantity); }
+    for (const [at, n] of rounds) events.push({ at, text: `${n} item${n === 1 ? "" : "s"} added. Add-on slip printed.`, addon: true });
+    return events;
+  };
+  const payBadge = (o: LocalOrder) => rejected(o) ? { label: "Rejected", cls: "bg-red-100 text-red-800" }
+    : o.payment_status === "paid" ? { label: "Paid", cls: "bg-green-100 text-green-800" }
+    : o.payment_status === "partial" ? { label: "Part paid", cls: "bg-amber-100 text-amber-800" }
+    : o.payment_status === "refunded" ? { label: "Refunded", cls: "bg-rose-100 text-rose-800" }
+    : { label: "Unpaid", cls: "bg-amber-100 text-amber-800" };
+  const openCount = rows.filter((o) => OPEN.includes(o.status)).length;
+  const typeChip = (v: string, label: string, cls: string) => (
+    <button key={v} type="button" aria-pressed={typeF === v} onClick={() => setTypeF(v)}
+      className={cn("min-h-11 rounded-full px-3 text-[13px] font-semibold transition", cls, typeF === v ? "ring-2 ring-pos-bar ring-offset-1" : "")}>{label}</button>
+  );
+  const filterBtn = "min-h-11 rounded-[10px] border border-border-strong bg-high px-2.5 text-[13px] font-semibold text-fg";
+  const actBtn = "flex min-h-12 items-center gap-1.5 rounded-xl px-4 text-sm font-bold transition hover:brightness-95 disabled:opacity-40";
+  if (simple) {
+    const selLines = sel ? activeLines(sel) : [];
+    const pb = sel ? payBadge(sel) : null;
+    const sb = sel ? (rejected(sel) ? { label: "Rejected", className: "bg-red-100 text-red-800" } : statusBadge(sel.status)) : null;
+    return (
+      <div className="flex h-dvh flex-col bg-page text-fg">
+        <SimpleHeader back="/pos/home" backLabel="Home" title="Orders" subtitle={`${day === today ? "Today" : day} · ${openCount} open order${openCount === 1 ? "" : "s"}`}
+          right={<>
+            <Button variant="secondary" size="sm" className="bg-white/15 text-white hover:bg-white/25" onClick={refresh} loading={refreshing} disabled={status === "offline"}><RefreshCw className="h-4 w-4" /></Button>
+            <button type="button" onClick={() => router.push("/pos")} className="flex min-h-11 items-center rounded-xl bg-cta px-4.5 text-sm font-bold text-white hover:brightness-110">New order</button>
+          </>} />
+        <div className="flex min-h-0 flex-1 flex-wrap items-start gap-4 overflow-y-auto p-5">
+          <nav aria-label="Order list" className="flex w-full max-w-[380px] flex-[1_1_340px] flex-col gap-2.5">
+            <label className="flex min-h-[46px] items-center gap-2 rounded-xl border border-border-strong bg-high px-3 text-fg-secondary">
+              <Search className="h-4.5 w-4.5" />
+              <span className="text-[13px] font-semibold text-fg">Search</span>
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Token, table, name or item" className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none" />
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              <button type="button" aria-pressed={typeF === "all"} onClick={() => setTypeF("all")} className={cn("min-h-11 rounded-full px-3 text-[13px] font-bold", typeF === "all" ? "bg-pos-bar text-white" : "border border-border-strong bg-high text-fg")}>All</button>
+              {typeChip("walk_in", "Walk-in", "bg-orange-100 text-orange-800")}
+              {typeChip("dine_in", "Dine-in", "bg-blue-100 text-blue-800")}
+              {typeChip("takeaway", "Takeaway", "bg-violet-100 text-violet-800")}
+              {typeChip("delivery", "Delivery", "bg-teal-100 text-teal-800")}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <input type="date" value={day} max={today} onChange={(e) => setDay(e.target.value || today)} aria-label="Business day" className={cn(filterBtn, "flex-[1_1_120px]")} />
+              <select value={tab} onChange={(e) => setTab(e.target.value as typeof tab)} aria-label="Order state" className={cn(filterBtn, "flex-[1_1_90px]")}>
+                <option value="open">Open</option><option value="paid">Paid</option><option value="all">All</option>
+              </select>
+              <select value={cashierF} onChange={(e) => setCashierF(e.target.value)} aria-label="Cashier" className={cn(filterBtn, "flex-[1_1_90px]")}>
+                <option value="all">All cashiers</option>
+                {cashiers.map((c) => <option key={c} value={c}>{c}</option>)}
+              </select>
+              <select value={waiter ?? ""} onChange={(e) => setWaiter(e.target.value || null)} aria-label="Waiter" className={cn(filterBtn, "flex-[1_1_90px]")}>
+                <option value="">All waiters</option>
+                {waiters.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.count}</option>)}
+              </select>
+            </div>
+            {filtered.map((o) => {
+              const b = rejected(o) ? { label: "Rejected", className: "bg-red-100 text-red-800" } : statusBadge(o.status);
+              const current = sel?.id === o.id;
+              return (
+                <button key={o.id} type="button" aria-current={current} onClick={() => setSel(o)}
+                  className={cn("flex flex-col gap-1.5 rounded-2xl p-3 text-left transition", current ? "border-2 border-pos-bar bg-primary-soft" : "border border-border bg-high hover:border-border-strong")}>
+                  <span className="flex items-center gap-2">
+                    <span className="text-lg font-bold">{orderName(o)}</span>
+                    <SimplePill className={cn("px-2 py-0.5 text-xs", typeBadgeClass(o.order_type))}>{typeLabel(o.order_type)}</SimplePill>
+                    <span className="ml-auto text-base font-bold tabular">{formatMoney(o.total_minor, currency)}</span>
+                  </span>
+                  <span className="flex items-center gap-2">
+                    <span className="truncate text-[13px] text-fg-secondary">{[o.table_code ? `Table ${o.table_code}` : itemsText(o), o.waiter_name ?? o.customer_name ?? o.guest_name].filter(Boolean).join(" · ")}</span>
+                    <SimplePill className={cn("ml-auto shrink-0 px-2 py-0.5 text-xs", b.className)}>{b.label}</SimplePill>
+                  </span>
+                </button>
+              );
+            })}
+            {!filtered.length ? <div className="rounded-2xl border border-border bg-high py-12 text-center text-fg-muted">{tab === "open" ? "No open orders" : "Nothing here"}</div> : null}
+          </nav>
+          <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-4 rounded-[20px] border border-border bg-high p-5">
+            {!sel ? <div className="py-24 text-center text-fg-muted">Pick an order on the left.</div> : <>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h2 className="text-[28px] font-bold">{orderName(sel)}</h2>
+                <SimplePill className={typeBadgeClass(sel.order_type)}>{typeLabel(sel.order_type)}</SimplePill>
+                {sb ? <SimplePill className={sb.className}>{sb.label}</SimplePill> : null}
+                {sel.local_only ? <SimplePill className="bg-amber-100 text-amber-800">Not synced</SimplePill> : null}
+                <span className="ml-auto text-sm text-fg-secondary">Placed {formatDateTime(sel.client_created_at ?? sel.created_at)}</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {sel.status === "held" ? <button type="button" onClick={() => openInSell(sel, true)} className={cn(actBtn, "bg-cta text-white")}><Play className="h-4.5 w-4.5" /> Recall</button>
+                  : OPEN.includes(sel.status) ? <button type="button" onClick={() => openInSell(sel)} className={cn(actBtn, "bg-cta text-white")}><Plus className="h-4.5 w-4.5" /> Add items</button> : null}
+                {selLines.length ? <button type="button" onClick={() => printSlipFor(sel)} className={cn(actBtn, "bg-teal-100 text-teal-800")}>{selLines.some((l) => isAddon(sel, l)) ? "Print add-on slip" : "Print order slip"}</button> : null}
+                {["paid", "closed", "refunded"].includes(sel.status) && !sel.local_only && !rejected(sel) ? <button type="button" onClick={() => print(sel, true)} className={cn(actBtn, "bg-blue-100 text-blue-800")}><Printer className="h-4.5 w-4.5" /> Print bill</button> : null}
+                {OPEN.includes(sel.status) && !["draft"].includes(sel.status) && sel.paid_minor < sel.total_minor && !rejected(sel) ? <button type="button" onClick={() => router.push(`/pos?order=${sel.id}&pay=1`)} className={cn(actBtn, "bg-pos-bar text-white")}>Take payment</button> : null}
+                {finishable(sel) ? <button type="button" disabled={busy} onClick={() => doComplete(sel)} className={cn(actBtn, "bg-green-100 text-green-800")}><CheckCircle2 className="h-4.5 w-4.5" /> Complete and print slip</button> : null}
+                {refundable ? <button type="button" onClick={() => setRefund({ id: uuid(), amount: refundable.amount_minor, method: defaultRefundMethod(sel.payment_method_summary, methods, sel.payments), reason: "" })} className={cn(actBtn, "border border-border-strong bg-high font-semibold")}><RotateCcw className="h-4.5 w-4.5" /> {refundable.excess ? "Refund overpaid" : "Refund"}</button> : null}
+                {["paid", "closed"].includes(sel.status) && !sel.local_only && !rejected(sel) ? <button type="button" disabled={busy} onClick={() => doReopen(sel)} className={cn(actBtn, "border border-border-strong bg-high font-semibold")}><Unlock className="h-4.5 w-4.5" /> Reopen</button> : null}
+                {OPEN.includes(sel.status) ? <button type="button" onClick={() => setVoidOpen(true)} className={cn(actBtn, "border border-danger/40 bg-high font-semibold text-danger-ink")}><Ban className="h-4.5 w-4.5" /> Void</button> : null}
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
+                <div className="rounded-[14px] bg-page px-3.5 py-3"><div className="text-xs text-fg-secondary">Cashier</div><div className="truncate text-[15px] font-bold">{sel.cashier_name ?? "—"}</div></div>
+                <div className="rounded-[14px] bg-page px-3.5 py-3"><div className="text-xs text-fg-secondary">Waiter</div><div className="truncate text-[15px] font-bold">{sel.waiter_name ?? "—"}</div></div>
+                {pb ? <div className={cn("rounded-[14px] px-3.5 py-3", pb.cls)}><div className="text-xs opacity-80">Payment</div><div className="truncate text-[15px] font-bold">{pb.label}</div></div> : null}
+                <div className="rounded-[14px] bg-pos-bar px-3.5 py-3 text-white"><div className="text-xs text-white/70">Total</div><div className="text-[15px] font-bold tabular">{formatMoney(sel.total_minor, currency)}</div></div>
+              </div>
+              <section className="flex flex-col gap-2">
+                <h3 className="text-[17px] font-bold">Order items</h3>
+                {selLines.length ? (
+                  <div className="overflow-x-auto">
+                    <table className="w-full min-w-[520px] border-separate border-spacing-0">
+                      <thead><tr>
+                        <th className="w-[44%] border-b border-border px-2 py-2 text-left text-xs font-semibold text-fg-secondary">Item</th>
+                        <th className="w-[10%] border-b border-border px-2 py-2 text-center text-xs font-semibold text-fg-secondary">Qty</th>
+                        <th className="w-[26%] border-b border-border px-2 py-2 text-left text-xs font-semibold text-fg-secondary">Added</th>
+                        <th className="w-[20%] border-b border-border px-2 py-2 text-right text-xs font-semibold text-fg-secondary">Amount</th>
+                      </tr></thead>
+                      <tbody>
+                        {selLines.map((l, i) => {
+                          const addon = isAddon(sel, l);
+                          const cell = cn("border-b border-border/60 px-2 py-3", addon && "bg-orange-50");
+                          return (
+                            <tr key={i}>
+                              <td className={cn(cell, "text-[15px] font-semibold")}>{l.name}{l.modifiers.length ? <span className="block text-xs font-normal text-fg-secondary">{l.modifiers.map((m) => m.name).join(", ")}</span> : null}{l.notes ? <span className="block text-xs font-normal italic text-fg-secondary">{l.notes}</span> : null}</td>
+                              <td className={cn(cell, "text-center text-[15px] tabular")}>{l.quantity}</td>
+                              <td className={cn(cell, "text-sm text-fg-secondary")}><span className="flex items-center gap-2">{formatTime(l.sent_at ?? sel.client_created_at ?? sel.created_at)}{addon ? <span className="rounded-full bg-cta px-2 py-0.5 text-xs font-bold text-white">Add-on</span> : null}</span></td>
+                              <td className={cn(cell, "text-right text-[15px] font-semibold tabular")}>{formatMoney(lineAmount(l), currency)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                      <tfoot><tr>
+                        <td className="px-2 pb-1 pt-3 text-[17px] font-bold">Total</td><td /><td className="px-2 pb-1 pt-3 text-right text-sm text-fg-secondary">{sel.paid_minor ? `Paid ${formatMoney(sel.paid_minor, currency)}` : ""}</td>
+                        <td className="px-2 pb-1 pt-3 text-right text-[22px] font-bold tabular">{formatMoney(sel.total_minor, currency)}</td>
+                      </tr></tfoot>
+                    </table>
+                  </div>
+                ) : <p className="text-sm text-fg-muted">Line details not cached on this till.</p>}
+              </section>
+              <section className="flex flex-col gap-2">
+                <h3 className="text-[17px] font-bold">Order history</h3>
+                <div className="flex flex-wrap gap-2.5">
+                  {history(sel).map((e, i) => (
+                    <div key={i} className={cn("flex min-w-60 flex-1 flex-col gap-0.5 rounded-[14px] px-3.5 py-3", e.addon ? "bg-orange-50" : "bg-page")}>
+                      <span className={cn("text-[13px] font-bold", e.addon ? "text-orange-800" : "text-primary-ink")}>{e.addon ? e.at : formatTime(e.at)}</span>
+                      <span className="text-sm leading-relaxed">{e.text}</span>
+                    </div>
+                  ))}
+                  {sel.void_reason ? <div className="flex min-w-60 flex-1 flex-col gap-0.5 rounded-[14px] bg-red-100 px-3.5 py-3"><span className="text-[13px] font-bold text-red-800">Voided</span><span className="text-sm leading-relaxed">{sel.void_reason}</span></div> : null}
+                </div>
+              </section>
+            </>}
+          </main>
+        </div>
+        <ReasonDialog open={voidOpen} onClose={() => setVoidOpen(false)} onConfirm={doVoid} title={`Void ${sel ? orderName(sel) : ""}`} description="Reason is required. A manager PIN is asked for if your role cannot void." confirmLabel="Void order" loading={busy} presets={VOID_REASONS} />
+        <Dialog open={!!refund} onClose={() => setRefund(null)} title={`Refund ${sel ? orderName(sel) : ""}`} description={refundable?.excess ? "What was paid above the new total goes back first; then Complete closes the order. A manager PIN is asked for if your role cannot refund." : "A manager PIN is asked for if your role cannot refund. Logged with both names."} size="sm" footer={<><Button variant="secondary" onClick={() => setRefund(null)}>Cancel</Button><Button variant="destructive" loading={busy} disabled={!refund?.reason.trim() || !refund?.amount} onClick={doRefund}>Refund {formatMoney(refund?.amount, currency)}</Button></>}>
+          {refund ? <div className="space-y-3">
+            <Field label="Amount"><MoneyInput value={refund.amount} onChange={(v) => setRefund({ ...refund, amount: v })} className="h-12" /></Field>
+            <Field label="Method"><Select value={refund.method} onChange={(e) => setRefund({ ...refund, method: e.target.value })} className="h-12">{methods.filter((m) => m.active).map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}</Select></Field>
+            {methods.find((m) => m.code === refund.method)?.kind === "khata" && khataPayers(sel).length > 1 ? (
+              <Field label="Credit to" hint="This bill was split on several accounts: whose account does it go back to?">
+                <Select value={refund.customer_id ?? ""} onChange={(e) => setRefund({ ...refund, customer_id: e.target.value || undefined })} className="h-12">
+                  <option value="">Choose…</option>
+                  {khataPayers(sel).map((p) => <option key={p.id} value={p.id}>{p.name} · {formatMoney(p.amount_minor, currency)} on account</option>)}
+                </Select>
+              </Field>
+            ) : null}
+            <Field label="Reason"><Input value={refund.reason} onChange={(e) => setRefund({ ...refund, reason: e.target.value })} className="h-12" /></Field>
+          </div> : null}
+        </Dialog>
+        <ReceiptDialog receipt={receipt} onClose={() => setReceipt(null)} />
+        {dialog}
+      </div>
+    );
+  }
   return (
     <PosShell title={`Orders · ${day}${day !== today ? " (earlier day)" : ""}`}>
       <div className="flex h-full flex-col">

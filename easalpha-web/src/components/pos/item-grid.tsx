@@ -1,11 +1,10 @@
 "use client";
-import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useMemo, useState } from "react";
 import { scannerConfig } from "@/lib/barcode";
 import { Gift, Plus, PlusSquare, Search, Star } from "lucide-react";
 import type { BusinessSettings, Catalog, Deal, Product } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { displaySettings, priceFor } from "@/lib/pricing";
-import { settingBool } from "@/lib/pos-rules";
 import { cn } from "@/lib/utils";
 import { modalOpen } from "./scanner";
 
@@ -123,66 +122,12 @@ export const ItemGrid = forwardRef<HTMLInputElement, ItemGridProps>(
     // Favourites: starred products plus favourited deals. The Deals tab lists every active deal.
     const shownDeals = useMemo(() => (q.trim() ? [] : cat === "deals" ? deals : cat === "fav" ? deals.filter((d) => d.is_favourite) : []), [deals, cat, q]);
     const showDeals = shownDeals.length > 0;
-    // Simple mode (pos.simple_mode, plan docs/simple-mode): Favourites first, then every category, on one scrolling
-    // page with photo tiles and the price as a badge on the picture. The rail scrolls to a section instead of
-    // filtering; a search still shows the flat list of matches.
-    const simple = settingBool((settings ?? catalog.business.settings ?? {}) as BusinessSettings, "pos.simple_mode", false);
-    const sections = useMemo(() => {
-      if (!simple) return null;
-      const favP = products.filter((p) => p.is_favourite);
-      const favD = deals.filter((d) => d.is_favourite);
-      const list: { id: string; name: string; image?: string | null; tint: string; products: Product[]; deals: Deal[] }[] = [];
-      if (favP.length || favD.length) list.push({ id: "fav", name: "Favourites", tint: SIMPLE_TINTS[0], products: favP, deals: favD });
-      if (deals.length) list.push({ id: "deals", name: "Deals", tint: SIMPLE_TINTS[1], products: [], deals });
-      categories.forEach((c, i) => {
-        const ps = products.filter((p) => p.category_id === c.id).sort((a, b) => a.sort_order - b.sort_order);
-        if (ps.length) list.push({ id: c.id, name: c.name, image: c.image_key, tint: SIMPLE_TINTS[(i + 2) % SIMPLE_TINTS.length], products: ps, deals: [] });
-      });
-      return list;
-    }, [simple, products, deals, categories]);
-    const scrollRef = useRef<HTMLDivElement>(null);
-    const simpleBody = simple && !!sections && !q.trim();
-    // The rail highlight follows the scroll: the section crossing the top third of the list becomes active.
-    useEffect(() => {
-      if (!simpleBody || typeof IntersectionObserver === "undefined") return;
-      const root = scrollRef.current;
-      if (!root) return;
-      const obs = new IntersectionObserver((entries) => {
-        const hit = entries.find((e) => e.isIntersecting);
-        if (hit) setCat((hit.target as HTMLElement).dataset.posSection ?? "fav");
-      }, { root, rootMargin: "0px 0px -65% 0px" });
-      root.querySelectorAll<HTMLElement>("[data-pos-section]").forEach((el) => obs.observe(el));
-      return () => obs.disconnect();
-    }, [simpleBody, sections]);
-    const scrollToSection = (id: string) => {
-      setCat(id);
-      setQ("");
-      scrollRef.current?.querySelector(`[data-pos-section="${CSS.escape(id)}"]`)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
-    };
     return (
       <div className="flex h-full min-h-0">
         <aside className="flex w-36 shrink-0 flex-col gap-1 overflow-y-auto bg-page p-2 md:w-44">
-          {simple && sections ? sections.map((s) => (
-            <button key={s.id} onClick={() => scrollToSection(s.id)}
-              className={cn("flex min-h-12 items-center gap-2.5 rounded-2xl px-2.5 py-1.5 text-left transition-colors", cat === s.id && !q ? "bg-sidebar-active-bg" : "hover:bg-fg/8")}>
-              {s.image ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={s.image} alt="" loading="lazy" className="h-9 w-9 shrink-0 rounded-xl bg-muted object-cover [filter:var(--pos-media-filter)]" />
-              ) : (
-                <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-xl text-sm font-bold uppercase", s.tint)}>
-                  {s.id === "fav" ? <Star className="h-4 w-4" /> : s.id === "deals" ? <Gift className="h-4 w-4" /> : s.name.trim().charAt(0)}
-                </span>
-              )}
-              <span className="min-w-0">
-                <span className={cn("block truncate text-sm font-semibold", cat === s.id && !q ? "text-sidebar-active" : "text-fg")}>{s.name}</span>
-                <span className="block text-xs text-fg-muted">{s.products.length + s.deals.length} items</span>
-              </span>
-            </button>
-          )) : (<>
-            <CatButton active={cat === "fav" && !q} onClick={() => { setCat("fav"); setQ(""); }}><Star className="h-4 w-4" /> Favourites</CatButton>
-            {deals.length ? <CatButton active={cat === "deals" && !q} onClick={() => { setCat("deals"); setQ(""); }}><Gift className="h-4 w-4" /> Deals</CatButton> : null}
-            {categories.map((c) => <CatButton key={c.id} active={cat === c.id && !q} onClick={() => { setCat(c.id); setQ(""); }}>{c.name}</CatButton>)}
-          </>)}
+          <CatButton active={cat === "fav" && !q} onClick={() => { setCat("fav"); setQ(""); }}><Star className="h-4 w-4" /> Favourites</CatButton>
+          {deals.length ? <CatButton active={cat === "deals" && !q} onClick={() => { setCat("deals"); setQ(""); }}><Gift className="h-4 w-4" /> Deals</CatButton> : null}
+          {categories.map((c) => <CatButton key={c.id} active={cat === c.id && !q} onClick={() => { setCat(c.id); setQ(""); }}>{c.name}</CatButton>)}
           {canOpenItem ? <CatButton active={false} onClick={onOpenItem}><PlusSquare className="h-4 w-4" /> Open item</CatButton> : null}
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">
@@ -203,20 +148,6 @@ export const ItemGrid = forwardRef<HTMLInputElement, ItemGridProps>(
           {/* Tiles per row from Display Settings, but never narrower than the tile size allows: a smaller screen gets
               fewer tiles that a finger can hit and a name can fit in, instead of squeezing the same count into slivers.
               Small tiles share one fixed height; large ones are all the same shape, so the rows line up. */}
-          {simpleBody ? (
-            <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto bg-page p-3" data-testid="item-grid">
-              {sections!.map((s) => (
-                <section key={s.id} data-pos-section={s.id} aria-label={s.name} className="scroll-mt-2 rounded-2xl bg-high p-3 shadow-[0_1px_2px_rgb(0_0_0/0.06)]">
-                  <h3 className="mb-2.5 flex items-baseline gap-2 px-1 text-lg font-bold text-fg">{s.name}<span className="text-xs font-medium text-fg-muted">{s.products.length + s.deals.length} items</span></h3>
-                  <div className="grid gap-2" style={{ gridTemplateColumns: tileColumns(display.columns, "large") }}>
-                    {s.deals.map((d) => <ItemTile key={`d-${d.id}`} id={d.id} size="large" priceBadge tintClass={s.tint} name={d.name} price={d.price_minor} imageKey={d.image_key} currency={currency} showPrice={display.showPrices} onClick={() => onDeal(d)} badge={<span className="flex items-center gap-1"><Gift className="h-3.5 w-3.5" /> Deal</span>} />)}
-                    {s.products.map((p) => <ItemTile key={p.id} id={p.id} size="large" priceBadge tintClass={s.tint} name={p.name} price={priceFor(p, orderType, null, branchId)} imageKey={p.image_key} currency={currency} showPrice={display.showPrices} onClick={() => onProduct(p)} badge={p.variants?.length ? `${p.variants.length} sizes` : null}
-                      onQuick={onQuickAdd && canQuickAdd(p, catalog.modifier_groups) ? () => onQuickAdd(p) : undefined} />)}
-                  </div>
-                </section>
-              ))}
-            </div>
-          ) : (
           <div className="grid flex-1 content-start gap-2 overflow-y-auto bg-page p-3" data-testid="item-grid"
             style={{ gridTemplateColumns: tileColumns(display.columns, display.tileSize), gridAutoRows: display.tileSize === "small" ? SMALL_TILE_HEIGHT : "auto" }}>
             {shownDeals.map((d) => <ItemTile key={d.id} id={d.id} size={display.tileSize} name={d.name} price={d.price_minor} imageKey={display.images ? d.image_key : null} showImage={display.images} currency={currency} showPrice={display.showPrices} onClick={() => onDeal(d)} badge={<span className="flex items-center gap-1"><Gift className="h-3.5 w-3.5" /> Deal</span>} />)}
@@ -224,19 +155,11 @@ export const ItemGrid = forwardRef<HTMLInputElement, ItemGridProps>(
               onQuick={onQuickAdd && canQuickAdd(p, catalog.modifier_groups) ? () => onQuickAdd(p) : undefined} />)}
             {!shown.length && !showDeals ? <div className="col-span-full py-12 text-center text-fg-muted">{q ? "No items match" : cat === "fav" ? "Star items in the admin to show them here" : "No items in this category"}</div> : null}
           </div>
-          )}
         </div>
       </div>
     );
   },
 );
-
-/** Simple mode's soft accent pairs (docs/simple-mode/tokens.css): Favourites amber, Deals violet, then one per
- *  category in turn, used for the rail icon and for tiles without a photo. */
-const SIMPLE_TINTS = [
-  "bg-amber-100 text-amber-900", "bg-violet-100 text-violet-900", "bg-rose-100 text-rose-900", "bg-emerald-100 text-emerald-900",
-  "bg-orange-100 text-orange-900", "bg-sky-100 text-sky-900", "bg-teal-100 text-teal-900", "bg-red-100 text-red-900",
-];
 
 function CatButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
   return (

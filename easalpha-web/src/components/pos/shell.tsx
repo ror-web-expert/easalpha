@@ -3,7 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { House, Lock, ShoppingCart, ListOrdered, Wallet, AlertTriangle, LayoutDashboard, QrCode, Bike, Printer, Clock, Megaphone, Monitor, Moon, Sun } from "lucide-react";
+import { Lock, ShoppingCart, ListOrdered, Wallet, AlertTriangle, LayoutDashboard, QrCode, Bike, Printer, Clock, Megaphone, Monitor, Moon, Sun } from "lucide-react";
 import { useDeviceStore, usePosCan } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { useSyncStore } from "@/store/sync";
@@ -13,12 +13,10 @@ import { Button, ConfirmDialog, Dialog } from "@/components/ui";
 import { useThemeStore } from "@/store/theme";
 import { desktopApp, printServer } from "@/lib/print";
 import { refreshOpenCounts } from "@/lib/pos-actions";
-import { pendingReminderState, settingBool } from "@/lib/pos-rules";
+import { pendingReminderState } from "@/lib/pos-rules";
 import { cn } from "@/lib/utils";
 
 const TABS = [
-  // Simple mode (docs/simple-mode): the Home screen leads, as on the client's POS.
-  { href: "/pos/home", label: "Home", icon: House, simple: true },
   { href: "/pos", label: "Sell", icon: ShoppingCart },
   { href: "/pos/orders", label: "Orders", icon: ListOrdered },
   { href: "/pos/qr", label: "QR orders", icon: QrCode },
@@ -78,8 +76,7 @@ export function PosShell({ children, title }: { children: React.ReactNode; title
   }, [session]);
   const reminder = pendingReminderState(openCounts, now, branch?.day_end_time, settings);
   const doLock = () => { setLockOpen(false); lock(); router.replace("/pos/pin"); };
-  const simpleMode = settingBool((settings ?? {}) as never, "pos.simple_mode", false);
-  const tabs = TABS.filter((t) => !("simple" in t && t.simple && !simpleMode)).filter((t) => !("perms" in t && t.perms) || can(...(t as { perms: string[] }).perms));
+  const tabs = TABS.filter((t) => !("perms" in t && t.perms) || can(...(t as { perms: string[] }).perms));
 
   return (
     <div className="flex h-dvh flex-col">

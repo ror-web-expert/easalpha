@@ -14,9 +14,8 @@ import { useSyncStore } from "@/store/sync";
 import { useCustomerStore } from "@/store/customers";
 import { settingBool, allowedOrderTypes, confirmationPopup, customerRequired, directUnpaidAllowed, ORDER_TYPE_LABELS, orderTakerOptions, orderTakerRequired } from "@/lib/pos-rules";
 import { useStaffStore } from "@/store/staff";
-import { hasPrinter, orderSlipLines, printJob, receiptLines, type SlipItem } from "@/lib/print";
+import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, type SlipItem, type SlipOrder } from "@/lib/print";
 import { formatMoney } from "@/lib/money";
-import { formatDate } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 import { customerDetails, rememberRecentCustomer, toCartCustomer } from "@/lib/pos-customers";
 import { approvalWhat } from "@/lib/pos-approval";
@@ -27,7 +26,8 @@ import { QuickAddBar } from "@/components/pos/quick-add-bar";
 import { ModifierSheet } from "@/components/pos/modifier-sheet";
 import { useTillScanner } from "@/components/pos/scanner";
 import { OrderPanel, OrderTypeSwitch } from "@/components/pos/order-panel";
-import { CustomerSearch } from "@/components/pos/customer-search";
+import { SimpleSell } from "@/components/pos/simple-sell";
+import { SimpleConfirmed, type ConfirmedInfo } from "@/components/pos/simple-confirmed";
 import { PaymentDialog, type TaxChoiceInput } from "@/components/pos/payment-dialog";
 import { ReceiptDialog } from "@/components/pos/receipt-dialog";
 import { CustomerDialog, OpenItemDialog, PriceOverrideDialog, StaffMealDialog, TablePicker, WaiterPicker } from "@/components/pos/dialogs";
@@ -36,7 +36,7 @@ import { afterCustomerChange, typedAddress } from "@/lib/delivery-address";
 import { Button, Dialog, EmptyState, Field, PinDialog, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 import { BillPreviewDialog } from "@/components/pos/bill-preview";
-import { Package, X } from "lucide-react";
+import { Package } from "lucide-react";
 
 type PinOpts = { pin?: string; approver_pin?: string };
 
@@ -77,6 +77,8 @@ function SellScreen() {
   const [payOpen, setPayOpen] = useState(false);
   const [billOpen, setBillOpen] = useState(false);
   const [receipt, setReceipt] = useState<{ receipt: Receipt; change: number; offline: boolean } | null>(null);
+  // Simple mode phase 5: the full-screen ORDER CONFIRMED page (05-order-confirmed.html) in place of the receipt popup.
+  const [confirmed, setConfirmed] = useState<ConfirmedInfo | null>(null);
   const [busy, setBusy] = useState(false);
   const [notes, setNotes] = useState("");
   // SPEC REQUIRE_PIN_FOR_ORDER_UPDATE: the user's own PIN, asked once per reopened order and reused for the payment save.
@@ -129,7 +131,9 @@ function SellScreen() {
   useEffect(() => {
     const id = params.get("order");
     if (!id) return;
-    loadOrderForEdit(id).then((c) => { setOrderPin(undefined); loadCart(c); router.replace("/pos"); }).catch((e) => toast.error("Could not open order", errorMessage(e)));
+    // &pay=1: the simple Orders screen's "Take payment" goes straight to the payment page once the order is loaded.
+    const wantPay = !!params.get("pay");
+    loadOrderForEdit(id).then((c) => { setOrderPin(undefined); loadCart(c); router.replace("/pos"); if (wantPay) setPayOpen(true); }).catch((e) => toast.error("Could not open order", errorMessage(e)));
   }, [params, loadCart, router]);
   useEffect(() => { if (settings?.default_order_type) useCartStore.setState({ defaultType: settings.default_order_type }); }, [settings?.default_order_type]);
   // A waiter on a tablet is the waiter: a fresh, empty order starts under their own name (they can change it).
@@ -220,19 +224,9 @@ function SellScreen() {
     patch({ customer: c, ...afterCustomerChange(cart, c.id) });
     if (cart.order_type === "delivery" && (addressId || (!typedAddress(cart) && (!same || !cart.address_id)))) void deliveryAddress.forCustomer(c, addressId ?? (same ? cart.address_id : null));
   };
-  // Simple mode phase 4: the customer search sits inside the cart (no popup), with the Due badge on results; a picked
-  // customer shows as a chip with their balance, and X takes them off the order again.
+  // Simple mode (docs/simple-mode/screens): the whole till swaps to the screen designs - the menu page, the
+  // choose-size page, the payment page and the confirmation page are full screens of their own, never popups.
   const simple = settingBool(settings ?? {}, "pos.simple_mode", false);
-  const inlineCustomer = !simple ? undefined : cart.customer ? (
-    <div className="flex min-h-12 items-center gap-2.5 rounded-xl border border-primary/40 bg-primary-soft/40 px-3 py-1.5">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-soft text-sm font-bold uppercase text-primary-ink">{cart.customer.name.trim().charAt(0)}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm font-semibold">{cart.customer.name}</span>
-        <span className="block truncate text-xs text-fg-secondary">{cart.customer.phone ?? ""}{(cart.customer.balance_minor ?? 0) > 0 ? ` · owes ${formatMoney(cart.customer.balance_minor ?? 0, currency)}` : ""}{cart.customer.last_order_at ? ` · last order ${formatDate(cart.customer.last_order_at)}` : ""}</span>
-      </span>
-      <button type="button" aria-label="Remove customer" title="Remove the customer from this order" onClick={() => patch({ customer: null })} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-fg-muted hover:bg-fg/8"><X className="h-4 w-4" /></button>
-    </div>
-  ) : <CustomerSearch compact onPick={(c) => pickCustomer(c)} className="rounded-xl" />;
   const repeatOrder = (o: Order) => {
     const lines: CartLine[] = (o.items ?? []).filter((i) => i.status !== "cancelled").map((i) => {
       const p = catalog?.products.find((x) => x.id === i.product_id) ?? null;
@@ -407,12 +401,18 @@ function SellScreen() {
    * add-on slip, with only the new items and the same token, when items are added to a running order. Gated by the
    * kitchen_ticket_print setting and a reachable printer, like the receipt; a failed print never blocks the order.
    */
-  const printOrderSlip = (label: string | null, items: SlipItem[], addon: boolean) => {
-    if (!items.length || !settingBool(settings ?? {}, "kitchen_ticket_print", true) || !hasPrinter(settings)) return;
+  const printOrderSlip = (label: string | null, items: SlipItem[], addon: boolean): boolean => {
+    if (!items.length || !settingBool(settings ?? {}, "kitchen_ticket_print", true) || !hasPrinter(settings)) return false;
     const o = { label, order_type: cart.order_type, table_code: cart.table_code, waiter_name: cart.waiter_name, guest_name: cart.guest_name || null, customer_name: cart.customer?.name ?? null, cashier_name: session?.user?.name ?? null };
     void printJob({ role: "kitchen", lines: orderSlipLines(o, items, { settings, businessName: catalog?.business.name, addon }) }, { settings })
       .then((res) => { if (!res.ok) toast.error("Could not print the order slip", res.error); });
+    return true;
   };
+  /** Everything the confirmation page's "Print slip again" needs: the whole order as slip items. */
+  const wholeSlip = (label: string | null): { o: SlipOrder; items: SlipItem[] } => ({
+    o: { label, order_type: cart.order_type, table_code: cart.table_code, waiter_name: cart.waiter_name, guest_name: cart.guest_name || null, customer_name: cart.customer?.name ?? null, cashier_name: session?.user?.name ?? null },
+    items: cart.lines.filter((l) => l.status !== "cancelled").map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: l.modifiers })),
+  });
   /** The lines not yet sent to the kitchen, as slip items, and whether this order already has sent ones. */
   const slipState = () => {
     const active = cart.lines.filter((l) => l.status !== "cancelled");
@@ -459,6 +459,7 @@ function SellScreen() {
       seenDue.current = null;
       setPayOpen(false);
       printOrderSlip(r.local.label, slip.fresh, slip.addon);
+      const slipPrinted = slip.fresh.length > 0 && settingBool(settings ?? {}, "kitchen_ticket_print", true) && hasPrinter(settings);
       const fullyPaid = ["paid", "closed"].includes(r.local.status) || r.local.paid_minor >= r.local.total_minor;
       if (!fullyPaid) {
         // SPEC part payment: the order stays open as Pending with the remaining due on the panel. The panel takes the
@@ -469,11 +470,24 @@ function SellScreen() {
         return;
       }
       if (cart.table_id) refreshTables();
+      // Simple mode phase 5: the payment slip prints by itself on completion (07-slips.html, slip 3), and the full
+      // ORDER CONFIRMED screen takes the receipt popup's place.
+      const info: ConfirmedInfo | null = !simple ? null : {
+        orderId: r.receipt.order.id, label: r.receipt.order.label, totalMinor: r.receipt.totals.total_minor, orderType: r.receipt.order.order_type,
+        waiterName: r.receipt.order.waiter, payment: { label: "Paid", className: "bg-green-100 text-green-800" },
+        changeMinor: r.change_minor, offline: r.offline, receipt: r.receipt,
+        slip: { o: { label: r.receipt.order.label, order_type: r.receipt.order.order_type, table_code: r.receipt.order.table, waiter_name: r.receipt.order.waiter, cashier_name: r.receipt.order.cashier, guest_name: r.receipt.order.guest_name, customer_name: r.receipt.order.customer?.name ?? null }, items: r.receipt.lines.map((l) => ({ quantity: Number(l.quantity) || 0, name: l.name, notes: l.notes, modifiers: l.modifiers })) },
+        slipPrinted,
+      };
       // The paid order leaves the cart now, not when the receipt closes: a reload or an auto-lock with the receipt on
       // screen brought it back to be sold again (QA T9). The receipt dialog keeps its own copy.
       newOrder();
+      if (info) {
+        if (hasPrinter(settings)) void printJob({ role: "receipt", lines: paymentSlipLines(r.receipt, { settings }) }, { settings }).then((res) => { if (!res.ok) toast.error("Could not print the payment slip", res.error); });
+        setConfirmed(info);
+      }
       // SPEC "Order confirmation popup": on shows the receipt; off goes straight to a new order (and prints when a printer is reachable).
-      if (confirmationPopup(settings)) setReceipt({ receipt: r.receipt, change: r.change_minor, offline: r.offline });
+      else if (confirmationPopup(settings)) setReceipt({ receipt: r.receipt, change: r.change_minor, offline: r.offline });
       else {
         if (hasPrinter(settings)) void printReceipt(r.receipt);
         toast.success(`${r.receipt.order.label} paid${r.change_minor ? ` · change ${formatMoney(r.change_minor, currency)}` : ""}`);
@@ -498,15 +512,40 @@ function SellScreen() {
     if (!ensureCustomer() || !ensureOrderTaker()) return;
     setBusy(true);
     try {
+      const slip = slipState();
+      // Simple mode: a fresh unpaid order is PLACED and stays open (Preparing - Unpaid on the Orders screen, where
+      // Take payment and Complete live, 06-orders-and-add-items.html). Only an order already placed and brought back
+      // to the payment page is completed directly, as SPEC "Direct Unpaid Orders" has it.
+      if (simple && !(cart.saved && !["draft", "held"].includes(cart.status))) {
+        const r2 = await run((pin) => saveOrder(cart, { place: true, approver_pin: pin }), what("Place unpaid"));
+        const slipPrinted2 = printOrderSlip(r2.local.label, slip.fresh, slip.addon);
+        if (cart.table_id) refreshTables();
+        const info2: ConfirmedInfo = {
+          orderId: r2.local.id, label: r2.local.label, totalMinor: r2.local.total_minor, orderType: cart.order_type, waiterName: cart.waiter_name,
+          payment: { label: "Unpaid, pay later", className: "bg-amber-100 text-amber-800" }, offline: r2.offline,
+          slip: wholeSlip(r2.local.label), slipPrinted: slipPrinted2,
+        };
+        newOrder();
+        setConfirmed(info2);
+        return;
+      }
       const r = await run((pin) => completeUnpaid(cart, pin), what(unpaidLabel));
-      toast.success(`${r.order.label} ${cart.saved ? "completed" : "placed"} unpaid`, "Payment is still due; it shows as Unpaid in Orders.");
+      // Simple mode phase 3: the order slip prints on an unpaid order too - it was placed, the kitchen makes it.
+      const slipPrinted = printOrderSlip(r.order.label, slip.fresh, slip.addon);
       if (cart.table_id) refreshTables();
+      const info: ConfirmedInfo | null = !simple ? null : {
+        orderId: r.order.id, label: r.order.label, totalMinor: r.local.total_minor, orderType: cart.order_type, waiterName: cart.waiter_name,
+        payment: { label: "Unpaid, pay later", className: "bg-amber-100 text-amber-800" }, offline: false,
+        slip: wholeSlip(r.order.label), slipPrinted,
+      };
       newOrder();
+      if (info) setConfirmed(info);
+      else toast.success(`${r.order.label} ${cart.saved ? "completed" : "placed"} unpaid`, "Payment is still due; it shows as Unpaid in Orders.");
     } catch (e) { if (!startOverIfClosed(e)) toast.error(e instanceof ApiError && e.code === "order.unpaid" ? "Payment needed" : "Could not place", errorMessage(e)); }
     finally { setBusy(false); }
   };
 
-  const sheetOrDialog = !!product || !!deal || customerOpen || tableOpen || waiterOpen || openItem || notesOpen || staffOpen || !!override || payOpen || billOpen || !!receipt || !!pinAsk || approvalOpen || deliveryAddress.open;
+  const sheetOrDialog = !!product || !!deal || customerOpen || tableOpen || waiterOpen || openItem || notesOpen || staffOpen || !!override || payOpen || billOpen || !!receipt || !!confirmed || !!pinAsk || approvalOpen || deliveryAddress.open;
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -518,7 +557,7 @@ function SellScreen() {
       // during one must not send twice or open a dialog over it. Nor do they act behind a dialog or sheet: pressed over
       // the receipt of an offline sale they held or sent the paid order again, unpaid (web-till#2).
       if (e.key === "F4") { e.preventDefault(); if (busy || sheetOrDialog) return; if (cart.lines.length) hold(); else router.push("/pos/orders?held=1"); }
-      if (e.key === "F5") { e.preventDefault(); if (busy || sheetOrDialog || !cart.lines.length) return; send(); }
+      if (e.key === "F5") { e.preventDefault(); if (simple || busy || sheetOrDialog || !cart.lines.length) return; send(); }
       if (e.key === "F8") { e.preventDefault(); if (busy || sheetOrDialog) return; openPay(); }
     };
     window.addEventListener("keydown", onKey);
@@ -542,6 +581,50 @@ function SellScreen() {
       </PosShell>
     );
   }
+  // Every dialog both layouts share: the sheets are full pages of their own in simple mode (simple / cart above).
+  const overlays = (
+    <>
+      <ModifierSheet product={product} deal={deal} catalog={catalog} orderType={cart.order_type} editing={editing} initialVariantId={quickVariant} initialQuantity={quickQty} onClose={() => { setProduct(null); setDeal(null); setEditing(null); setQuickVariant(null); setQuickQty(null); setQuickLabel(null); }} onAdd={onSheetAdd} simple={simple} cart={shownCart} />
+      <CustomerDialog open={customerOpen} onClose={() => setCustomerOpen(false)} onPick={pickCustomer} onRepeat={repeatOrder} orderType={cart.order_type} />
+      {deliveryAddress.dialog}
+      <TablePicker open={tableOpen} onClose={() => setTableOpen(false)} tables={tables} current={cart.table_id} onPick={pickTable} onRefresh={refreshTables} />
+      <WaiterPicker open={waiterOpen} onClose={() => setWaiterOpen(false)} options={waiterOptions} current={cart.waiter_id ?? null} allowNone={!waiterRequired} onPick={(w) => void setWaiter(w)} onRefresh={refreshStaff} />
+      <OpenItemDialog open={openItem} onClose={() => setOpenItem(false)} onAdd={(name, price) => { const tax = taxFor(null, catalog); addLine({ name, unit_price_minor: price, quantity: 1, modifiers: [], open_item: { name, price_minor: price }, tax_rate: tax.rate, tax_inclusive: tax.inclusive }); }} />
+      <PriceOverrideDialog open={!!override} onClose={() => setOverride(null)} current={override?.price_override_minor ?? override?.unit_price_minor ?? 0} onSet={(p) => override && updateLine(override.key, { price_override_minor: p })} />
+      <StaffMealDialog open={staffOpen} onClose={() => setStaffOpen(false)} onConfirm={(reason) => void setStaffMeal(true, reason)} />
+      <Dialog open={notesOpen} onClose={() => setNotesOpen(false)} title={editing ? `Notes for ${editing.name}` : "Order notes"} size="sm" footer={<><Button variant="secondary" onClick={() => setNotesOpen(false)}>Cancel</Button><Button onClick={() => { if (editing) updateLine(editing.key, { notes: notes || null }); else patch({ notes }); setNotesOpen(false); setEditing(null); }}>Save</Button></>}>
+        <Field label="Notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="text-base" autoFocus /></Field>
+      </Dialog>
+      <BillPreviewDialog open={billOpen} onClose={() => setBillOpen(false)} cart={shownCart} />
+      <PaymentDialog open={payOpen} onClose={() => setPayOpen(false)} cart={shownCart} onPay={pay} busy={busy} onCharges={canCharge ? updateCharges : undefined} onTaxChoice={chooseTax} onDiscount={canDiscount ? runDiscount : undefined} onCustomer={(c) => patch({ customer: c, ...afterCustomerChange(cart, c.id) })} onUnpaid={simple && unpaidOk ? placeUnpaid : undefined} unpaidLabel={unpaidLabel} simple={simple} />
+      {simple ? null : <ReceiptDialog receipt={receipt?.receipt ?? null} change={receipt?.change} offline={receipt?.offline} onClose={() => { setReceipt(null); reset(); }} onNew={newOrder} />}
+      {/* SPEC REQUIRE_PIN_FOR_ORDER_UPDATE: the user's own 4-digit PIN before a reopened order is saved. */}
+      <PinDialog open={!!pinAsk} title="Your PIN" what={`Save changes to ${cart.label ?? "the reopened order"}`} onClose={() => { pinAsk?.resolve(null); setPinAsk(null); }} onSubmit={(pin) => { pinAsk?.resolve(pin); setPinAsk(null); }} />
+      {scanner.dialogs}
+      {pinDialog}
+    </>
+  );
+  // Simple mode (docs/simple-mode/screens/02..05): the New-order page with the big photo menu, and over it the
+  // choose-size page, the payment page and the ORDER CONFIRMED page - full screens, never popups.
+  if (simple) {
+    return (
+      <>
+        <SimpleSell ref={searchRef} catalog={catalog} settings={settings} currency={currency} showPrices={display.showPrices}
+          cart={shownCart} allowedTypes={allowedTypes} onChangeType={changeType}
+          onProduct={addProduct} onDeal={(d) => { setEditing(null); setDeal(d); }} onOpenItem={() => setOpenItem(true)}
+          onCode={scanner.lookupTyped} searchAction={scanner.cameraButton}
+          onQty={qtyWithUndo} onEditLine={editLine}
+          onPickCustomer={(c) => pickCustomer(c)} onClearCustomer={() => patch({ customer: null })} onAddCustomer={() => setCustomerOpen(true)}
+          onNotes={() => { setEditing(null); setNotes(cart.notes); setNotesOpen(true); }}
+          onWaiter={() => setWaiterOpen(true)} waiterRequired={waiterRequired}
+          onTable={() => setTableOpen(true)} onAddress={deliveryAddress.show}
+          onPay={openPay} onHold={hold} busy={busy}>
+          {overlays}
+        </SimpleSell>
+        {confirmed ? <SimpleConfirmed info={confirmed} onNew={() => setConfirmed(null)} /> : null}
+      </>
+    );
+  }
   return (
     <PosShell title={<span className="hidden md:inline">{session?.user?.name}</span>}>
       {/* minmax(0,1fr): a bare 1fr can't shrink below its content, so a long switch or search row would push the
@@ -557,28 +640,11 @@ function SellScreen() {
             <OrderPanel cart={shownCart} currency={currency} settings={settings} onQty={qtyWithUndo} onEditLine={editLine} onOverride={setOverride} onRemove={removeWithUndo}
               onCustomer={() => setCustomerOpen(true)} onTable={() => setTableOpen(true)} onWaiter={() => setWaiterOpen(true)} waiterRequired={waiterRequired} onNotes={() => { setEditing(null); setNotes(cart.notes); setNotesOpen(true); }} onStaffMeal={() => (cart.is_staff_meal ? void setStaffMeal(false) : setStaffOpen(true))}
               onHold={hold} onSend={send} onPay={openPay} onNew={newOrderWithUndo} busy={busy} canOverride={true} overrideNeedsPin={!can("prices.override")} onPreview={() => setBillOpen(true)}
-              canRemove={canRemove} canDecrease={canDecrease} onPlaceUnpaid={unpaidOk ? placeUnpaid : undefined} unpaidLabel={unpaidLabel} onAddress={deliveryAddress.show} inlineCustomer={inlineCustomer} />
+              canRemove={canRemove} canDecrease={canDecrease} onPlaceUnpaid={unpaidOk ? placeUnpaid : undefined} unpaidLabel={unpaidLabel} onAddress={deliveryAddress.show} />
           </div>
         </div>
       </div>
-      <ModifierSheet product={product} deal={deal} catalog={catalog} orderType={cart.order_type} editing={editing} initialVariantId={quickVariant} initialQuantity={quickQty} onClose={() => { setProduct(null); setDeal(null); setEditing(null); setQuickVariant(null); setQuickQty(null); setQuickLabel(null); }} onAdd={onSheetAdd} />
-      <CustomerDialog open={customerOpen} onClose={() => setCustomerOpen(false)} onPick={pickCustomer} onRepeat={repeatOrder} orderType={cart.order_type} />
-      {deliveryAddress.dialog}
-      <TablePicker open={tableOpen} onClose={() => setTableOpen(false)} tables={tables} current={cart.table_id} onPick={pickTable} onRefresh={refreshTables} />
-      <WaiterPicker open={waiterOpen} onClose={() => setWaiterOpen(false)} options={waiterOptions} current={cart.waiter_id ?? null} allowNone={!waiterRequired} onPick={(w) => void setWaiter(w)} onRefresh={refreshStaff} />
-      <OpenItemDialog open={openItem} onClose={() => setOpenItem(false)} onAdd={(name, price) => { const tax = taxFor(null, catalog); addLine({ name, unit_price_minor: price, quantity: 1, modifiers: [], open_item: { name, price_minor: price }, tax_rate: tax.rate, tax_inclusive: tax.inclusive }); }} />
-      <PriceOverrideDialog open={!!override} onClose={() => setOverride(null)} current={override?.price_override_minor ?? override?.unit_price_minor ?? 0} onSet={(p) => override && updateLine(override.key, { price_override_minor: p })} />
-      <StaffMealDialog open={staffOpen} onClose={() => setStaffOpen(false)} onConfirm={(reason) => void setStaffMeal(true, reason)} />
-      <Dialog open={notesOpen} onClose={() => setNotesOpen(false)} title={editing ? `Notes for ${editing.name}` : "Order notes"} size="sm" footer={<><Button variant="secondary" onClick={() => setNotesOpen(false)}>Cancel</Button><Button onClick={() => { if (editing) updateLine(editing.key, { notes: notes || null }); else patch({ notes }); setNotesOpen(false); setEditing(null); }}>Save</Button></>}>
-        <Field label="Notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="text-base" autoFocus /></Field>
-      </Dialog>
-      <BillPreviewDialog open={billOpen} onClose={() => setBillOpen(false)} cart={shownCart} />
-      <PaymentDialog open={payOpen} onClose={() => setPayOpen(false)} cart={shownCart} onPay={pay} busy={busy} onCharges={canCharge ? updateCharges : undefined} onTaxChoice={chooseTax} onDiscount={canDiscount ? runDiscount : undefined} onCustomer={(c) => patch({ customer: c, ...afterCustomerChange(cart, c.id) })} onUnpaid={simple && unpaidOk ? placeUnpaid : undefined} unpaidLabel={unpaidLabel} />
-      <ReceiptDialog receipt={receipt?.receipt ?? null} change={receipt?.change} offline={receipt?.offline} onClose={() => { setReceipt(null); reset(); }} onNew={newOrder} />
-      {/* SPEC REQUIRE_PIN_FOR_ORDER_UPDATE: the user's own 4-digit PIN before a reopened order is saved. */}
-      <PinDialog open={!!pinAsk} title="Your PIN" what={`Save changes to ${cart.label ?? "the reopened order"}`} onClose={() => { pinAsk?.resolve(null); setPinAsk(null); }} onSubmit={(pin) => { pinAsk?.resolve(pin); setPinAsk(null); }} />
-      {scanner.dialogs}
-      {pinDialog}
+      {overlays}
     </PosShell>
   );
 }
