@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Menu and cart · EasAlpha Simple mode</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#11294F}a:hover{color:#C3410D}
+button,input{font:inherit}
+button{cursor:pointer}
+</style>
+</head>
+<body>
+<div style="min-height: 100vh; background: #F4F7FC; color: #0F1F3D; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column">
+<header style="background: #11294F; color: #FFFFFF; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 10px 20px">
+<a href="01-home.html" style="display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 12px; background: #1B396B; color: #FFFFFF; text-decoration: none; font-size: 14px; font-weight: 600">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"></path></svg>
+Home
+</a>
+<div>
+<h1 style="margin: 0; font-size: 18px; font-weight: 700">New order</h1>
+<div style="font-size: 13px; color: #C9D4E8">Demo Cafe · 33 items</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 6px; margin-left: auto; background: #1B396B; border-radius: 14px; padding: 4px">
+<button type="button" aria-pressed="true" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: #C3410D; color: #FFFFFF; font-size: 14px; font-weight: 700">Walk-in</button>
+<button type="button" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: transparent; color: #FFFFFF; font-size: 14px; font-weight: 600">Dine-in</button>
+<button type="button" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: transparent; color: #FFFFFF; font-size: 14px; font-weight: 600">Takeaway</button>
+<button type="button" style="min-height: 44px; padding: 0 18px; border: 0; border-radius: 10px; background: transparent; color: #FFFFFF; font-size: 14px; font-weight: 600">Delivery</button>
+</div>
+<button type="button" style="min-height: 44px; padding: 0 14px; border: 1px solid #5B77A8; border-radius: 12px; background: transparent; color: #FFFFFF; font-size: 13px; font-weight: 600">Shortcuts F1</button>
+</header>
+<div style="flex: 1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; padding: 16px 20px">
+<nav aria-label="Categories" style="flex: 1 1 180px; max-width: 200px; display: flex; flex-direction: column; gap: 6px">
+<div style="font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: #4A5873; padding: 4px 8px">CATEGORIES</div>
+<button type="button" aria-current="true" style="display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 14px; background: #11294F; color: #FFFFFF; text-align: left">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #FEF3C7; color: #B45309; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6L12 16.6l-5.4 3 1.1-6L3.2 9.4l6.1-.8z"></path></svg></span>
+<span><span style="display: block; font-size: 14px; font-weight: 700">Favourites</span><span style="display: block; font-size: 12px; color: #C9D4E8">6 items</span></span>
+</button>
+<button type="button" style="display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 14px; background: transparent; color: #0F1F3D; text-align: left">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #EDE9FE; color: #5B21B6; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16v4H4zM6 13v8h12v-8M12 9v12M12 9C9.5 9 8 8 8 6.5S10.5 4.5 12 9c1.5-4.5 4-4 4-2.5S14.5 9 12 9z"></path></svg></span>
+<span><span style="display: block; font-size: 14px; font-weight: 600">Deals</span><span style="display: block; font-size: 12px; color: #4A5873">2 items</span></span>
+</button>
+<button type="button" style="display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 14px; background: transparent; color: #0F1F3D; text-align: left">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #FFE4E6; color: #9F1239; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1.2 2.8 4.5 4.6 4.5 8.6a4.5 4.5 0 0 1-9 0c0-1.6.6-2.9 1.6-3.9.2 1.6.9 2.4 1.6 2.4C10.9 8 10.6 5.4 12 3zM6 20.5h12"></path></svg></span>
+<span><span style="display: block; font-size: 14px; font-weight: 600">BBQ</span><span style="display: block; font-size: 12px; color: #4A5873">4 items</span></span>
+</button>
+<button type="button" style="display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 14px; background: transparent; color: #0F1F3D; text-align: left">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #FEF3C7; color: #92400E; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18a9 9 0 0 1-18 0zM9 21h6M9 8c0-1.5 1-1.5 1-3M14 8c0-1.5 1-1.5 1-3"></path></svg></span>
+<span><span style="display: block; font-size: 14px; font-weight: 600">Karahi</span><span style="display: block; font-size: 12px; color: #4A5873">2 items</span></span>
+</button>
+<button type="button" style="display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 14px; background: transparent; color: #0F1F3D; text-align: left">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #DCFCE7; color: #166534; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h18a9 9 0 0 1-18 0zM9 21h6M7 9h.01M11 7h.01M15 9h.01M13 10h.01"></path></svg></span>
+<span><span style="display: block; font-size: 14px; font-weight: 600">Rice</span><span style="display: block; font-size: 12px; color: #4A5873">2 items</span></span>
+</button>
+<button type="button" style="display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 14px; background: transparent; color: #0F1F3D; text-align: left">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #FDEADC; color: #9A3412; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 6 0 0 1 16 0H4zM3 14.5h18M5 18h14v1a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-1z"></path></svg></span>
+<span><span style="display: block; font-size: 14px; font-weight: 600">Burgers</span><span style="display: block; font-size: 12px; color: #4A5873">4 items</span></span>
+</button>
+<button type="button" style="display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 14px; background: transparent; color: #0F1F3D; text-align: left">
+<span style="width: 40px; height: 40px; border-radius: 12px; background: #DBEAFE; color: #1E40AF; display: flex; align-items: center; justify-content: center"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5h12l-1.4 15a1 1 0 0 1-1 .9H8.4a1 1 0 0 1-1-.9L6 5zM6.5 10h11M14 5l1.5-3"></path></svg></span>
+<span><span style="display: block; font-size: 14px; font-weight: 600">Drinks</span><span style="display: block; font-size: 12px; color: #4A5873">5 items</span></span>
+</button>
+</nav>
+<main style="flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px">
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<label style="flex: 1 1 280px; display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; background: #FFFFFF; border: 2px solid #11294F; border-radius: 14px; box-sizing: border-box; color: #4A5873">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4-4"></path></svg>
+<span style="font-size: 13px; font-weight: 600; color: #0F1F3D">Search</span>
+<input type="search" placeholder="Name, barcode or item code (F2)" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 15px; color: #0F1F3D">
+</label>
+<button type="button" style="min-height: 48px; padding: 0 18px; border: 1px solid #11294F; border-radius: 14px; background: #FFFFFF; color: #11294F; font-size: 14px; font-weight: 600">Open item</button>
+</div>
+<section style="background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 17px; font-weight: 700">Favourites</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<button type="button" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-align: left">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #FEF3C7; color: #92400E; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V9zM16 11h1.5a2 2 0 0 1 0 4H16M8 3v3M12 3v3"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 80</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Chai</span>
+</button>
+<button type="button" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-align: left">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #DBEAFE; color: #1E40AF; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 5h12l-1.4 15a1 1 0 0 1-1 .9H8.4a1 1 0 0 1-1-.9L6 5zM6.5 10h11M14 5l1.5-3"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 90</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Cold Drink 345ml</span>
+</button>
+<button type="button" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-align: left">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #DBEAFE; color: #1E40AF; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 2h4v4l2 3v11a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V9l2-3V2zM8 13h8M8 17h8"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 60</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Mineral Water 500ml</span>
+</button>
+<a href="03-choose-size.html" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 2px solid #C3410D; border-radius: 16px; padding: 7px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-decoration: none">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #FDEADC; color: #9A3412; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11a8 6 0 0 1 16 0H4zM3 14.5h18M5 18h14v1a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-1z"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 450</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Zinger Burger<span style="display: block; font-size: 12px; font-weight: 500; color: #4A5873">2 sizes</span></span>
+</a>
+<button type="button" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-align: left">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #FFE4E6; color: #9F1239; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1.2 2.8 4.5 4.6 4.5 8.6a4.5 4.5 0 0 1-9 0c0-1.6.6-2.9 1.6-3.9.2 1.6.9 2.4 1.6 2.4C10.9 8 10.6 5.4 12 3zM6 20.5h12"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 550</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Chicken Tikka</span>
+</button>
+<button type="button" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-align: left">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #FDEADC; color: #9A3412; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 11h12l-1.5 10h-9L6 11zM8.5 11V4M11.5 11V3M14.5 11V4M17 11V6"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 220</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Fries<span style="display: block; font-size: 12px; font-weight: 500; color: #4A5873">2 sizes</span></span>
+</button>
+</div>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 17px; font-weight: 700">Deals</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<button type="button" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-align: left">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #EDE9FE; color: #5B21B6; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16v4H4zM6 13v8h12v-8M12 9v12M12 9C9.5 9 8 8 8 6.5S10.5 4.5 12 9c1.5-4.5 4-4 4-2.5S14.5 9 12 9z"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 550</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Lunch Box</span>
+</button>
+<button type="button" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-align: left">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #EDE9FE; color: #5B21B6; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16v4H4zM6 13v8h12v-8M12 9v12M12 9C9.5 9 8 8 8 6.5S10.5 4.5 12 9c1.5-4.5 4-4 4-2.5S14.5 9 12 9z"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 3,200</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Family Platter</span>
+</button>
+</div>
+</section>
+<section style="background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<h2 style="margin: 0; font-size: 17px; font-weight: 700">BBQ</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 12px">
+<button type="button" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-align: left">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #FFE4E6; color: #9F1239; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1.2 2.8 4.5 4.6 4.5 8.6a4.5 4.5 0 0 1-9 0c0-1.6.6-2.9 1.6-3.9.2 1.6.9 2.4 1.6 2.4C10.9 8 10.6 5.4 12 3zM6 20.5h12"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 550</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Chicken Tikka</span>
+</button>
+<button type="button" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-align: left">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #FFE4E6; color: #9F1239; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1.2 2.8 4.5 4.6 4.5 8.6a4.5 4.5 0 0 1-9 0c0-1.6.6-2.9 1.6-3.9.2 1.6.9 2.4 1.6 2.4C10.9 8 10.6 5.4 12 3zM6 20.5h12"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 650</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Malai Boti (6 pcs)</span>
+</button>
+<button type="button" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-align: left">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #FFE4E6; color: #9F1239; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1.2 2.8 4.5 4.6 4.5 8.6a4.5 4.5 0 0 1-9 0c0-1.6.6-2.9 1.6-3.9.2 1.6.9 2.4 1.6 2.4C10.9 8 10.6 5.4 12 3zM6 20.5h12"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 600</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Seekh Kabab (4 pcs)</span>
+</button>
+<button type="button" style="flex: 1 1 104px; max-width: 150px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 16px; padding: 8px; display: flex; flex-direction: column; gap: 8px; color: #0F1F3D; text-align: left">
+<span style="position: relative; height: 82px; border-radius: 12px; background: #FFE4E6; color: #9F1239; display: flex; align-items: center; justify-content: center"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1.2 2.8 4.5 4.6 4.5 8.6a4.5 4.5 0 0 1-9 0c0-1.6.6-2.9 1.6-3.9.2 1.6.9 2.4 1.6 2.4C10.9 8 10.6 5.4 12 3zM6 20.5h12"></path></svg><span style="position: absolute; top: 6px; left: 6px; background: #C3410D; color: #FFFFFF; border-radius: 999px; padding: 2px 8px; font-size: 12px; font-weight: 700">Rs 1,250</span></span>
+<span style="font-size: 13px; font-weight: 600; line-height: 1.3">Chicken Boti Platter</span>
+</button>
+</div>
+</section>
+</main>
+<aside aria-label="Cart" style="flex: 1 1 300px; max-width: 340px; box-sizing: border-box; background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 8px">
+<h2 style="margin: 0; font-size: 18px; font-weight: 700">Walk-in order</h2>
+<span style="margin-left: auto; background: #FDEADC; color: #9A3412; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 700">2 items</span>
+</div>
+<label style="display: flex; align-items: center; gap: 8px; min-height: 46px; padding: 0 12px; background: #F4F7FC; border: 1px solid #DCE3EF; border-radius: 12px; color: #4A5873">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20a7 7 0 0 1 14 0"></path></svg>
+<span style="font-size: 13px; font-weight: 600; color: #0F1F3D">Customer</span>
+<input type="search" placeholder="Name or phone (F3)" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 14px; color: #0F1F3D">
+</label>
+<div style="display: flex; gap: 8px">
+<button type="button" style="flex: 1; min-height: 44px; border: 1px solid #DCE3EF; border-radius: 12px; background: #FFFFFF; color: #0F1F3D; font-size: 14px; font-weight: 600">Note</button>
+<button type="button" style="flex: 2; min-height: 44px; border: 0; border-radius: 12px; background: #E3E9F6; color: #11294F; font-size: 14px; font-weight: 600">Waiter: waiter one</button>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; border-top: 1px solid #E6EBF4; padding-top: 12px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 15px; font-weight: 700">Zinger Burger (Regular)</span><span style="font-size: 15px; font-weight: 700">Rs 450</span></div>
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="One less Zinger Burger" style="width: 44px; height: 44px; border: 1px solid #DCE3EF; border-radius: 12px; background: #FFFFFF; color: #0F1F3D; font-size: 20px">−</button>
+<span style="min-width: 28px; text-align: center; font-size: 16px; font-weight: 700">1</span>
+<button type="button" aria-label="One more Zinger Burger" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: #11294F; color: #FFFFFF; font-size: 20px">+</button>
+<span style="margin-left: auto; font-size: 13px; color: #4A5873">Rs 450 each</span>
+</div>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px; border-top: 1px solid #E6EBF4; padding-top: 10px">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span style="font-size: 15px; font-weight: 700">Beef Burger</span><span style="font-size: 15px; font-weight: 700">Rs 480</span></div>
+<div style="display: flex; align-items: center; gap: 8px">
+<button type="button" aria-label="One less Beef Burger" style="width: 44px; height: 44px; border: 1px solid #DCE3EF; border-radius: 12px; background: #FFFFFF; color: #0F1F3D; font-size: 20px">−</button>
+<span style="min-width: 28px; text-align: center; font-size: 16px; font-weight: 700">1</span>
+<button type="button" aria-label="One more Beef Burger" style="width: 44px; height: 44px; border: 0; border-radius: 12px; background: #11294F; color: #FFFFFF; font-size: 20px">+</button>
+<span style="margin-left: auto; font-size: 13px; color: #4A5873">Rs 480 each</span>
+</div>
+</div>
+</div>
+<div style="border-top: 1px solid #E6EBF4; padding-top: 12px; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; justify-content: space-between; font-size: 14px; color: #4A5873"><span>Subtotal</span><span>Rs 930</span></div>
+<div style="display: flex; justify-content: space-between; align-items: baseline"><span style="font-size: 17px; font-weight: 700">Total</span><span style="font-size: 28px; font-weight: 700">Rs 930</span></div>
+</div>
+<a href="04-payment.html" style="min-height: 56px; border-radius: 16px; background: #C3410D; color: #FFFFFF; display: flex; align-items: center; justify-content: center; text-decoration: none; font-size: 17px; font-weight: 700">Order &amp; Pay Rs 930</a>
+<button type="button" style="min-height: 46px; border: 1px solid #11294F; border-radius: 14px; background: #FFFFFF; color: #11294F; font-size: 14px; font-weight: 600">Hold order (F4)</button>
+</aside>
+</div>
+</div>
+</body>
+</html>

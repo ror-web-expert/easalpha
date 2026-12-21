@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customer in the cart · EasAlpha Simple mode</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button,input{font:inherit}
+button{cursor:pointer}
+</style>
+</head>
+<body>
+<div style="width: 960px; height: 960px; box-sizing: border-box; padding: 36px 48px; background: #F4F7FC; color: #0F1F3D; font-family: Inter, system-ui, sans-serif; display: flex; flex-direction: column; gap: 24px">
+<div>
+<h1 style="margin: 0; font-size: 28px; font-weight: 700">Customer in the cart</h1>
+<p style="margin: 6px 0 0; font-size: 15px; color: #4A5873">Search inside the cart, as in ArfaPOS. No popup and no separate screen.</p>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px; align-items: start">
+<section style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="width: 32px; height: 32px; border-radius: 50%; background: #11294F; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700">1</span>
+<h2 style="margin: 0; font-size: 19px; font-weight: 700">Type a name or phone</h2>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 8px">
+<h3 style="margin: 0; font-size: 18px; font-weight: 700">Walk-in order</h3>
+<span style="margin-left: auto; background: #FDEADC; color: #9A3412; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 700">2 items</span>
+</div>
+<label style="display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 12px; background: #FFFFFF; border: 2px solid #11294F; border-radius: 12px; color: #4A5873">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"></circle><path d="M20 20l-4-4"></path></svg>
+<span style="font-size: 13px; font-weight: 600; color: #0F1F3D">Customer</span>
+<input type="search" value="ali" style="flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 15px; font-weight: 600; color: #0F1F3D">
+</label>
+<div style="font-size: 12px; font-weight: 700; letter-spacing: 0.06em; color: #4A5873">MATCHES</div>
+<button type="button" aria-current="true" style="display: flex; align-items: center; gap: 10px; padding: 10px; border: 2px solid #11294F; border-radius: 14px; background: #E3E9F6; color: #0F1F3D; text-align: left">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #DBEAFE; color: #1E40AF; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700">AR</span>
+<span style="flex: 1; min-width: 0"><span style="display: block; font-size: 15px; font-weight: 700">Ali Raza</span><span style="display: block; font-size: 13px; color: #4A5873">0300 5550101</span></span>
+<span style="background: #FEE2E2; color: #991B1B; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700">Due Rs 490</span>
+</button>
+<button type="button" style="display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid #DCE3EF; border-radius: 14px; background: #FFFFFF; color: #0F1F3D; text-align: left">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #EDE9FE; color: #5B21B6; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700">AH</span>
+<span style="flex: 1; min-width: 0"><span style="display: block; font-size: 15px; font-weight: 700">Ali Hassan</span><span style="display: block; font-size: 13px; color: #4A5873">0321 5550102</span></span>
+<span style="background: #DCFCE7; color: #166534; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700">No dues</span>
+</button>
+<button type="button" style="display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid #DCE3EF; border-radius: 14px; background: #FFFFFF; color: #0F1F3D; text-align: left">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #CCFBF1; color: #115E59; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700">AK</span>
+<span style="flex: 1; min-width: 0"><span style="display: block; font-size: 15px; font-weight: 700">Alina Khan</span><span style="display: block; font-size: 13px; color: #4A5873">0333 5550103</span></span>
+<span style="background: #FEE2E2; color: #991B1B; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700">Due Rs 1,300</span>
+</button>
+<button type="button" style="min-height: 46px; border: 1px dashed #11294F; border-radius: 14px; background: #FFFFFF; color: #11294F; font-size: 14px; font-weight: 600">Add new customer</button>
+<div style="font-size: 13px; color: #4A5873">Up and Down to move, Enter to pick, Esc to close.</div>
+<div style="border-top: 1px solid #E6EBF4; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 15px">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span>1 × Zinger Burger (Regular)</span><span style="font-weight: 600">Rs 450</span></div>
+<div style="display: flex; justify-content: space-between; gap: 8px"><span>1 × Beef Burger</span><span style="font-weight: 600">Rs 480</span></div>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #E6EBF4; padding-top: 10px"><span style="font-size: 17px; font-weight: 700">Total</span><span style="font-size: 26px; font-weight: 700">Rs 930</span></div>
+<div style="min-height: 54px; border-radius: 16px; background: #C3410D; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 700">Order &amp; Pay Rs 930</div>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #4A5873">Matches show the phone and the unpaid balance.</p>
+</section>
+<section style="display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="width: 32px; height: 32px; border-radius: 50%; background: #C3410D; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700">2</span>
+<h2 style="margin: 0; font-size: 19px; font-weight: 700">Customer picked</h2>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #DCE3EF; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; gap: 8px">
+<h3 style="margin: 0; font-size: 18px; font-weight: 700">Walk-in order</h3>
+<span style="margin-left: auto; background: #FDEADC; color: #9A3412; border-radius: 999px; padding: 3px 10px; font-size: 13px; font-weight: 700">2 items</span>
+</div>
+<div style="border: 1px solid #DCE3EF; border-radius: 14px; background: #F4F7FC; padding: 10px; display: flex; flex-direction: column; gap: 8px">
+<div style="display: flex; align-items: center; gap: 10px">
+<span style="width: 40px; height: 40px; border-radius: 50%; background: #DBEAFE; color: #1E40AF; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700">AR</span>
+<span style="flex: 1; min-width: 0"><span style="display: block; font-size: 15px; font-weight: 700">Ali Raza</span><span style="display: block; font-size: 13px; color: #4A5873">0300 5550101</span></span>
+<span style="background: #FEE2E2; color: #991B1B; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700">Due Rs 490</span>
+<button type="button" aria-label="Remove customer" style="width: 44px; height: 44px; border: 1px solid #C4CEDF; border-radius: 12px; background: #FFFFFF; color: #0F1F3D; display: flex; align-items: center; justify-content: center"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg></button>
+</div>
+<div style="font-size: 13px; color: #4A5873">Last order 2 days ago · Rs 490</div>
+</div>
+<div style="display: flex; gap: 8px">
+<button type="button" style="flex: 1; min-height: 44px; border: 1px solid #DCE3EF; border-radius: 12px; background: #FFFFFF; color: #0F1F3D; font-size: 14px; font-weight: 600">Note</button>
+<button type="button" style="flex: 2; min-height: 44px; border: 0; border-radius: 12px; background: #E3E9F6; color: #11294F; font-size: 14px; font-weight: 600">Waiter: waiter one</button>
+</div>
+<div style="border-top: 1px solid #E6EBF4; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 15px">
+<div style="display: flex; justify-content: space-between; gap: 8px"><span>1 × Zinger Burger (Regular)</span><span style="font-weight: 600">Rs 450</span></div>
+<div style="display: flex; justify-content: space-between; gap: 8px"><span>1 × Beef Burger</span><span style="font-weight: 600">Rs 480</span></div>
+</div>
+<div style="display: flex; justify-content: space-between; align-items: baseline; border-top: 1px solid #E6EBF4; padding-top: 10px"><span style="font-size: 17px; font-weight: 700">Total</span><span style="font-size: 26px; font-weight: 700">Rs 930</span></div>
+<div style="min-height: 54px; border-radius: 16px; background: #C3410D; color: #FFFFFF; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 700">Order &amp; Pay Rs 930</div>
+</div>
+<p style="margin: 0; font-size: 14px; line-height: 1.5; color: #4A5873">The cart keeps the customer, the unpaid balance and the last order in view.</p>
+</section>
+</div>
+</div>
+</body>
+</html>

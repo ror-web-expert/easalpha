@@ -1,0 +1,73 @@
+/* EasAlpha Simple mode: colours and sizes used in the screens.
+   Navy and orange are read from the live EasAlpha till (21 Dec 2026).
+   The soft pairs are the accent colours for icons, categories and statuses. */
+
+:root {
+  /* Brand */
+  --navy: #11294F;          /* top bar, New Order tile, active items */
+  --navy-2: #1B396B;        /* chips and buttons on navy */
+  --orange: #C3410D;        /* main action: Order & Pay, Place order, Add items, price badge */
+
+  /* Surfaces and text */
+  --bg: #F4F7FC;            /* page background */
+  --card: #FFFFFF;
+  --soft-blue: #E3E9F6;     /* selected row, quiet buttons */
+  --line: #DCE3EF;          /* card borders */
+  --line-soft: #E6EBF4;     /* row dividers */
+  --line-strong: #C4CEDF;   /* input borders */
+  --text: #0F1F3D;
+  --muted: #4A5873;         /* second-line text on white */
+  --on-navy-muted: #C9D4E8; /* second-line text on navy */
+
+  /* Soft accent pairs: background, then text or icon */
+  --orange-soft-bg: #FDEADC;  --orange-soft-fg: #9A3412;
+  --blue-bg: #DBEAFE;         --blue-fg: #1E40AF;
+  --teal-bg: #CCFBF1;         --teal-fg: #115E59;
+  --green-bg: #DCFCE7;        --green-fg: #166534;
+  --amber-bg: #FEF3C7;        --amber-fg: #92400E;
+  --rose-bg: #FFE4E6;         --rose-fg: #9F1239;
+  --violet-bg: #EDE9FE;       --violet-fg: #5B21B6;
+  --red-bg: #FEE2E2;          --red-fg: #991B1B;
+  --addon-row: #FFF7ED;       /* row tint for items added later */
+
+  /* Corners */
+  --r-card: 20px;
+  --r-tile: 16px;
+  --r-button: 14px;
+  --r-input: 12px;
+  --r-pill: 999px;
+
+  /* Type: Inter. Slips use a monospace font. */
+  --font: Inter, system-ui, sans-serif;
+  --font-slip: 'IBM Plex Mono', ui-monospace, monospace;
+  --text-xs: 12px;   /* table headers, small chips */
+  --text-sm: 13px;   /* second lines */
+  --text-md: 15px;   /* body, rows */
+  --text-lg: 18px;   /* section titles */
+  --text-xl: 28px;   /* totals, order number */
+  --text-token: 60px;/* token number on Order confirmed */
+
+  /* Touch: every button is at least 44px high. Main buttons are 52 to 58px. */
+  --touch-min: 44px;
+}
+
+/* Which colour means what
+
+   Order type      Walk-in   orange-soft
+                   Dine-in   blue
+                   Takeaway  violet
+                   Delivery  teal
+
+   Status          Preparing amber
+                   Ready     green
+                   Unpaid    amber
+                   Due       red
+                   Synced, Paid, No dues  green
+                   Add-on    orange (solid) on the addon-row tint
+
+   Categories      Favourites amber, Deals violet, BBQ rose, Karahi amber,
+                   Rice green, Burgers orange-soft, Drinks blue
+
+   Quick actions   Orders blue, Kitchen display amber, Expenses rose, Reports green,
+                   Rider orders teal, QR orders violet, Marketing orange-soft, More soft-blue
+*/

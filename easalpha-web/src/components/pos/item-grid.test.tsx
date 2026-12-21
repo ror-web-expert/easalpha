@@ -115,3 +115,46 @@ describe("tile size (Display Settings)", () => {
     expect(tileColumns(4, "large")).toContain("max(13rem");
   });
 });
+
+describe("Simple mode (pos.simple_mode, docs/simple-mode phase 1)", () => {
+  const cat = (settings: Record<string, unknown> = { "pos.simple_mode": true }) => ({ ...catalog, business: { ...catalog.business, settings } }) as unknown as Catalog;
+  const grid = () => screen.getByTestId("item-grid");
+
+  it("shows Favourites first, then every category, all on one page, with counts in the rail", () => {
+    render(<ItemGrid catalog={cat()} orderType="takeaway" onProduct={vi.fn()} onDeal={vi.fn()} onOpenItem={vi.fn()} canOpenItem />);
+    const heads = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(heads[0]).toContain("Favourites");
+    expect(heads[1]).toContain("Mains");
+    // Both products are on screen at once: the favourite in its section and both in Mains.
+    expect(screen.getAllByTitle("Chicken Karahi")).toHaveLength(2);
+    expect(screen.getByTitle("Doodh Patti")).toBeInTheDocument();
+    expect(screen.getByText("2 items", { selector: "aside *" })).toBeInTheDocument();
+  });
+
+  it("puts the price as a badge on the picture area and keeps photo tiles", () => {
+    render(<ItemGrid catalog={cat()} orderType="takeaway" onProduct={vi.fn()} onDeal={vi.fn()} onOpenItem={vi.fn()} canOpenItem />);
+    const tile = grid().querySelector('[data-tile="large"]')!;
+    expect(tile.textContent).toContain("Rs 500");
+    expect(tile.querySelector("button")!.lastElementChild!.textContent).not.toContain("Rs 500"); // not in the text row
+  });
+
+  it("a rail press scrolls to the section instead of filtering, and a search falls back to the flat list", () => {
+    render(<ItemGrid catalog={cat()} orderType="takeaway" onProduct={vi.fn()} onDeal={vi.fn()} onOpenItem={vi.fn()} canOpenItem />);
+    const scrolled = vi.fn();
+    Element.prototype.scrollIntoView = scrolled;
+    fireEvent.click(screen.getByRole("button", { name: /Mains/ }));
+    expect(scrolled).toHaveBeenCalled();
+    expect(screen.getAllByRole("heading", { level: 3 }).length).toBeGreaterThan(1); // nothing filtered away
+    const box = screen.getByPlaceholderText("Search items (F2)");
+    fireEvent.change(box, { target: { value: "patti" } });
+    expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
+    expect(screen.getByTitle("Doodh Patti")).toBeInTheDocument();
+    expect(screen.queryByTitle("Chicken Karahi")).toBeNull();
+  });
+
+  it("stays on the classic one-category grid while the switch is off", () => {
+    render(<ItemGrid catalog={cat({})} orderType="takeaway" onProduct={vi.fn()} onDeal={vi.fn()} onOpenItem={vi.fn()} canOpenItem />);
+    expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
+    expect(grid().querySelectorAll('[data-tile="small"]').length).toBeGreaterThan(0);
+  });
+});
