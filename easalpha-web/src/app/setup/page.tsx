@@ -8,7 +8,8 @@ import { api, errorMessage, type RequestOptions } from "@/lib/api";
 import type { Branch, Device, PairedDevice, Session, SetupStaff } from "@/lib/types";
 import { useDeviceStore } from "@/store/device";
 import { useRiderStore } from "@/components/rider/store";
-import { clearTillData } from "@/store/catalog";
+import { clearTillData, useCatalogStore } from "@/store/catalog";
+import { rememberedTillScreen, tillEntry } from "@/lib/till-entry";
 import { confirmDiscardUnsynced } from "@/lib/sync";
 import { Button, Field, Input, Loading, Select, ThemeToggle } from "@/components/ui";
 import { cn } from "@/lib/utils";
@@ -54,11 +55,18 @@ function Flow() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // A browser that is already set up goes straight to its screen.
+  // A browser that is already set up goes straight to its screen. A till opens where its PIN pad would send it (simple
+  // mode: Home), or, when the desktop app's Reload came through here, back to the page it was on (till-entry.ts); its
+  // saved catalogue holds the simple-mode settings, so it is read first.
   useEffect(() => {
     if (!dHydrated || !rHydrated || step !== "checking") return;
     const target = again ? null : existingScreen({ deviceKind: deviceToken ? deviceKind : null, riderPaired: !!riderToken, screenChoice: readScreenChoice() });
-    if (target) router.replace(target); else setStep("login");
+    if (!target) { setStep("login"); return; }
+    if (target !== "/pos") { router.replace(target); return; }
+    let live = true;
+    const go = () => { if (live) router.replace(tillEntry(useCatalogStore.getState().catalog?.business.settings as Record<string, unknown> | undefined, rememberedTillScreen())); };
+    void useCatalogStore.getState().loadLocal().then(go, go);
+    return () => { live = false; };
   }, [dHydrated, rHydrated, step, again, deviceToken, deviceKind, riderToken, router]);
 
   const admin = useCallback(<T,>(path: string, opts: RequestOptions = {}) => api<T>(path, { ...opts, auth: "none", headers: { ...(opts.headers ?? {}), Authorization: `Bearer ${session?.access_token ?? ""}` } }), [session]);

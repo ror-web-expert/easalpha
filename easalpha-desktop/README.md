@@ -79,6 +79,8 @@ interface EasAlphaDesktop {
 
 Open EasAlpha > Printers (Ctrl+Shift+P) or call `openPrinterSettings()`. Each printer has a name, kind, paper width (58 mm = 32 characters, 80 mm = 48 characters), an optional role (receipt or kitchen) and a receipt barcode mode.
 
+**Reload keeps the page (0.6.2).** EasAlpha › Reload (Ctrl+R) reloads the page that is open, so Orders stays Orders and Home stays Home. Up to 0.6.1 it opened `/setup`, which sent a till to its menu. Only the offline page, or a page outside the web app, starts again from `/setup`. For apps still on 0.6.1 or older, the web app remembers the page in session storage as it unloads, and `/setup` brings the till back to it (`src/lib/till-entry.ts` in easalpha-web). A fresh launch opens the simple till on Home.
+
 **No printer added (0.6.1).** A job sent before any printer is added answers "No printer has been added on this computer yet, so nothing printed. Open the EasAlpha menu, choose Printers and add the receipt printer, then print again." (`NO_PRINTER_ERROR`). The web till shows failed prints for 10 seconds in plain words, with an **Open Printers** button that calls `openPrinterSettings()`; through the print server the same reason reaches the tablet in the JSON reply.
 
 | Kind | What to fill in | How it prints |

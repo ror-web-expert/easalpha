@@ -100,7 +100,7 @@ export default function ShiftPage() {
   };
 
   return (
-    <PosShell title="Shift">
+    <PosShell title="Shift" simple={{ title: "Shift & cash", subtitle: shift ? "Shift open" : "No shift open" }}>
       <div className="mx-auto max-w-3xl space-y-4 p-4">
         {canSeeTill && myTill.data ? <MyTillCard t={myTill.data} currency={currency} /> : null}
         {canSeeTill && myTill.data?.order_takers_today?.length ? <WaitersTodayCard rows={myTill.data.order_takers_today} currency={currency} /> : null}

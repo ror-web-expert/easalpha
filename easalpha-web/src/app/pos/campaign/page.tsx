@@ -81,13 +81,13 @@ export default function CampaignPage() {
 
   if (!allowed) {
     return (
-      <PosShell title="Campaign">
+      <PosShell title="Campaign" simple={{ title: "Marketing" }}>
         <EmptyState icon={Megaphone} title="Campaign screen" hint="Sending vouchers needs the MARKETING or MARKETING_CAMPAIGN permission." className="m-6" />
       </PosShell>
     );
   }
   return (
-    <PosShell title={`Campaign · ${picked.size} ${picked.size === 1 ? "customer" : "customers"} selected`}>
+    <PosShell title={`Campaign · ${picked.size} ${picked.size === 1 ? "customer" : "customers"} selected`} simple={{ title: "Marketing", subtitle: `${picked.size} ${picked.size === 1 ? "customer" : "customers"} selected` }}>
       <div className="grid h-full grid-cols-1 overflow-hidden md:grid-cols-[320px_1fr]">
         <aside className="flex min-h-0 flex-col border-r bg-card">
           <div className="flex items-center justify-between border-b p-2">

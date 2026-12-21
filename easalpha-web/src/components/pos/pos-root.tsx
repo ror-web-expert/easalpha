@@ -9,6 +9,7 @@ import { useStaffStore } from "@/store/staff";
 import { keepsTillData, startSync, pullChanges } from "@/lib/sync";
 import { loadCurrentShift, pruneOldOrders } from "@/lib/pos-actions";
 import { settingValue } from "@/lib/pricing";
+import { useRememberTillScreen } from "@/lib/till-entry";
 import { Loading } from "@/components/ui";
 
 /** Client side of the till: service worker, route guards, sync, the inactivity lock and the touch-screen rules. */
@@ -26,6 +27,9 @@ export function PosRoot({ children }: { children: React.ReactNode }) {
   const touch = useDeviceStore((s) => s.touch);
   const catalogLoaded = useCatalogStore((s) => s.loaded);
   const lastActivity = useRef(Date.now());
+
+  // The desktop app's Reload (up to 0.6.1) opens /setup, which brings the till back to the page noted here.
+  useRememberTillScreen();
 
   // Touch screens: the page itself never scrolls, bounces or reloads under a finger (globals.css, touch-ui).
   useEffect(() => {

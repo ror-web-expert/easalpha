@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChefHat, Check, Play, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
+import { ChefHat, Check, ChevronLeft, Play, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { subscribe } from "@/lib/cable";
 import type { BusinessSettings, KitchenOrder, KitchenTicket, Station } from "@/lib/types";
@@ -18,6 +19,7 @@ import { Badge, Button, Select, orderTypeVariant } from "@/components/ui";
 import { toast } from "@/store/toast";
 import { useLocalState } from "@/lib/hooks";
 import { PushToggle } from "@/components/admin/push-enable";
+import { TILL_DEVICE_KINDS, tillHome, useRememberTillScreen } from "@/lib/till-entry";
 
 /**
  * SPEC "KDS Alerts": the three store-wide settings (new-order sound, timeout minutes, red sound) sync to the KDS on the
@@ -38,6 +40,21 @@ function useKdsSettings(): BusinessSettings | null {
   return fresh ?? catalogSettings ?? deviceSettings ?? adminSettings ?? null;
 }
 
+/**
+ * A till opens the kitchen display from its Home (simple mode) or by its address: it gets a button back to the till
+ * (owner's report, 22 Dec 2026). A kitchen screen or a manager's browser has no till to go back to and shows none.
+ */
+function useTillBack(): { href: string; label: string } | null {
+  const fromTill = useDeviceStore((s) => !!s.session && TILL_DEVICE_KINDS.includes(s.device?.kind ?? ""));
+  const settings = useCatalogStore((s) => s.catalog?.business.settings) as Record<string, unknown> | undefined;
+  const loaded = useCatalogStore((s) => s.loaded);
+  // Opened straight from its address the till's saved catalogue is not read yet, and it says whether Home exists.
+  useEffect(() => { if (fromTill && !loaded) void useCatalogStore.getState().loadLocal().catch(() => {}); }, [fromTill, loaded]);
+  if (!fromTill) return null;
+  const href = tillHome(settings);
+  return { href, label: href === "/pos/home" ? "Home" : "Back to till" };
+}
+
 const startedAt = (o: KitchenOrder, now: number) => (o.placed_at ? new Date(o.placed_at).getTime() : now - o.elapsed_seconds * 1000);
 
 /** Timer tone: red once the store timeout passes, amber from half of it, neutral when no timeout is set. */
@@ -51,6 +68,9 @@ function Timer({ start, elapsed, timeout }: { start: string | null; elapsed: num
 
 function Board() {
   const qc = useQueryClient();
+  const router = useRouter();
+  const back = useTillBack();
+  useRememberTillScreen();
   const { token } = useKitchenToken();
   const settings = useKdsSettings();
   const alerts = kdsAlerts(settings);
@@ -112,6 +132,11 @@ function Board() {
   return (
     <div className="flex h-dvh flex-col bg-navy-deep text-white [--heading-color:#fff]">
       <header className="flex h-14 items-center gap-3 border-b border-white/10 bg-navy px-3 [--heading-color:#fff]">
+        {back ? (
+          <button type="button" onClick={() => router.push(back.href)} className="flex h-11 shrink-0 items-center gap-1 rounded-xl bg-white/15 pl-2 pr-4 text-[15px] font-semibold text-white hover:bg-white/25">
+            <ChevronLeft className="h-5 w-5" /> {back.label}
+          </button>
+        ) : null}
         <ChefHat className="h-6 w-6 text-brand-orange" />
         <span className="text-lg font-semibold">Kitchen</span>
         <Select className="h-11 w-48 border-white/30 text-base text-white hover:border-white [&>option]:bg-card [&>option]:text-fg" value={station} onChange={(e) => setStation(e.target.value)} aria-label="Station"><option value="">All stations</option>{stations.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>

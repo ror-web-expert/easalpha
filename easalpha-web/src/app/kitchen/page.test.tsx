@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KitchenOrder } from "@/lib/types";
 
 // Leftovers of 7 Nov 2026 (L3): a deal's card line named the deal and nothing of what is in it, on every station.
-const h = vi.hoisted(() => ({ api: vi.fn() }));
+const h = vi.hoisted(() => ({ api: vi.fn(), push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push, replace: vi.fn() }) }));
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api")>()), api: (...a: unknown[]) => h.api(...a) }));
 vi.mock("@/lib/cable", () => ({ subscribe: () => ({ close: () => {} }) }));
 vi.mock("@/components/admin/push-enable", () => ({ PushToggle: () => null }));
@@ -15,6 +16,8 @@ vi.mock("@/components/kitchen/auth", () => ({
 }));
 
 import KitchenPage from "./page";
+import { useDeviceStore } from "@/store/device";
+import { useCatalogStore } from "@/store/catalog";
 
 const part = (name: string, station_id: string, quantity = 1) => ({ name, station_id, quantity, product_id: `p-${name}`, variant_id: null });
 const order = {
@@ -32,7 +35,12 @@ beforeEach(() => {
     return {};
   });
 });
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  h.push.mockReset();
+  useDeviceStore.setState({ session: null, device: null });
+  useCatalogStore.setState({ catalog: null });
+});
 
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><KitchenPage /></QueryClientProvider>);
 const parts = async () => within(await screen.findByLabelText("Parts of Lunch Box")).getAllByRole("listitem").map((li) => li.textContent);
@@ -45,5 +53,34 @@ describe("Kitchen display: a deal's parts", () => {
     await waitFor(async () => expect(await parts()).toEqual(["4 Chai"]));
     fireEvent.click(screen.getByLabelText("Bump item"));
     await waitFor(() => expect(h.api).toHaveBeenCalledWith("/kitchen/items/i-1/bump", { method: "POST", body: { station_id: "drinks" } }));
+  });
+});
+
+// Owner's report, 22 Dec 2026: the kitchen display opened from the till's Home had no way back to the till.
+describe("Kitchen display: the way back to the till", () => {
+  const onTill = (kind: string, settings: Record<string, unknown>) => {
+    useDeviceStore.setState({ session: { access_token: "pos" } as never, device: { kind } as never });
+    useCatalogStore.setState({ catalog: { business: { settings } } as never, loaded: true });
+  };
+
+  it("takes a simple till back to Home", async () => {
+    onTill("till", { "pos.simple_mode": "true" });
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Home/ }));
+    expect(h.push).toHaveBeenCalledWith("/pos/home");
+  });
+
+  it("takes a classic till or tablet back to its Sell screen", async () => {
+    onTill("tablet", {});
+    show();
+    fireEvent.click(await screen.findByRole("button", { name: /Back to till/ }));
+    expect(h.push).toHaveBeenCalledWith("/pos");
+  });
+
+  it("shows no way back on a kitchen screen, which has no till behind it", async () => {
+    onTill("kitchen", { "pos.simple_mode": "true" });
+    show();
+    await screen.findByText("Kitchen");
+    expect(screen.queryByRole("button", { name: /Home|Back to till/ })).toBeNull();
   });
 });

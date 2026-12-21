@@ -582,7 +582,7 @@ function SellScreen() {
 
   if (!catalog) {
     return (
-      <PosShell>
+      <PosShell simple={{ title: "New order" }}>
         <EmptyState icon={Package} title="No catalog on this till yet" hint="Connect to the internet once to download the menu." action={<Button onClick={() => refreshCatalog().catch((e) => toast.error("Could not load catalog", errorMessage(e)))}>Download catalog</Button>} className="m-6" />
       </PosShell>
     );

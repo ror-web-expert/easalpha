@@ -8,6 +8,7 @@ import type { Session } from "@/lib/types";
 import { Button, Keypad, PinDots, ThemeToggle } from "@/components/ui";
 import { SyncBadge } from "@/components/pos/sync-badge";
 import { useCatalogStore } from "@/store/catalog";
+import { tillLanding } from "@/lib/till-entry";
 import { isOnline, noteNetworkFailure, probeHealth, unsyncedCount } from "@/lib/sync";
 import { forgetStashesOpenedBy, noteWrongOfflinePin, offlineWaitMs, OFFLINE_WAIT_MS, resetOfflineTries, stashSession, unlockStash } from "@/lib/session-stash";
 import { Unplug, WifiOff } from "lucide-react";
@@ -73,8 +74,7 @@ export default function PinPage() {
     setSession(s);
     // Simple mode (docs/simple-mode phase 2): the cashier lands on Home unless the start screen is set to the menu.
     const st = useCatalogStore.getState().catalog?.business.settings as Record<string, unknown> | undefined;
-    const home = !!st && String(st["pos.simple_mode"] ?? "") === "true" && String(st["pos.simple_mode.start"] ?? "home") !== "menu";
-    router.replace(s.app === "kitchen" ? "/kitchen" : home ? "/pos/home" : "/pos");
+    router.replace(s.app === "kitchen" ? "/kitchen" : tillLanding(st));
   }, [router, setSession]);
 
   const submit = useCallback(async (p: string) => {

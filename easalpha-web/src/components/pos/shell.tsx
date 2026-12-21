@@ -8,12 +8,13 @@ import { useDeviceStore, usePosCan } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { useSyncStore } from "@/store/sync";
 import { SyncBadge } from "./sync-badge";
+import { SimpleHeader } from "./simple-chrome";
 import { useTillLive } from "./live";
 import { Button, ConfirmDialog, Dialog } from "@/components/ui";
 import { useThemeStore } from "@/store/theme";
 import { desktopApp, printServer } from "@/lib/print";
 import { refreshOpenCounts } from "@/lib/pos-actions";
-import { pendingReminderState } from "@/lib/pos-rules";
+import { pendingReminderState, settingBool } from "@/lib/pos-rules";
 import { cn } from "@/lib/utils";
 
 const TABS = [
@@ -44,7 +45,10 @@ function ThemeButton() {
   );
 }
 
-export function PosShell({ children, title }: { children: React.ReactNode; title?: React.ReactNode }) {
+/** The simple till's bar for this screen (owner's report, 22 Dec 2026): its name as Home's button says it. */
+export interface SimpleBar { title: string; subtitle?: React.ReactNode; right?: React.ReactNode }
+
+export function PosShell({ children, title, simple }: { children: React.ReactNode; title?: React.ReactNode; simple?: SimpleBar }) {
   const pathname = usePathname();
   const router = useRouter();
   const session = useDeviceStore((s) => s.session);
@@ -77,6 +81,17 @@ export function PosShell({ children, title }: { children: React.ReactNode; title
   const reminder = pendingReminderState(openCounts, now, branch?.day_end_time, settings);
   const doLock = () => { setLockOpen(false); lock(); router.replace("/pos/pin"); };
   const tabs = TABS.filter((t) => !("perms" in t && t.perms) || can(...(t as { perms: string[] }).perms));
+
+  // Simple mode: the screens Home opens (Rider orders, QR orders, Marketing, Shift & cash...) carry the simple navy bar
+  // with a Home button, not the classic tab bar, which led back to the menu rather than Home.
+  if (settingBool(settings ?? {}, "pos.simple_mode", false)) {
+    return (
+      <div className="flex h-dvh flex-col">
+        <SimpleHeader back="/pos/home" backLabel="Home" title={simple?.title ?? (typeof title === "string" ? title : "EasAlpha")} subtitle={simple?.subtitle} right={simple?.right} />
+        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-dvh flex-col">

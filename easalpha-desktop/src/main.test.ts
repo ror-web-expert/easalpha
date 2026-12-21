@@ -16,7 +16,11 @@ class FakeWindow {
   fullScreenable: boolean;
   kiosk: boolean;
   handlers: Record<string, Array<() => void>> = {};
-  webContents = { on() {}, setWindowOpenHandler() {}, getURL: () => "", setVisualZoomLevelLimits: async () => {} };
+  // The page on screen, what was loaded into the window and how often it was reloaded in place.
+  url = "";
+  loads: string[] = [];
+  reloads = 0;
+  webContents = { on() {}, setWindowOpenHandler() {}, getURL: () => this.url, setVisualZoomLevelLimits: async () => {}, reload: () => { this.reloads++; } };
 
   constructor(public options: Record<string, unknown>) {
     // As on macOS: an explicit "fullscreen: false" makes the window unable to go full screen.
@@ -49,7 +53,9 @@ class FakeWindow {
 
   maximize(): void {}
 
-  loadURL(): Promise<void> {
+  loadURL(url: string): Promise<void> {
+    this.loads.push(url);
+    this.url = url;
     return Promise.resolve();
   }
 }
@@ -177,5 +183,25 @@ test("a kiosk window opens with the Full screen tick on", async () => {
   const { win, dir } = await launch({ kiosk: true });
   assert.equal(win.isFullScreen(), true);
   assert.equal(menuItem("Full screen").checked, true);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("Reload keeps the open page; off the web app it starts again from /setup", async () => {
+  const { win, dir } = await launch({ webUrl: "https://pos.example.com" });
+  assert.deepEqual(win.loads, ["https://pos.example.com/setup"], "a launch opens /setup");
+
+  // The owner's report (22 Dec 2026): Reload on Orders or Home went to the menu. It now reloads the page in place.
+  win.url = "https://pos.example.com/pos/orders?show=unpaid";
+  click("Reload");
+  assert.equal(win.reloads, 1);
+  assert.equal(win.loads.length, 1, "no new address loaded");
+
+  // The offline page, or a site that only starts with the same letters, is not the web app: start again from /setup.
+  for (const elsewhere of ["file:///opt/EasAlpha/ui/offline.html?url=x", "https://pos.example.com.evil.test/pos"]) {
+    win.url = elsewhere;
+    click("Reload");
+    assert.equal(win.loads.at(-1), "https://pos.example.com/setup");
+  }
+  assert.equal(win.reloads, 1);
   fs.rmSync(dir, { recursive: true, force: true });
 });

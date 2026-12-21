@@ -68,7 +68,7 @@ export default function DeliveryPage() {
   const counts = { unassigned: rows.filter((r) => r.status === "unassigned").length, out: rows.filter((r) => ["picked_up", "on_the_way", "arrived"].includes(r.status)).length };
 
   return (
-    <PosShell title={`Delivery · ${counts.unassigned} unassigned · ${counts.out} on the road`}>
+    <PosShell title={`Delivery · ${counts.unassigned} unassigned · ${counts.out} on the road`} simple={{ title: "Rider orders", subtitle: `${counts.unassigned} unassigned · ${counts.out} on the road` }}>
       <div className="flex h-full flex-col">
         <div className="flex flex-wrap items-center gap-2 border-b bg-card p-2">
           <Tabs size="lg" value={tab} onChange={setTab} items={[{ value: "open", label: "Open", count: tab === "open" ? rows.length : undefined }, { value: "all", label: "All today" }]} />

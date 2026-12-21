@@ -97,7 +97,7 @@ export default function AttentionPage() {
   };
 
   return (
-    <PosShell title="Needs attention">
+    <PosShell title="Needs attention" simple={{ title: "Needs attention", subtitle: "Records the server refused, and what is waiting to send" }}>
       <div className="mx-auto max-w-3xl space-y-4 p-4">
         {!everyone ? <p className="flex items-center gap-2 text-sm text-fg-secondary"><Lock className="h-4 w-4 shrink-0" /> Your own records only. The whole list needs the Offline orders permission (OFFLINE_ORDERS); ask an admin, or a manager can open it here.</p> : null}
         <Tabs size="lg" value={tab} onChange={setTab} items={[{ value: "attention", label: "Rejected", count: items.length }, { value: "queue", label: "Waiting to sync", count: queue.length }]} className="w-fit" />

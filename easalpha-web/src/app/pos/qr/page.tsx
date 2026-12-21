@@ -55,7 +55,8 @@ export default function QrOrdersPage() {
   };
 
   return (
-    <PosShell title={<span className="flex items-center gap-2">QR orders {live ? <Wifi className="h-4 w-4 text-success" /> : <WifiOff className="h-4 w-4 text-fg-muted" />}{lastAt ? <span className="hidden text-xs text-fg-muted md:inline">updated {formatTime(lastAt)}</span> : null}</span>}>
+    <PosShell title={<span className="flex items-center gap-2">QR orders {live ? <Wifi className="h-4 w-4 text-success" /> : <WifiOff className="h-4 w-4 text-fg-muted" />}{lastAt ? <span className="hidden text-xs text-fg-muted md:inline">updated {formatTime(lastAt)}</span> : null}</span>}
+      simple={{ title: "QR orders", subtitle: <span className="flex items-center gap-1.5">{live ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}{live ? "Live" : "Not live"}{lastAt ? ` · updated ${formatTime(lastAt)}` : ""}</span> }}>
       <div className="flex h-full flex-col">
         {requests.length ? (
           <div className="flex gap-2 overflow-x-auto border-b bg-warning-soft/60 p-2">

@@ -36,6 +36,15 @@ function appUrl(): string {
   return loadSettings().webUrl + "/setup";
 }
 
+// Reload keeps the screen that is open: Orders stays Orders, Home stays Home (0.6.2; it used to open /setup, which sent
+// the till to its menu). Only the offline page or a page outside the web app starts again from /setup.
+function reloadScreen(win: Pick<BrowserWindow, "loadURL" | "webContents"> | null): void {
+  if (!win) return;
+  const url = win.webContents.getURL();
+  if (url.startsWith(loadSettings().webUrl + "/")) win.webContents.reload();
+  else void win.loadURL(appUrl());
+}
+
 function setupAgainUrl(): string {
   return loadSettings().webUrl + "/setup?again=1";
 }
@@ -182,7 +191,7 @@ function buildMenu(): void {
     {
       label: "EasAlpha",
       submenu: [
-        { label: "Reload", accelerator: "CmdOrCtrl+R", click: () => void mainWindow?.loadURL(appUrl()) },
+        { label: "Reload", accelerator: "CmdOrCtrl+R", click: () => reloadScreen(mainWindow) },
         {
           id: "fullScreen",
           label: "Full screen",

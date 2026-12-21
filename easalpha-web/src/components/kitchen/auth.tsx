@@ -9,9 +9,9 @@ import type { Branch, Business, Device } from "@/lib/types";
 import { Button, Keypad, Loading } from "@/components/ui";
 import { clearTillData } from "@/store/catalog";
 import { confirmDiscardUnsynced } from "@/lib/sync";
+import { TILL_DEVICE_KINDS } from "@/lib/till-entry";
 
-/** Devices whose own token names nobody: there the kitchen display needs someone signed in; the queue and token lists do not. */
-export const TILL_DEVICE_KINDS = ["till", "tablet"];
+export { TILL_DEVICE_KINDS };
 
 /**
  * The kitchen and token screens accept a POS session, a paired device token or a logged-in admin user. A manager
