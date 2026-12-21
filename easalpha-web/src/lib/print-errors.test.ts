@@ -10,6 +10,16 @@ describe("explainPrintError", () => {
     expect(r.openPrinters).toBe(true);
     expect(r.text).toBe("No printer has been added on this computer yet, so nothing printed. Press Open Printers, add the receipt printer, then print again.");
   });
+  it("reads desktop 0.6.1's own plain wording the same way", () => {
+    const r = explainPrintError({ via: "desktop", error: "No printer has been added on this computer yet, so nothing printed. Open the EasAlpha menu, choose Printers and add the receipt printer, then print again." });
+    expect(r).toEqual({ openPrinters: true, text: "No printer has been added on this computer yet, so nothing printed. Press Open Printers, add the receipt printer, then print again." });
+  });
+  it("on a tablet printing through another computer, sends the cashier to that computer's Printers", () => {
+    const r = explainPrintError({ via: "server", error: "No printers are set up. Open Printers from the app menu to add one." });
+    expect(r.openPrinters).toBe(false);
+    expect(r.text).toBe("The computer that prints for this till has no printer added for this yet, so nothing printed. On that computer, open the EasAlpha menu, choose Printers and add the printer, then print again.");
+    expect(explainPrintError({ via: "server", error: "Print server token missing or wrong. It is shown on the till under Printers; enter it in Admin, Settings, Print Server." }).text).toMatch(/^The print server refused this till \(Print server token missing or wrong/);
+  });
   it("names the printer checks for any other desktop failure and keeps the reason for whoever helps", () => {
     const r = explainPrintError({ via: "desktop", error: "Paper out" });
     expect(r.openPrinters).toBe(true);

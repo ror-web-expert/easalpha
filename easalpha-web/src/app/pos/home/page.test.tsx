@@ -41,6 +41,7 @@ describe("simple Home", () => {
     await waitFor(() => expect(within(scroll).getAllByRole("row")).toHaveLength(1 + 7));
     expect(scroll.className).toContain("max-h-[357px]");
     expect(scroll.className).toContain("overflow-auto");
+    expect(scroll.className).toContain("scrollbar-visible");
     fireEvent.click(within(scroll).getByText("#3"));
     expect(h.push).toHaveBeenCalledWith("/pos/orders?focus=3");
   });

@@ -79,6 +79,8 @@ interface EasAlphaDesktop {
 
 Open EasAlpha > Printers (Ctrl+Shift+P) or call `openPrinterSettings()`. Each printer has a name, kind, paper width (58 mm = 32 characters, 80 mm = 48 characters), an optional role (receipt or kitchen) and a receipt barcode mode.
 
+**No printer added (0.6.1).** A job sent before any printer is added answers "No printer has been added on this computer yet, so nothing printed. Open the EasAlpha menu, choose Printers and add the receipt printer, then print again." (`NO_PRINTER_ERROR`). The web till shows failed prints for 10 seconds in plain words, with an **Open Printers** button that calls `openPrinterSettings()`; through the print server the same reason reaches the tablet in the JSON reply.
+
 | Kind | What to fill in | How it prints |
 | --- | --- | --- |
 | Network | IP address and port (default 9100) | Raw ESC/POS over TCP, 5 second timeout. Works with any Ethernet or Wi-Fi thermal printer. Barcodes as `GS k 73`, sized to the paper. |

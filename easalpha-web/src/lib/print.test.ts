@@ -303,6 +303,12 @@ describe("printJob dispatch", () => {
     expect(fetchMock).toHaveBeenCalledWith("http://192.168.1.5:9977/print", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(job) });
     expect(printSpy).not.toHaveBeenCalled();
   });
+  it("passes on the reason the desktop's print server gives for a job it could not print", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 422, json: async () => ({ ok: false, error: "Paper out" }) }));
+    expect(await printJob(job, { settings: { "pos.print_server.ip": "192.168.1.5" } })).toEqual({ ok: false, via: "server", error: "Paper out" });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, status: 502, json: async () => { throw new SyntaxError("not JSON"); } }));
+    expect(await printJob(job, { settings: { "pos.print_server.ip": "192.168.1.5" } })).toEqual({ ok: false, via: "server", error: "Print server replied 502" });
+  });
   it("reports an unreachable print server", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
     const r = await printJob(job, { settings: { "pos.print_server.ip": "192.168.1.5" } });

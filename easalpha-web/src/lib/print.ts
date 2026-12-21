@@ -586,12 +586,19 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 export function explainPrintError(res: Pick<PrintResult, "via" | "error">): { text: string; openPrinters: boolean } {
   const raw = (res.error ?? "").trim().replace(/\.$/, "");
   const why = raw ? ` (${raw.length > 120 ? `${raw.slice(0, 117)}...` : raw})` : "";
+  // Desktop 0.6.0 and older: "No printers are set up..."; 0.6.1 on: "No printer has been added on this computer yet...".
+  const noPrinter = /no printers? (?:are |is |has been )?(?:set up|added)/i.test(raw);
+  const unmatched = /no printer matched|no printer on this computer is set/i.test(raw);
   if (res.via === "desktop") {
-    if (/no printers? (are|is) set up/i.test(raw)) return { text: "No printer has been added on this computer yet, so nothing printed. Press Open Printers, add the receipt printer, then print again.", openPrinters: true };
-    if (/no printer matched/i.test(raw)) return { text: "No printer on this computer is set to print this. Press Open Printers and pick one for it, then print again.", openPrinters: true };
+    if (noPrinter) return { text: "No printer has been added on this computer yet, so nothing printed. Press Open Printers, add the receipt printer, then print again.", openPrinters: true };
+    if (unmatched) return { text: "No printer on this computer is set to print this. Press Open Printers and pick one for it, then print again.", openPrinters: true };
     return { text: `The printer did not print${why}. Check it is switched on, has paper and its cable or Wi-Fi is connected, then print again.`, openPrinters: true };
   }
-  if (res.via === "server") return { text: `The print server did not take the job${why}. Check the computer with the printer is switched on and the EasAlpha app is open on it, then print again.`, openPrinters: false };
+  if (res.via === "server") {
+    if (noPrinter || unmatched) return { text: "The computer that prints for this till has no printer added for this yet, so nothing printed. On that computer, open the EasAlpha menu, choose Printers and add the printer, then print again.", openPrinters: false };
+    if (/token/i.test(raw)) return { text: `The print server refused this till${why}. Copy the token shown under Printers on the computer that prints into Admin, Settings, Print Server, then print again.`, openPrinters: false };
+    return { text: `The print server did not take the job${why}. Check the computer with the printer is switched on and the EasAlpha app is open on it, then print again.`, openPrinters: false };
+  }
   return { text: `This browser could not print${why}. Print from the EasAlpha desktop app, or set a print server under Settings, Printers.`, openPrinters: false };
 }
 
@@ -619,7 +626,10 @@ export async function printJob(input: PrintJob, opts: { settings?: BusinessSetti
   if (url) {
     try {
       const res = await fetch(url, { method: "POST", headers: printServerHeaders(opts.settings), body: JSON.stringify(job) });
-      return res.ok ? { ok: true, via: "server" } : { ok: false, via: "server", error: `Print server replied ${res.status}` };
+      if (res.ok) return { ok: true, via: "server" };
+      // The desktop's print server says why in its JSON reply (no printer added, token wrong, printer offline).
+      const reason = await res.json().then((b: { error?: unknown }) => (typeof b?.error === "string" ? b.error : null)).catch(() => null);
+      return { ok: false, via: "server", error: reason ?? `Print server replied ${res.status}` };
     } catch (e) { return { ok: false, via: "server", error: `Print server unreachable: ${errText(e)}` }; }
   }
   return printInBrowser(job, opts.settings);

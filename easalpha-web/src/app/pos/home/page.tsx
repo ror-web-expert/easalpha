@@ -113,7 +113,7 @@ export default function PosHomePage() {
               <Link href="/pos/orders" className="ml-auto py-3 text-sm font-semibold text-fg underline underline-offset-4 hover:text-cta">View all orders</Link>
             </div>
             {orders.length ? (
-              <div data-testid="active-orders-scroll" className={cn("scrollbar-thin mt-1 overflow-auto", orders.length > VISIBLE_ROWS && "max-h-[357px] pr-1")}>
+              <div data-testid="active-orders-scroll" className={cn("scrollbar-visible mt-1 overflow-auto", orders.length > VISIBLE_ROWS && "max-h-[357px] pr-1")}>
                 <table className="w-full min-w-[620px] border-separate border-spacing-0">
                   <thead><tr>
                     <th className={cn(TH, "w-[10%]")}>Token</th><th className={cn(TH, "w-[15%]")}>Type</th><th className={cn(TH, "w-[35%]")}>Order</th>

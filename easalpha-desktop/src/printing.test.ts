@@ -5,7 +5,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { CMD, encodeLines } from "./escpos";
-import { printToPrinter, queued, transports } from "./printers";
+import { NO_PRINTER_ERROR, print, printToPrinter, queued, transports } from "./printers";
 import { initSettings, loadSettings, saveSettings } from "./settings";
 import { sendToNetworkPrinter } from "./transports/network";
 import { RAW_PS1, rawCommand, sendRawToSystemPrinter } from "./transports/raw";
@@ -175,5 +175,16 @@ test("system printers save as receipt commands unless driver page is chosen", ()
     { id: "3", name: "C", kind: "system", width: 80, systemName: "POS", systemMode: "bogus" as never },
   ] });
   assert.deepEqual(loadSettings().printers.map((p) => p.systemMode), ["raw", "driver", "raw"]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// Owner's report, 22 Dec 2026: with no printer added, the till must say so in words a cashier can act on.
+test("with no printer added, a job says plainly that nothing printed and where to add one", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easalpha-noprinter-"));
+  initSettings(dir);
+  saveSettings({ ...loadSettings(), printers: [] });
+  const r = await print({ role: "kitchen", lines: [{ text: "1 x Chai" }, { cut: true }] });
+  assert.deepEqual(r, { ok: false, error: NO_PRINTER_ERROR });
+  assert.match(NO_PRINTER_ERROR, /^No printer has been added on this computer yet, so nothing printed\. Open the EasAlpha menu, choose Printers/);
   fs.rmSync(dir, { recursive: true, force: true });
 });

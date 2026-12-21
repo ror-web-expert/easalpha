@@ -91,16 +91,18 @@ async function sendNow(printer: PrinterConfig, lines: PrintLine[]): Promise<void
   }
 }
 
+export const NO_PRINTER_ERROR = "No printer has been added on this computer yet, so nothing printed. Open the EasAlpha menu, choose Printers and add the receipt printer, then print again.";
+
 export async function print(job: PrintJob): Promise<PrintResult> {
   try {
     if (!job || typeof job !== "object") return { ok: false, error: "Print job is missing" };
     if (!validLines(job.lines)) return { ok: false, error: "Print job has no lines" };
     const printers = loadSettings().printers;
-    if (printers.length === 0) {
-      return { ok: false, error: "No printers are set up. Open Printers from the app menu to add one." };
-    }
+    // Words a cashier can act on (owner's report, 22 Dec 2026: "No printers are set up. Open Printers from the app
+    // menu to add one." meant nothing to the counter). The web till shows them with an Open Printers button.
+    if (printers.length === 0) return { ok: false, error: NO_PRINTER_ERROR };
     const printer = choosePrinter(job, printers);
-    if (!printer) return { ok: false, error: "No printer matched this job" };
+    if (!printer) return { ok: false, error: "No printer on this computer is set to print this, so nothing printed. Open the EasAlpha menu, choose Printers and pick one for it, then print again." };
     const copies = Math.min(10, Math.max(1, Math.floor(Number(job.copies) || 1)));
     for (let i = 0; i < copies; i++) {
       await printToPrinter(printer, job.lines);
