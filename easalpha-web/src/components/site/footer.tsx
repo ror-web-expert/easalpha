@@ -7,7 +7,7 @@ import { GUIDE_KINDS, TOPIC_GUIDES, TYPE_GUIDES, guidesOfKind } from "./guides";
 
 const COLUMNS = [
   { title: "Product", links: [{ href: "/features", label: "Features" }, { href: "/pricing", label: "Pricing" }, { href: "/download", label: "Download the desktop app" }, { href: "/apps", label: "Open an app screen" }, { href: "/login", label: "Log in" }, { href: "/signup", label: "Start free", track: trackAttrs("cta_start_free_click", { where: "footer_links" }) }] },
-  { title: "Guides", links: [...TOPIC_GUIDES.map((g) => ({ href: `/${g.slug}`, label: g.nav })), { href: "/guides", label: "All guides" }] },
+  { title: "Guides", links: [{ href: "/setup-guide", label: "Setup guide" }, ...TOPIC_GUIDES.map((g) => ({ href: `/${g.slug}`, label: g.nav })), { href: "/guides", label: "All guides" }] },
   { title: "Restaurant types", links: TYPE_GUIDES.map((g) => ({ href: `/${g.slug}`, label: g.nav })) },
   { title: "Company", links: [{ href: "/contact", label: "Contact" }, { href: "/privacy", label: "Privacy" }, { href: "/terms", label: "Terms" }] },
 ];

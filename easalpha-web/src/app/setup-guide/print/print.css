@@ -1,0 +1,7 @@
+/* The setup-guide PDF prints a whole A4 document, not a receipt: undo the global receipt print rules (globals.css
+   hides body * and sizes the page 80mm) for this route. Loaded after globals.css, so these later rules win. */
+@media print {
+  @page { size: A4; margin: 0; }
+  body * { visibility: visible; }
+  body { font-size: unset; color: unset; }
+}

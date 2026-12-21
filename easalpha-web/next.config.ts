@@ -66,7 +66,7 @@ export const GUIDE_SLUGS = [
   "restaurant-pos-peshawar", "toast-alternative", "square-for-restaurants-alternative", "loyverse-alternative",
   "restaurant-food-cost-formula", "how-to-choose-a-restaurant-pos",
 ];
-const PUBLIC_PAGES = `/(features|pricing|download|contact|privacy|terms|signup|guides|${GUIDE_SLUGS.join("|")})`;
+const PUBLIC_PAGES = `/(features|pricing|download|contact|privacy|terms|signup|guides|setup-guide|${GUIDE_SLUGS.join("|")})`;
 const PUBLIC_HEADERS = [
   { key: "Content-Security-Policy", value: CSP },
   { key: "Cross-Origin-Opener-Policy", value: "same-origin" },

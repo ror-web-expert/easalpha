@@ -22,6 +22,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: "/contact", priority: 0.6, changeFrequency: "yearly" },
     { path: "/download", priority: 0.7, changeFrequency: "monthly" },
     { path: "/guides", priority: 0.7, changeFrequency: "monthly" },
+    { path: "/setup-guide", priority: 0.7, changeFrequency: "monthly", updated: "2026-12-21" },
     ...GUIDES.map((g) => ({ path: `/${g.slug}`, priority: 0.8, changeFrequency: "monthly" as const, updated: g.updated })),
     { path: "/ur/restaurant-pos-pakistan", priority: 0.7, changeFrequency: "monthly", updated: "2026-12-06" },
     { path: "/privacy", priority: 0.3, changeFrequency: "yearly" },

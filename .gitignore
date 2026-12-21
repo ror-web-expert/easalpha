@@ -25,3 +25,4 @@ deploy/downloads/*
 /screenshots/
 *.pdf
 !docs/SPEC.pdf
+!easalpha-web/public/setup-guide.pdf
