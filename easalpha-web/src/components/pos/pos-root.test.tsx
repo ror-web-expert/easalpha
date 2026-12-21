@@ -10,13 +10,14 @@ const h = vi.hoisted(() => ({
   refresh: vi.fn(async () => {}),
   downloadIfStale: vi.fn(async () => {}),
   catalog: null as unknown,
+  paymentMethods: [{ id: "pm-1" }] as unknown[],
 }));
 
 vi.mock("next/navigation", () => ({ usePathname: () => "/pos", useRouter: () => ({ replace: () => {}, push: () => {} }) }));
 vi.mock("@/lib/sync", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/sync")>()), startSync: h.startSync, pullChanges: h.pullChanges }));
 vi.mock("@/lib/pos-actions", () => ({ loadCurrentShift: vi.fn(async () => {}), pruneOldOrders: vi.fn(async () => {}) }));
 vi.mock("@/store/catalog", () => {
-  const state = () => ({ catalog: h.catalog, loaded: true, loadLocal: async () => {}, refresh: h.refresh });
+  const state = () => ({ catalog: h.catalog, paymentMethods: h.paymentMethods, loaded: true, loadLocal: async () => {}, refresh: h.refresh });
   return { useCatalogStore: Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), { getState: state }), clearTillData: async () => {} };
 });
 vi.mock("@/store/customers", () => ({ useCustomerStore: { getState: () => ({ load: async () => {}, downloadIfStale: h.downloadIfStale }) } }));
@@ -35,6 +36,7 @@ function signedIn(kind: string | null, app = "pos") {
 beforeEach(() => {
   for (const f of [h.startSync, h.pullChanges, h.refresh, h.downloadIfStale]) f.mockClear();
   h.catalog = null;
+  h.paymentMethods = [{ id: "pm-1" }];
 });
 afterEach(() => { cleanup(); useDeviceStore.setState({ session: null, deviceToken: null, device: null }); });
 
@@ -60,6 +62,16 @@ describe("the till's sync after a PIN sign-in", () => {
     expect(h.refresh).not.toHaveBeenCalled();
     expect(h.pullChanges).not.toHaveBeenCalled();
     expect(h.downloadIfStale).not.toHaveBeenCalled();
+  });
+
+  // The lock screen fetches the catalogue before the PIN for the simple-mode landing, and /payment_methods refuses
+  // a bare device token: a till signed in with a catalogue but no methods needs the whole download, not just changes.
+  it("refreshes in full when the catalogue is here but the payment methods are not", async () => {
+    h.catalog = { business: { settings: {} } };
+    h.paymentMethods = [];
+    signedIn("till");
+    await waitFor(() => expect(h.refresh).toHaveBeenCalledTimes(1));
+    expect(h.pullChanges).not.toHaveBeenCalled();
   });
 
   it("treats a device stored without a kind as the till it was paired as", async () => {

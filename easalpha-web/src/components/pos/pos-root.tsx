@@ -59,7 +59,9 @@ export function PosRoot({ children }: { children: React.ReactNode }) {
     if (!signedIn || !tillData) return;
     const stop = startSync();
     const cs = useCatalogStore.getState();
-    (cs.catalog ? pullChanges() : cs.refresh().catch(() => {})).then(() => loadCurrentShift());
+    // No payment methods means the catalogue came in before the PIN (the lock screen fetches it for the simple-mode
+    // landing, and /payment_methods refuses a bare device token): a full refresh with the session fills them in.
+    (cs.catalog && cs.paymentMethods.length ? pullChanges() : cs.refresh().catch(() => {})).then(() => loadCurrentShift());
     // The waiter picker's list: the active order takers, so a till set up a moment ago has them before its first pull.
     void useStaffStore.getState().refresh();
     // The offline customer search needs the whole list once (a till paired before it existed has none yet).
