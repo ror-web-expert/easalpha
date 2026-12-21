@@ -152,6 +152,46 @@ function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string 
   return lines;
 }
 
+// ---- Order slip (Simple mode phase 3, docs/simple-mode/screens/07-slips.html) ----
+export interface SlipItem { quantity: number; name: string; notes?: string | null; modifiers: { name: string; price_minor?: number | null }[] }
+export interface SlipOrder { label?: string | null; order_type: string; table_code?: string | null; waiter_name?: string | null; cashier_name?: string | null; guest_name?: string | null; customer_name?: string | null }
+
+/**
+ * The slip the waiter or kitchen works from: token number big, the order facts, then only quantities and items with
+ * their notes - no prices. An add-on slip carries the same token and only the items added, marked ADD-ON, so the
+ * kitchen cooks just those. Printed by itself on every placed order (setting kitchen_ticket_print).
+ */
+export function orderSlipLines(o: SlipOrder, items: SlipItem[], opts: { settings?: BusinessSettings | null; businessName?: string | null; addon?: boolean } = {}): PrintLine[] {
+  const width = paperWidth(receiptSettings(opts.settings).paper);
+  const lines: PrintLine[] = [];
+  if (opts.businessName) lines.push(center(opts.businessName, { bold: true }));
+  lines.push(center(opts.addon ? "ADD-ON" : "ORDER SLIP", { bold: true, size: 2 }));
+  if (o.label) lines.push(center(o.label, { bold: true, size: 2 }));
+  if (opts.addon) lines.push(center("Only the new items are below"));
+  lines.push({ divider: true });
+  lines.push(...row("Type", titleCase(o.order_type), width));
+  if (o.table_code) lines.push(...row("Table", o.table_code, width));
+  if (o.waiter_name) lines.push(...row("Waiter", o.waiter_name, width));
+  if (o.customer_name || o.guest_name) lines.push(...row(o.customer_name ? "Customer" : "Guest", o.customer_name ?? o.guest_name ?? "", width));
+  if (o.cashier_name) lines.push(...row("Cashier", o.cashier_name, width));
+  lines.push(...row("Time", formatDateTime(new Date().toISOString()), width));
+  lines.push({ divider: true });
+  lines.push(text("QTY  ITEM", { bold: true }));
+  lines.push({ divider: true });
+  const indent = "     ";
+  for (const it of items) {
+    // wrap() joins words with single spaces, so the quantity column is glued on after wrapping the name alone.
+    const prefix = `${formatQty(it.quantity).padStart(3)}  `;
+    const name = wrap(it.name, width - prefix.length);
+    lines.push(text(prefix + name[0], { bold: true }), ...name.slice(1).map((t) => text(indent + t, { bold: true })));
+    for (const mo of it.modifiers ?? []) lines.push(...wrap(`+ ${mo.name}`, width - indent.length).map((t) => text(indent + t)));
+    if (it.notes) lines.push(...wrap(`* ${it.notes}`, width - indent.length).map((t) => text(indent + t)));
+  }
+  lines.push({ divider: true });
+  lines.push({ feed: 1 }, { cut: true });
+  return lines;
+}
+
 // ---- Receipt ----
 /**
  * The receipt as receipt printers lay it out the world over (and as the on-screen ReceiptView shows it): store block,

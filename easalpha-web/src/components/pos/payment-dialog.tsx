@@ -34,6 +34,9 @@ interface Props {
   onTaxChoice?: (choice: TaxChoiceInput) => Promise<void>;
   /** SPEC discounts: vouchers, loyalty points and redemption options, applied on the server. Online only. */
   onDiscount?: DiscountRunner;
+  /** Simple mode phase 5 (docs/simple-mode/screens/04-payment.html): the Unpaid tile places or completes the order
+   *  with nothing paid, as the client's POS does, for roles the direct-unpaid setting allows. */
+  onUnpaid?: () => void; unpaidLabel?: string;
   /** Khata without a customer: the cashier searches and attaches the customer here, without leaving payment. Also
    *  fills in the account figures of a customer that came with a saved order. */
   onCustomer?: (c: CartCustomer) => void;
@@ -50,7 +53,7 @@ interface Split { method: PaymentMethod; amount_minor: number; tendered_minor: n
  * fixed amount and can be changed or removed here. SPEC "Tax": a No Tax / rate choice appears only when the selected
  * method's finance account is linked to a tax rate.
  */
-export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onTaxChoice, onDiscount, onCustomer }: Props) {
+export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onTaxChoice, onDiscount, onCustomer, onUnpaid, unpaidLabel }: Props) {
   const [changingCustomer, setChangingCustomer] = useState(false);
   // Internal methods (the canteen's company subsidy, salary deductions) are the system's, never a button on the till.
   const allMethods = useCatalogStore((s) => s.paymentMethods);
@@ -207,6 +210,11 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
                 {status === "offline" && !m.works_offline ? <span className="text-xs font-normal text-fg-muted">needs internet</span> : null}
               </button>
             ))}
+            {onUnpaid ? (
+              <button onClick={() => { onClose(); onUnpaid(); }} disabled={busy} className="flex min-h-14 flex-col items-center justify-center rounded-lg border border-amber-300 bg-amber-50 px-2 text-base font-semibold text-amber-900 hover:bg-amber-100 disabled:opacity-40" title="Place the order with nothing paid; take the money later from Orders">
+                {unpaidLabel ?? "Unpaid"}<span className="text-xs font-normal">pay later</span>
+              </button>
+            ) : null}
             {!active.length ? <p className="col-span-full text-sm text-fg-muted">No payment methods. Add them in the admin.</p> : null}
           </div>
           {linked ? (

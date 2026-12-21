@@ -78,7 +78,12 @@ function OrdersScreen() {
   const status = useSyncStore((s) => s.status);
   const load = useCartStore((s) => s.load);
   const { run, dialog } = useApproval();
-  const day = businessDayFor(branch?.day_end_time);
+  const today = businessDayFor(branch?.day_end_time);
+  // Simple mode phase 6 (docs/simple-mode/screens/06-orders-and-add-items.html): orders from earlier days are reached
+  // with the date filter; the server list for that day is pulled in and cached on the till like today's.
+  const [day, setDay] = useState(today);
+  const [typeF, setTypeF] = useState("all");
+  const [cashierF, setCashierF] = useState("all");
   const [rows, setRows] = useState<LocalOrder[]>([]);
   const [tab, setTab] = useState<"open" | "paid" | "all">(params.get("held") ? "open" : "open");
   const [q, setQ] = useState("");
@@ -141,12 +146,14 @@ function OrdersScreen() {
   useEffect(() => { if (linked) { if (isReceiptNumber(linked)) void openByReceipt(linked); router.replace("/pos/orders"); } }, [linked, openByReceipt, router]);
 
   const filtered = rows.filter((o) => (tab === "open" ? OPEN.includes(o.status) : tab === "paid" ? settledRow(o) : true)).filter((o) => tab !== "open" || !waiter || o.waiter_id === waiter)
+    .filter((o) => typeF === "all" || o.order_type === typeF).filter((o) => cashierF === "all" || (o.cashier_name ?? "") === cashierF)
     .filter((o) => !q || o.label.toLowerCase().includes(q.toLowerCase()) || (o.till_serial ?? "").toLowerCase().includes(q.toLowerCase()) || (o.customer_name ?? "").toLowerCase().includes(q.toLowerCase()) || (o.table_code ?? "").toLowerCase().includes(q.toLowerCase()) || (o.waiter_name ?? "").toLowerCase().includes(q.toLowerCase()));
   const waiters = useMemo(() => {
     const m = new Map<string, { id: string; name: string; count: number }>();
     rows.filter((o) => OPEN.includes(o.status) && o.waiter_id).forEach((o) => { const e = m.get(o.waiter_id!) ?? { id: o.waiter_id!, name: o.waiter_name ?? "Waiter", count: 0 }; e.count++; m.set(o.waiter_id!, e); });
     return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
   }, [rows]);
+  const cashiers = useMemo(() => [...new Set(rows.map((o) => o.cashier_name).filter((x): x is string => !!x))].sort(), [rows]);
   const openTotal = rows.filter((o) => OPEN.includes(o.status)).reduce((s, o) => s + o.total_minor, 0);
   // A paid order the server rejected (day locked, product archived) is not money the business has: it stays listed
   // under All, flagged, but is neither counted nor shown under Paid.
@@ -222,11 +229,22 @@ function OrdersScreen() {
   };
 
   return (
-    <PosShell title={`Orders · ${day}`}>
+    <PosShell title={`Orders · ${day}${day !== today ? " (earlier day)" : ""}`}>
       <div className="flex h-full flex-col">
         <div className="flex flex-wrap items-center gap-2 border-b bg-card p-2">
           <Tabs size="lg" value={tab} onChange={setTab} items={[{ value: "open", label: `Open · ${formatMoney(openTotal, currency)}`, count: rows.filter((o) => OPEN.includes(o.status)).length }, { value: "paid", label: `Paid · ${formatMoney(paidTotal, currency)}`, count: rows.filter(settledRow).length }, { value: "all", label: "All", count: rows.length }]} />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search serial, table, customer, waiter" className="h-11 w-64" />
+          <Input type="date" value={day} max={today} onChange={(e) => setDay(e.target.value || today)} aria-label="Business day" className="h-11 w-auto" />
+          {day !== today ? <Button variant="secondary" size="sm" onClick={() => setDay(today)}>Today</Button> : null}
+          <Select value={typeF} onChange={(e) => setTypeF(e.target.value)} aria-label="Order type" className="h-11 w-auto">
+            <option value="all">All types</option><option value="dine_in">Dine-in</option><option value="takeaway">Takeaway</option><option value="delivery">Delivery</option><option value="walk_in">Walk-in</option>
+          </Select>
+          {cashiers.length > 1 ? (
+            <Select value={cashierF} onChange={(e) => setCashierF(e.target.value)} aria-label="Cashier" className="h-11 w-auto">
+              <option value="all">All cashiers</option>
+              {cashiers.map((c) => <option key={c} value={c}>{c}</option>)}
+            </Select>
+          ) : null}
           <div className="flex-1" />
           <Button variant="secondary" size="lg" onClick={refresh} loading={refreshing} disabled={status === "offline"}><RefreshCw className="h-4 w-4" /> Refresh</Button>
         </div>
@@ -263,7 +281,7 @@ function OrdersScreen() {
           {finishable(sel) ? <Button onClick={() => doComplete(sel)} loading={busy} title="Paid in full: close the order"><CheckCircle2 className="h-4 w-4" /> Complete</Button> : null}
           {["paid", "closed"].includes(sel.status) && !sel.local_only && !rejected(sel) ? <Button variant="secondary" onClick={() => doReopen(sel)} loading={busy} title={can("REOPEN_ORDER") ? "Reopen this completed order for editing" : "Reopen this completed order for editing: a manager's PIN approves it"}><Unlock className="h-4 w-4" /> Reopen</Button> : null}
           {["paid", "closed", "refunded"].includes(sel.status) ? <Button variant="secondary" onClick={() => print(sel, true)}><Printer className="h-4 w-4" /> Reprint</Button> : null}
-          {sel.status === "held" ? <Button onClick={() => openInSell(sel, true)}><Play className="h-4 w-4" /> Recall</Button> : OPEN.includes(sel.status) ? <Button onClick={() => openInSell(sel)}><Pencil className="h-4 w-4" /> Open</Button> : null}
+          {sel.status === "held" ? <Button onClick={() => openInSell(sel, true)}><Play className="h-4 w-4" /> Recall</Button> : OPEN.includes(sel.status) ? <Button onClick={() => openInSell(sel)}><Pencil className="h-4 w-4" /> Add items</Button> : null}
         </> : undefined}>
         {sel ? (
           <ul className="divide-y text-base">

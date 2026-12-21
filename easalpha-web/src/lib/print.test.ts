@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { BROWSER_PRINT_HINT, CUT_MARGIN_MM, pageSizeCss, hasPrinter, paperWidth, paymentReceiptLines, printDocument, printJob, printServer, receiptLines, row, textRows, withBarcodeBars, zReportLines, type PrintLine, printServerHeaders } from "./print";
+import { orderSlipLines, BROWSER_PRINT_HINT, CUT_MARGIN_MM, pageSizeCss, hasPrinter, paperWidth, paymentReceiptLines, printDocument, printJob, printServer, receiptLines, row, textRows, withBarcodeBars, zReportLines, type PrintLine, printServerHeaders } from "./print";
 import type { Receipt, ZReport } from "./types";
 
 const receipt: Receipt = {
@@ -382,5 +382,35 @@ describe("paymentReceiptLines", () => {
     expect(t.find((x) => x.startsWith("Balance now"))).toMatch(/Rs 2,000 in credit$/);
     expect(t.join(" ")).toContain("Recorded on the till");
     expect(texts(paymentReceiptLines({ ...payment, previous_balance_minor: null, new_balance_minor: null })).some((x) => x.startsWith("Balance"))).toBe(false);
+  });
+});
+
+describe("order slip (Simple mode phase 3)", () => {
+  const texts = (ls: ReturnType<typeof orderSlipLines>) => ls.filter((l) => "text" in l).map((l) => (l as { text: string }).text);
+  const items = [
+    { quantity: 2, name: "Zinger Burger", notes: "no mayo", modifiers: [{ name: "Extra cheese", price_minor: 5000 }] },
+    { quantity: 1, name: "Chai", modifiers: [] },
+  ];
+
+  it("prints the token big, the order facts, and quantities with notes but no prices", () => {
+    const lines = orderSlipLines({ label: "T1-026", order_type: "walk_in", table_code: null, waiter_name: "Waiter One", cashier_name: "Demo Cashier" }, items, { businessName: "Demo Cafe" });
+    expect(lines[1]).toMatchObject({ text: "ORDER SLIP", bold: true, size: 2, align: "center" });
+    expect(lines[2]).toMatchObject({ text: "T1-026", size: 2 });
+    const t = texts(lines);
+    expect(t.find((x) => x.startsWith("Type"))).toMatch(/Walk In$/);
+    expect(t.find((x) => x.startsWith("Waiter"))).toMatch(/Waiter One$/);
+    expect(t).toContain("  2  Zinger Burger");
+    expect(t).toContain("     + Extra cheese");
+    expect(t).toContain("     * no mayo");
+    expect(t.join("\n")).not.toMatch(/Rs/); // the kitchen never sees prices
+    expect(lines.at(-1)).toEqual({ cut: true });
+  });
+
+  it("marks an add-on slip and says only the new items are on it", () => {
+    const lines = orderSlipLines({ label: "T1-026", order_type: "dine_in", table_code: "5" }, [items[1]], { addon: true });
+    expect(lines[0]).toMatchObject({ text: "ADD-ON", size: 2 });
+    expect(texts(lines)).toContain("Only the new items are below");
+    expect(texts(lines).find((x) => x.startsWith("Table"))).toMatch(/5$/);
+    expect(texts(lines)).not.toContain("  2  Zinger Burger");
   });
 });

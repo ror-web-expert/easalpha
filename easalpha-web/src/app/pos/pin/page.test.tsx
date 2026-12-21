@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({ online: true, reachable: true, api: vi.fn(), route
 vi.mock("next/navigation", () => ({ useRouter: () => h.router }));
 vi.mock("@/lib/db", () => ({ db: {}, kvGet: async () => undefined, kvSet: async () => {} }));
 vi.mock("@/store/catalog", () => {
-  const state = { shift: null };
+  const state = { shift: null, catalog: null, loadLocal: async () => {}, refresh: async () => {} };
   return { useCatalogStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }), clearTillData: async () => {} };
 });
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api")>()), api: (...a: unknown[]) => h.api(...a) }));

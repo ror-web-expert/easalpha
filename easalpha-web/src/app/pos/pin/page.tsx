@@ -57,12 +57,24 @@ export default function PinPage() {
     return () => clearInterval(t);
   }, [waiting]);
 
+  // Simple mode (docs/simple-mode phase 2) reads pos.simple_mode at unlock, so the saved catalog must be in the
+  // store before the first PIN goes in; on a freshly paired till there is none saved yet, so fetch it once.
+  useEffect(() => {
+    void useCatalogStore.getState().loadLocal().then(() => {
+      const st = useCatalogStore.getState();
+      if (!st.catalog && isOnline()) void st.refresh().catch(() => {});
+    });
+  }, []);
+
   // The PIN is cleared with it: left in place, the next render (busy over, the page not yet gone) sent it again.
   const enter = useCallback((s: Session) => {
     resetOfflineTries();
     setPin("");
     setSession(s);
-    router.replace(s.app === "kitchen" ? "/kitchen" : "/pos");
+    // Simple mode (docs/simple-mode phase 2): the cashier lands on Home unless the start screen is set to the menu.
+    const st = useCatalogStore.getState().catalog?.business.settings as Record<string, unknown> | undefined;
+    const home = !!st && String(st["pos.simple_mode"] ?? "") === "true" && String(st["pos.simple_mode.start"] ?? "home") !== "menu";
+    router.replace(s.app === "kitchen" ? "/kitchen" : home ? "/pos/home" : "/pos");
   }, [router, setSession]);
 
   const submit = useCallback(async (p: string) => {

@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
  * With no internet (or when the server cannot be reached) it searches the customers saved on this till instead, by the
  * same rules (offline-customers.ts), so a canteen or hostel till can still find a student and put the sale on khata.
  */
-export function CustomerSearch({ onPick, onAddNew, autoFocus, className }: { onPick: (c: Customer) => void; onAddNew?: (query: string) => void; autoFocus?: boolean; className?: string }) {
+export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact }: { onPick: (c: Customer) => void; onAddNew?: (query: string) => void; autoFocus?: boolean; className?: string; /** Simple mode: inside the cart - no hint or recent list, shorter results. */ compact?: boolean }) {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   // The text Enter was pressed on before its results arrived.
@@ -96,16 +96,16 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className }: { onP
           <button type="button" onClick={() => { setQ(""); setEnterFor(null); }} aria-label="Clear search" className="absolute right-3 top-1/2 grid h-8 w-8 -translate-y-1/2 place-items-center rounded-full text-fg-muted hover:bg-fg/8"><X className="h-4 w-4" /></button>
         ) : null}
       </div>
-      {!q.trim() ? <p className="text-xs text-fg-muted">A name, or any number: phone, khata no., roll no. or room. A guardian&apos;s phone finds every child on it.</p> : null}
+      {!q.trim() && !compact ? <p className="text-xs text-fg-muted">A name, or any number: phone, khata no., roll no. or room. A guardian&apos;s phone finds every child on it.</p> : null}
       {local ? (
         <p className="flex items-center gap-2 text-sm text-warning-ink"><WifiOff className="h-4 w-4 shrink-0" />
           {saved.length ? `No internet: searching the ${saved.length.toLocaleString("en-PK")} customers saved on this till. Balances catch up when it is back online.` : "No internet, and no customers are saved on this till yet. They download the next time it is online."}
         </p>
       ) : results.isError ? <p className="text-sm text-danger">{errorMessage(results.error)}</p> : null}
       {q.trim() && rows.length ? (
-        <ul className="max-h-80 space-y-1.5 overflow-y-auto" role="listbox" aria-label="Customers found">{rows.map(row)}</ul>
+        <ul className={cn("space-y-1.5 overflow-y-auto", compact ? "max-h-56" : "max-h-80")} role="listbox" aria-label="Customers found">{rows.map(row)}</ul>
       ) : null}
-      {!q.trim() && recent.length ? (
+      {!q.trim() && !compact && recent.length ? (
         <div>
           <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-[0.08em] text-fg-muted"><Clock className="h-3.5 w-3.5" /> Recent on this till</div>
           <ul className="max-h-80 space-y-1.5 overflow-y-auto" role="listbox" aria-label="Recent customers">{recent.map(row)}</ul>

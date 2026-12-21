@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import { Printer, MessageCircle, Check } from "lucide-react";
+import { Printer, MessageCircle, Check, ChefHat, House } from "lucide-react";
 import type { Receipt } from "@/lib/types";
 import { api, errorMessage } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
@@ -10,14 +10,26 @@ import { ReviewCard } from "./review-card";
 import { toast } from "@/store/toast";
 import { isOnline } from "@/lib/sync";
 import { useCatalogStore } from "@/store/catalog";
-import { printJob, receiptLines, receiptSettings } from "@/lib/print";
+import { printJob, receiptLines, receiptSettings, orderSlipLines } from "@/lib/print";
+import { settingBool } from "@/lib/pos-rules";
+import { useRouter } from "next/navigation";
 
 export function ReceiptDialog({ receipt, change, onClose, onNew, offline }: { receipt: Receipt | null; change?: number; onClose: () => void; onNew?: () => void; offline?: boolean }) {
   const [phone, setPhone] = useState("");
   const [sending, setSending] = useState(false);
   const [printing, setPrinting] = useState(false);
+  const router = useRouter();
   const settings = useCatalogStore((s) => s.catalog?.business.settings);
   const branding = receiptSettings(settings, receipt);
+  // Simple mode phase 5 (docs/simple-mode/screens/05-order-confirmed.html): the big token number and its buttons.
+  const simple = settingBool((settings ?? {}) as never, "pos.simple_mode", false);
+  const printSlip = async () => {
+    if (!receipt) return;
+    const o = receipt.order;
+    const items = receipt.lines.map((l) => ({ quantity: Number(l.quantity) || 0, name: l.name, notes: l.notes, modifiers: l.modifiers }));
+    const r = await printJob({ role: "kitchen", lines: orderSlipLines({ label: o.label, order_type: o.order_type, table_code: o.table, waiter_name: o.waiter, cashier_name: o.cashier, guest_name: o.guest_name, customer_name: o.customer?.name ?? null }, items, { settings, businessName: receipt.business?.name }) }, { settings });
+    if (!r.ok) toast.error("Could not print the slip", r.error);
+  };
   // Desktop app -> print server -> browser dialog (src/lib/print.ts); all three print the same fixed-width lines.
   const print = async () => {
     if (!receipt) return;
@@ -39,10 +51,20 @@ export function ReceiptDialog({ receipt, change, onClose, onNew, offline }: { re
   return (
     <Dialog open={!!receipt} onClose={onClose} title={receipt?.duplicate ? "Receipt (duplicate)" : change ? `Paid · change ${formatMoney(change, receipt?.business.currency)}` : "Paid"} description={offline ? "Saved on this till; it syncs when the connection returns." : undefined} size="lg"
       footer={<>
-        <Button variant="secondary" onClick={print} loading={printing}><Printer className="h-4 w-4" /> Print</Button>
+        {simple ? <Button variant="secondary" onClick={() => { onClose(); router.push("/pos/home"); }}><House className="h-4 w-4" /> Home</Button> : null}
+        {simple ? <Button variant="secondary" onClick={printSlip}><ChefHat className="h-4 w-4" /> Kitchen token</Button> : null}
+        <Button variant="secondary" onClick={print} loading={printing}><Printer className="h-4 w-4" /> {simple ? "Customer receipt" : "Print"}</Button>
         {onNew ? <Button onClick={onNew}><Check className="h-4 w-4" /> New order (F1)</Button> : <Button onClick={onClose}>Done</Button>}
       </>}>
       {receipt ? (
+        <div>
+        {simple && !receipt.duplicate ? (
+          <div className="mb-4 rounded-2xl bg-success-soft p-5 text-center">
+            <div className="text-sm font-semibold uppercase tracking-wide text-success-ink">Order confirmed</div>
+            <div className="text-6xl font-extrabold tracking-tight text-fg tabular">{receipt.order.label}</div>
+            <div className="mt-1 text-sm text-fg-secondary">{formatMoney(receipt.totals.total_minor, receipt.business?.currency)} · give the customer this token number</div>
+          </div>
+        ) : null}
         <div className="grid gap-4 md:grid-cols-[1fr_280px]">
           <div className="print-area rounded-lg border bg-white p-2"><ReceiptView r={receipt} branding={branding} /></div>
           <div className="no-print space-y-4">
@@ -56,6 +78,7 @@ export function ReceiptDialog({ receipt, change, onClose, onNew, offline }: { re
             {/* SPEC Reviews from the tablet: offered once the order is completed, skippable, online only (a reprint is not a new review). */}
             {!offline && !receipt.duplicate && isOnline() ? <ReviewCard orderId={receipt.order.id} orderLabel={receipt.order.label} /> : null}
           </div>
+        </div>
         </div>
       ) : null}
     </Dialog>

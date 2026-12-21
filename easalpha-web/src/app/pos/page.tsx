@@ -12,10 +12,11 @@ import { attachDiscounts, displaySettings, priceFor, productDiscountFields, repr
 import { holdOrder, payOrder, payStep, saveOrder, loadOrderForEdit, completeUnpaid, applyTaxChoice, applyServerDiscount, syncForPayment, TotalChangedError, regularPricing } from "@/lib/pos-actions";
 import { useSyncStore } from "@/store/sync";
 import { useCustomerStore } from "@/store/customers";
-import { allowedOrderTypes, confirmationPopup, customerRequired, directUnpaidAllowed, ORDER_TYPE_LABELS, orderTakerOptions, orderTakerRequired } from "@/lib/pos-rules";
+import { settingBool, allowedOrderTypes, confirmationPopup, customerRequired, directUnpaidAllowed, ORDER_TYPE_LABELS, orderTakerOptions, orderTakerRequired } from "@/lib/pos-rules";
 import { useStaffStore } from "@/store/staff";
-import { hasPrinter, printJob, receiptLines } from "@/lib/print";
+import { hasPrinter, orderSlipLines, printJob, receiptLines, type SlipItem } from "@/lib/print";
 import { formatMoney } from "@/lib/money";
+import { formatDate } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 import { customerDetails, rememberRecentCustomer, toCartCustomer } from "@/lib/pos-customers";
 import { approvalWhat } from "@/lib/pos-approval";
@@ -26,6 +27,7 @@ import { QuickAddBar } from "@/components/pos/quick-add-bar";
 import { ModifierSheet } from "@/components/pos/modifier-sheet";
 import { useTillScanner } from "@/components/pos/scanner";
 import { OrderPanel, OrderTypeSwitch } from "@/components/pos/order-panel";
+import { CustomerSearch } from "@/components/pos/customer-search";
 import { PaymentDialog, type TaxChoiceInput } from "@/components/pos/payment-dialog";
 import { ReceiptDialog } from "@/components/pos/receipt-dialog";
 import { CustomerDialog, OpenItemDialog, PriceOverrideDialog, StaffMealDialog, TablePicker, WaiterPicker } from "@/components/pos/dialogs";
@@ -34,7 +36,7 @@ import { afterCustomerChange, typedAddress } from "@/lib/delivery-address";
 import { Button, Dialog, EmptyState, Field, PinDialog, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 import { BillPreviewDialog } from "@/components/pos/bill-preview";
-import { Package } from "lucide-react";
+import { Package, X } from "lucide-react";
 
 type PinOpts = { pin?: string; approver_pin?: string };
 
@@ -142,6 +144,14 @@ function SellScreen() {
   }, [allowedTypes, cart.saved, cart.order_type, cart.lines, patch, catalog]);
 
   const newOrder = useCallback(() => { reset(); setReceipt(null); setPayOpen(false); setOrderPin(undefined); seenDue.current = null; }, [reset]);
+  /** Simple mode phase 4: one tap on New cleared the whole cart with no way back; the clear can now be undone for
+   *  five seconds. (A saved order is not lost either way: it stays on the server or in the queue.) */
+  const newOrderWithUndo = useCallback(() => {
+    const prev = cart;
+    const items = prev.lines.reduce((s2, l) => s2 + l.quantity, 0);
+    newOrder();
+    if (items > 0) toast.undo("Order cleared", () => load(prev), `${items} item${items === 1 ? "" : "s"} set aside. Undo brings them back.`);
+  }, [cart, newOrder, load]);
   /**
    * 409 order.closed: the order on the cart was already paid and closed (before a reload, or on another screen), so
    * nothing can be added to it or taken for it again. The till starts a new order instead of losing the next sale
@@ -210,6 +220,19 @@ function SellScreen() {
     patch({ customer: c, ...afterCustomerChange(cart, c.id) });
     if (cart.order_type === "delivery" && (addressId || (!typedAddress(cart) && (!same || !cart.address_id)))) void deliveryAddress.forCustomer(c, addressId ?? (same ? cart.address_id : null));
   };
+  // Simple mode phase 4: the customer search sits inside the cart (no popup), with the Due badge on results; a picked
+  // customer shows as a chip with their balance, and X takes them off the order again.
+  const simple = settingBool(settings ?? {}, "pos.simple_mode", false);
+  const inlineCustomer = !simple ? undefined : cart.customer ? (
+    <div className="flex min-h-12 items-center gap-2.5 rounded-xl border border-primary/40 bg-primary-soft/40 px-3 py-1.5">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary-soft text-sm font-bold uppercase text-primary-ink">{cart.customer.name.trim().charAt(0)}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-semibold">{cart.customer.name}</span>
+        <span className="block truncate text-xs text-fg-secondary">{cart.customer.phone ?? ""}{(cart.customer.balance_minor ?? 0) > 0 ? ` · owes ${formatMoney(cart.customer.balance_minor ?? 0, currency)}` : ""}{cart.customer.last_order_at ? ` · last order ${formatDate(cart.customer.last_order_at)}` : ""}</span>
+      </span>
+      <button type="button" aria-label="Remove customer" title="Remove the customer from this order" onClick={() => patch({ customer: null })} className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-fg-muted hover:bg-fg/8"><X className="h-4 w-4" /></button>
+    </div>
+  ) : <CustomerSearch compact onPick={(c) => pickCustomer(c)} className="rounded-xl" />;
   const repeatOrder = (o: Order) => {
     const lines: CartLine[] = (o.items ?? []).filter((i) => i.status !== "cancelled").map((i) => {
       const p = catalog?.products.find((x) => x.id === i.product_id) ?? null;
@@ -291,7 +314,9 @@ function SellScreen() {
     }
     setBusy(true);
     try {
+      const slip = slipState();
       const r = await run((pin) => saveOrder(cart, { place: true, approver_pin: pin }), what("Send to kitchen"));
+      printOrderSlip(r.cart.label, slip.fresh, slip.addon);
       toast.success(r.offline ? `Saved on till as ${r.cart.label}; sends when online` : `${r.cart.label} sent to kitchen`);
       if (cart.order_type === "dine_in" && cart.table_id) { refreshTables(); reset(); } else reset();
     } catch (e) { if (!startOverIfClosed(e)) toast.error("Could not send", errorMessage(e)); }
@@ -378,6 +403,23 @@ function SellScreen() {
     if (!res.ok) toast.error("Could not print", res.error);
   };
   /**
+   * Simple mode phase 3 (docs/simple-mode): the waiter's order slip prints by itself when an order is placed, and an
+   * add-on slip, with only the new items and the same token, when items are added to a running order. Gated by the
+   * kitchen_ticket_print setting and a reachable printer, like the receipt; a failed print never blocks the order.
+   */
+  const printOrderSlip = (label: string | null, items: SlipItem[], addon: boolean) => {
+    if (!items.length || !settingBool(settings ?? {}, "kitchen_ticket_print", true) || !hasPrinter(settings)) return;
+    const o = { label, order_type: cart.order_type, table_code: cart.table_code, waiter_name: cart.waiter_name, guest_name: cart.guest_name || null, customer_name: cart.customer?.name ?? null, cashier_name: session?.user?.name ?? null };
+    void printJob({ role: "kitchen", lines: orderSlipLines(o, items, { settings, businessName: catalog?.business.name, addon }) }, { settings })
+      .then((res) => { if (!res.ok) toast.error("Could not print the order slip", res.error); });
+  };
+  /** The lines not yet sent to the kitchen, as slip items, and whether this order already has sent ones. */
+  const slipState = () => {
+    const active = cart.lines.filter((l) => l.status !== "cancelled");
+    const fresh = active.filter((l) => !l.sent).map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: l.modifiers }));
+    return { fresh, addon: active.some((l) => l.sent) && fresh.length > 0 };
+  };
+  /**
    * SPEC Charges: the cashier changed or removed the service / delivery charge on the payment page. The cart takes the
    * values at once (the total updates locally); a saved order is PATCHed too, or queued while offline.
    */
@@ -403,6 +445,7 @@ function SellScreen() {
   };
   const pay = async (payments: PaymentInput[], tip: number, shownDue: number) => {
     setBusy(true);
+    const slip = slipState(); // the items not yet sent: a quick walk-in sale still prints its order slip
     try {
       const seen = seenDue.current?.id === cart.id ? seenDue.current.due : undefined;
       // A role without payments.take (a waiter) pays with a manager's PIN, asked before anything is saved: the dialog
@@ -415,6 +458,7 @@ function SellScreen() {
       if (!r) return;
       seenDue.current = null;
       setPayOpen(false);
+      printOrderSlip(r.local.label, slip.fresh, slip.addon);
       const fullyPaid = ["paid", "closed"].includes(r.local.status) || r.local.paid_minor >= r.local.total_minor;
       if (!fullyPaid) {
         // SPEC part payment: the order stays open as Pending with the remaining due on the panel. The panel takes the
@@ -466,7 +510,7 @@ function SellScreen() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "F1") { e.preventDefault(); newOrder(); }
+      if (e.key === "F1") { e.preventDefault(); newOrderWithUndo(); }
       if (e.key === "F2") { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); }
       if (e.key === "F3") { e.preventDefault(); setCustomerOpen(true); }
       if (e.key === "F6") { e.preventDefault(); if (busy || sheetOrDialog) return; setWaiterOpen(true); }
@@ -512,8 +556,8 @@ function SellScreen() {
           <div className="min-h-0 flex-1">
             <OrderPanel cart={shownCart} currency={currency} settings={settings} onQty={qtyWithUndo} onEditLine={editLine} onOverride={setOverride} onRemove={removeWithUndo}
               onCustomer={() => setCustomerOpen(true)} onTable={() => setTableOpen(true)} onWaiter={() => setWaiterOpen(true)} waiterRequired={waiterRequired} onNotes={() => { setEditing(null); setNotes(cart.notes); setNotesOpen(true); }} onStaffMeal={() => (cart.is_staff_meal ? void setStaffMeal(false) : setStaffOpen(true))}
-              onHold={hold} onSend={send} onPay={openPay} onNew={newOrder} busy={busy} canOverride={true} overrideNeedsPin={!can("prices.override")} onPreview={() => setBillOpen(true)}
-              canRemove={canRemove} canDecrease={canDecrease} onPlaceUnpaid={unpaidOk ? placeUnpaid : undefined} unpaidLabel={unpaidLabel} onAddress={deliveryAddress.show} />
+              onHold={hold} onSend={send} onPay={openPay} onNew={newOrderWithUndo} busy={busy} canOverride={true} overrideNeedsPin={!can("prices.override")} onPreview={() => setBillOpen(true)}
+              canRemove={canRemove} canDecrease={canDecrease} onPlaceUnpaid={unpaidOk ? placeUnpaid : undefined} unpaidLabel={unpaidLabel} onAddress={deliveryAddress.show} inlineCustomer={inlineCustomer} />
           </div>
         </div>
       </div>
@@ -529,7 +573,7 @@ function SellScreen() {
         <Field label="Notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="text-base" autoFocus /></Field>
       </Dialog>
       <BillPreviewDialog open={billOpen} onClose={() => setBillOpen(false)} cart={shownCart} />
-      <PaymentDialog open={payOpen} onClose={() => setPayOpen(false)} cart={shownCart} onPay={pay} busy={busy} onCharges={canCharge ? updateCharges : undefined} onTaxChoice={chooseTax} onDiscount={canDiscount ? runDiscount : undefined} onCustomer={(c) => patch({ customer: c, ...afterCustomerChange(cart, c.id) })} />
+      <PaymentDialog open={payOpen} onClose={() => setPayOpen(false)} cart={shownCart} onPay={pay} busy={busy} onCharges={canCharge ? updateCharges : undefined} onTaxChoice={chooseTax} onDiscount={canDiscount ? runDiscount : undefined} onCustomer={(c) => patch({ customer: c, ...afterCustomerChange(cart, c.id) })} onUnpaid={simple && unpaidOk ? placeUnpaid : undefined} unpaidLabel={unpaidLabel} />
       <ReceiptDialog receipt={receipt?.receipt ?? null} change={receipt?.change} offline={receipt?.offline} onClose={() => { setReceipt(null); reset(); }} onNew={newOrder} />
       {/* SPEC REQUIRE_PIN_FOR_ORDER_UPDATE: the user's own 4-digit PIN before a reopened order is saved. */}
       <PinDialog open={!!pinAsk} title="Your PIN" what={`Save changes to ${cart.label ?? "the reopened order"}`} onClose={() => { pinAsk?.resolve(null); setPinAsk(null); }} onSubmit={(pin) => { pinAsk?.resolve(pin); setPinAsk(null); }} />
