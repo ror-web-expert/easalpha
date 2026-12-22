@@ -288,8 +288,9 @@ function OrdersScreen() {
   /** The Order history cards: placed with its first items, then each add-on round, from the lines' own times. */
   const history = (o: LocalOrder): { at: string; text: string; addon: boolean }[] => {
     const lines = activeLines(o);
-    const first = lines.filter((l) => !isAddon(o, l)).reduce((s2, l) => s2 + l.quantity, 0);
-    const events = [{ at: o.client_created_at ?? o.created_at, text: `Order placed with ${first} item${first === 1 ? "" : "s"}.`, addon: false }];
+    // No lines cached on this till (freshly paired, order from another device): fall back to the server's count, like the list row.
+    const first = lines.length ? lines.filter((l) => !isAddon(o, l)).reduce((s2, l) => s2 + l.quantity, 0) : o.item_count;
+    const events = [{ at: o.client_created_at ?? o.created_at, text: first == null ? "Order placed." : `Order placed with ${first} item${first === 1 ? "" : "s"}.`, addon: false }];
     const rounds = new Map<string, number>();
     for (const l of lines) if (isAddon(o, l) && l.sent_at) { const k = formatTime(l.sent_at); rounds.set(k, (rounds.get(k) ?? 0) + l.quantity); }
     for (const [at, n] of rounds) events.push({ at, text: `${n} item${n === 1 ? "" : "s"} added. Add-on slip printed.`, addon: true });
@@ -318,8 +319,9 @@ function OrdersScreen() {
             <Button variant="secondary" size="sm" className="bg-white/15 text-white hover:bg-white/25" onClick={refresh} loading={refreshing} disabled={status === "offline"}><RefreshCw className="h-4 w-4" /></Button>
             <button type="button" onClick={() => router.push("/pos")} className="flex min-h-11 items-center rounded-xl bg-cta px-4.5 text-sm font-bold text-white hover:brightness-110">New order</button>
           </>} />
-        <div className="flex min-h-0 flex-1 flex-wrap items-start gap-4 overflow-y-auto p-5">
-          <nav aria-label="Order list" className="flex w-full max-w-[380px] flex-[1_1_340px] flex-col gap-2.5">
+        <div className="flex min-h-0 flex-1 flex-wrap items-start gap-4 overflow-y-auto p-5 lg:flex-nowrap lg:items-stretch lg:overflow-hidden">
+          <nav aria-label="Order list" className="flex w-full max-w-[380px] flex-[1_1_340px] flex-col gap-2.5 lg:min-h-0">
+            <div className="flex flex-col gap-2.5">
             <label className="flex min-h-[46px] items-center gap-2 rounded-xl border border-border-strong bg-high px-3 text-fg-secondary">
               <Search className="h-4.5 w-4.5" />
               <span className="text-[13px] font-semibold text-fg">Search</span>
@@ -346,6 +348,8 @@ function OrdersScreen() {
                 {waiters.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.count}</option>)}
               </select>
             </div>
+            </div>
+            <div data-testid="order-list-scroll" className="scrollbar-visible flex flex-col gap-2.5 lg:min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
             {filtered.map((o) => {
               const b = rejected(o) ? { label: "Rejected", className: "bg-red-100 text-red-800" } : statusBadge(o.status, o.payment_status);
               const current = sel?.id === o.id;
@@ -365,8 +369,9 @@ function OrdersScreen() {
               );
             })}
             {!filtered.length ? <div className="rounded-2xl border border-border bg-high py-12 text-center text-fg-muted">{EMPTY_VIEW[tab]}</div> : null}
+            </div>
           </nav>
-          <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-4 rounded-[20px] border border-border bg-high p-5">
+          <main className="scrollbar-visible flex min-w-0 flex-[999_1_560px] flex-col gap-4 rounded-[20px] border border-border bg-high p-5 lg:min-h-0 lg:overflow-y-auto">
             {!sel ? <div className="py-24 text-center text-fg-muted">Pick an order on the left.</div> : <>
               <div className="flex flex-wrap items-center gap-2.5">
                 <h2 className="text-[28px] font-bold">{orderName(sel)}</h2>

@@ -202,18 +202,33 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
 
   // The box under the methods: amount, tendered with the cash keys, reference, and the khata account lines. The same
   // box serves the classic dialog and the simple page.
+  // Simple mode (owner's review of 22 Dec 2026): the method's own tile colour heads the card, the money fields are
+  // tall and bold with a clear focus ring, and the cash keys and the picked one read as keys, not links.
+  const tile = draft.method ? methodTileIcon(draft.method, active.findIndex((m) => m.id === draft.method?.id)) : null;
+  const partHint = partial ? `Part payment: ${formatMoney(remaining - draftAmount, currency)} stays due and the order stays open as Pending.` : undefined;
   const methodBox = draft.method ? (
-    <div className="space-y-3 rounded-lg border p-3">
-      <div className="flex items-center justify-between"><span className="font-semibold">{draft.method.name}</span><span className="text-sm text-fg-secondary">{titleCase(draft.method.kind)}</span></div>
+    <div className={cn("space-y-3", simple ? "rounded-[18px] border border-border bg-page p-4" : "rounded-lg border p-3")} data-testid="method-box">
+      {simple && tile ? (
+        <div className="flex items-center gap-3">
+          <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-xl", tile.tint)}>{tile.icon}</span>
+          <span className="text-lg font-bold">{draft.method.name}</span>
+          <SimplePill className="ml-auto bg-high px-3 py-1 text-xs text-fg-secondary ring-1 ring-border">{titleCase(draft.method.kind)}</SimplePill>
+        </div>
+      ) : <div className="flex items-center justify-between"><span className="font-semibold">{draft.method.name}</span><span className="text-sm text-fg-secondary">{titleCase(draft.method.kind)}</span></div>}
       <div className={cn("grid gap-3", draft.method.kind === "cash" && "sm:grid-cols-2")}>
-        <Field label="Amount" hint={partial ? `Part payment: ${formatMoney(remaining - draftAmount, currency)} stays due and the order stays open as Pending.` : undefined}><MoneyInput value={amountShown} onChange={(v) => setDraft({ ...draft, amount: v })} className="h-12 text-lg" /></Field>
-        {draft.method.kind === "cash" ? <Field label="Tendered"><MoneyInput value={tenderedShown} onChange={(v) => setDraft({ ...draft, tendered: v })} className="h-12 text-lg" /></Field> : null}
+        {simple ? <>
+          <label className="flex flex-col gap-1.5"><span className={SIMPLE_LABEL}>Amount</span><MoneyInput large value={amountShown} onChange={(v) => setDraft({ ...draft, amount: v })} className={SIMPLE_MONEY} />{partHint ? <span className="text-xs text-fg-muted">{partHint}</span> : null}</label>
+          {draft.method.kind === "cash" ? <label className="flex flex-col gap-1.5"><span className={SIMPLE_LABEL}>Tendered</span><MoneyInput large value={tenderedShown} onChange={(v) => setDraft({ ...draft, tendered: v })} className={SIMPLE_MONEY} /><span className="text-xs text-fg-muted">What the customer hands over. Change shows on the right.</span></label> : null}
+        </> : <>
+          <Field label="Amount" hint={partHint}><MoneyInput value={amountShown} onChange={(v) => setDraft({ ...draft, amount: v })} className="h-12 text-lg" /></Field>
+          {draft.method.kind === "cash" ? <Field label="Tendered"><MoneyInput value={tenderedShown} onChange={(v) => setDraft({ ...draft, tendered: v })} className="h-12 text-lg" /></Field> : null}
+        </>}
       </div>
       {draft.method.kind === "cash" ? (
-        <div className="flex flex-wrap gap-2">{quick.map((v) => <button key={v} onClick={() => setDraft({ ...draft, tendered: v })} className={cn("min-h-11 rounded-lg border px-4 text-sm font-medium", draft.tendered === v ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>{formatMoney(v, currency)}</button>)}</div>
+        <div className="flex flex-wrap gap-2">{quick.map((v, i) => <button key={v} type="button" onClick={() => setDraft({ ...draft, tendered: v })} className={simple ? simpleKey(tenderedShown === v) : cn("min-h-11 rounded-lg border px-4 text-sm font-medium", draft.tendered === v ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>{simple && i === 0 && v === remaining ? <span className="mr-1.5 text-xs font-semibold opacity-70">Exact</span> : null}{formatMoney(v, currency)}</button>)}</div>
       ) : null}
       {draft.method.needs_reference || draft.method.kind === "card" || draft.method.kind === "wallet" || draft.method.kind === "bank" ? (
-        <Field label={`Reference${draft.method.needs_reference ? " (required)" : ""}`}><Input value={draft.reference} onChange={(e) => setDraft({ ...draft, reference: e.target.value })} placeholder="Transaction id / last 4 digits" className="h-12 text-base" /></Field>
+        <Field label={`Reference${draft.method.needs_reference ? " (required)" : ""}`}><Input value={draft.reference} onChange={(e) => setDraft({ ...draft, reference: e.target.value })} placeholder="Transaction id / last 4 digits" className={simple ? "h-12 rounded-2xl border-2 border-pos-bar/40 bg-high text-base shadow-sm hover:border-pos-bar/70 focus-visible:border-cta focus-visible:shadow-[0_0_0_3px_var(--cta-soft)]" : "h-12 text-base"} /></Field>
       ) : null}
       {draft.method.kind === "khata" && onCustomer && (khataBlocked || changingCustomer) ? (
         <div className="space-y-2 rounded-lg bg-warning-soft/50 p-3">
@@ -271,8 +286,8 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
           panel: <ChargeControl label="Service charge" state={service} netMinor={net} currency={currency} busy={busy} onApply={(x) => onCharges!(serviceChargeFields(x))} onRemove={() => onCharges!(serviceChargeFields({ mode: "percent", value: 0 }))} /> } : null}
         deliveryRow={showDelivery && delivery ? { summary: delivery.value > 0 ? formatMoney(chargeAmount(delivery, net), currency) : "None",
           panel: <ChargeControl label="Delivery charge" state={delivery} netMinor={net} currency={currency} busy={busy} onApply={(x) => onCharges!(deliveryChargeFields(x))} onRemove={() => onCharges!(deliveryChargeFields({ mode: "fixed", value: 0 }))} /> } : null}
-        tip={showTip ? { value: tip, panel: <div className="flex flex-wrap gap-2"><MoneyInput value={tip} onChange={setTip} className="h-12 w-40" aria-label="Tip amount" />{[0, 5000, 10000, 20000].map((v) => <button key={v} onClick={() => setTip(v)} className={cn("min-h-12 rounded-lg border px-4 text-sm", tip === v ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>{v ? formatMoney(v, currency) : "None"}</button>)}</div> } : null}
-        split={showSplit ? <SplitBillPanel remainingMinor={remaining} methods={active} currency={currency} offline={status === "offline"} host={cart.customer && !cart.customer.is_walk_in ? cart.customer : null} onApply={takeSplitRows} /> : null}
+        tip={showTip ? { value: tip, panel: <div className="flex flex-wrap items-end gap-2.5"><label className="flex flex-col gap-1.5"><span className={SIMPLE_LABEL}>Tip</span><MoneyInput large value={tip} onChange={setTip} className={cn(SIMPLE_MONEY, "w-44")} aria-label="Tip amount" /></label>{[0, 5000, 10000, 20000].map((v) => <button key={v} type="button" onClick={() => setTip(v)} className={cn(simpleKey(tip === v), "min-h-14")}>{v ? formatMoney(v, currency) : "No tip"}</button>)}</div> } : null}
+        split={showSplit ? <SplitBillPanel simple remainingMinor={remaining} methods={active} currency={currency} offline={status === "offline"} host={cart.customer && !cart.customer.is_walk_in ? cart.customer : null} onApply={takeSplitRows} /> : null}
         splits={splits.length ? (
           <ul className="space-y-1 border-t pt-3 text-sm">
             {splits.map((x, i) => <li key={i} className="flex items-center justify-between"><span>{x.method.name}{x.payer ? ` · ${x.payer.name}` : ""}{x.reference ? ` · ${x.reference}` : ""}</span><span className="flex items-center gap-2 tabular">{formatMoney(x.amount_minor, currency)}<button onClick={() => setSplits(splits.filter((_, j) => j !== i))} aria-label="Remove"><Trash2 className="h-4 w-4 text-danger" /></button></span></li>)}
@@ -458,6 +473,11 @@ function methodTileIcon(m: PaymentMethod, i: number): { icon: React.ReactNode; t
   }
 }
 
+/** Simple payment page: field label, tall money field, and a cash key or tip key (picked one in the bar's navy). */
+const SIMPLE_LABEL = "text-xs font-bold uppercase tracking-wide text-fg-secondary";
+const SIMPLE_MONEY = "h-14 rounded-2xl border-2 border-pos-bar/40 bg-high text-xl font-bold shadow-sm hover:border-pos-bar/70 focus-visible:border-cta focus-visible:shadow-[0_0_0_3px_var(--cta-soft)]";
+const simpleKey = (on: boolean) => cn("flex min-h-12 items-center rounded-2xl border-2 px-4 text-sm font-bold tabular transition", on ? "border-pos-bar bg-pos-bar text-white shadow-sm" : "border-pos-bar/30 bg-high text-fg hover:border-pos-bar/60 hover:bg-primary-soft/40");
+
 /** One card row of the simple payment page: Discount or Service charge, with its value and an Add button that opens it. */
 function SimplePayRow({ icon, tint, title, summary, open, onToggle, children }: { icon: React.ReactNode; tint: string; title: string; summary?: string; open: boolean; onToggle: () => void; children: React.ReactNode }) {
   return (
@@ -543,9 +563,13 @@ function SimplePayPage(p: SimplePayPageProps) {
             {p.linked}
             {p.methodBox}
             {p.split ? (
-              <div>
-                <button type="button" aria-expanded={openRow === "split"} onClick={() => toggleRow("split")} className="min-h-11 rounded-xl border border-pos-bar bg-high px-4 text-sm font-semibold text-primary-ink hover:bg-primary-soft">Split payment</button>
-                {openRow === "split" ? <div className="pt-3">{p.split}</div> : null}
+              <div className={cn("rounded-[18px] border transition", openRow === "split" ? "border-violet-300 bg-violet-50/60" : "border-border bg-page")}>
+                <button type="button" aria-expanded={openRow === "split"} onClick={() => toggleRow("split")} className="flex min-h-16 w-full items-center gap-3 rounded-[18px] px-4 text-left hover:bg-violet-50/80">
+                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-100 text-violet-800"><Users className="h-5 w-5" /></span>
+                  <span className="flex min-w-0 flex-col"><span className="text-base font-bold">Split payment</span><span className="text-xs text-fg-secondary">Several people, one bill: each pays their part their own way.</span></span>
+                  <span className={cn("ml-auto flex min-h-10 shrink-0 items-center gap-1 rounded-xl px-4 text-sm font-semibold", openRow === "split" ? "bg-violet-700 text-white" : "border border-violet-300 bg-high text-violet-800")}>{openRow === "split" ? "Close" : "Split"}<ChevronDown className={cn("h-4 w-4 transition", openRow === "split" && "rotate-180")} /></span>
+                </button>
+                {openRow === "split" ? <div className="px-4 pb-4">{p.split}</div> : null}
               </div>
             ) : null}
           </section>
