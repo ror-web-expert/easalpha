@@ -19,15 +19,16 @@ export const GUIDE_KINDS: { kind: GuideKind; title: string; text: string; cta: s
 const D1 = "2026-10-17";
 const D2 = "2026-12-05";
 const D3 = "2026-12-06";
+const D4 = "2026-12-22";
 
 export const GUIDES: Guide[] = [
   { kind: "topic", updated: D1, slug: "restaurant-pos-pakistan", nav: "Restaurant POS in Pakistan", title: "Restaurant POS for Pakistan", short: "FBR and PRA invoices, JazzCash and EasyPaisa, Urdu receipts, khata and a till that runs through load-shedding." },
   { kind: "topic", updated: D1, slug: "fbr-pos-integration", nav: "FBR and PRA e-invoicing", title: "FBR POS integration", short: "Fiscal invoice numbers and QR codes on every receipt, queued when the internet is down, for FBR, PRA, SRB, KPRA and BRA." },
-  { kind: "topic", updated: D1, slug: "offline-pos-system", nav: "Offline POS system", title: "Offline POS system", short: "What the till does with no internet, how the queue syncs in order, and what Needs Attention catches." },
+  { kind: "topic", updated: D4, slug: "offline-pos-system", nav: "Offline POS system", title: "Offline POS system", short: "What the till does with no internet, how the queue syncs in order, and what Needs Attention catches." },
   { kind: "topic", updated: D1, slug: "kitchen-display-system", nav: "Kitchen display system", title: "Kitchen display system", short: "Tickets per station with timers, bump and alerts, plus the token screen guests watch." },
   { kind: "topic", updated: D1, slug: "restaurant-inventory-software", nav: "Restaurant inventory software", title: "Restaurant inventory software", short: "Recipes that deduct stock on completion, actual vs theoretical, COGS and demand buckets that say what to order." },
 
-  { kind: "type", updated: D2, slug: "cafe-pos-system", nav: "Cafe and coffee shop POS", title: "Cafe POS system", short: "Fast counter service with sizes and add-ons, loyalty and vouchers, QR table ordering and a till that never waits for the internet." },
+  { kind: "type", updated: D4, slug: "cafe-pos-system", nav: "Cafe and coffee shop POS", title: "Cafe POS system", short: "Fast counter service with sizes and add-ons, loyalty and vouchers, QR table ordering and a till that never waits for the internet." },
   { kind: "type", updated: D2, slug: "fast-food-pos-system", nav: "Fast food POS", title: "Fast food POS system", short: "Deals with choices, a token screen, kitchen stations with timers, riders and Foodpanda orders on one till." },
   { kind: "type", updated: D2, slug: "bakery-pos-system", nav: "Bakery POS", title: "Bakery POS system", short: "Barcodes and scale labels by weight or price, label printing, production batches, expiry dates and waste you can count." },
   { kind: "type", updated: D2, slug: "canteen-management-system", nav: "Canteen management system", title: "Canteen management system", short: "Fingerprint kiosks, one meal per worker per session, company subsidy and meals deducted from payroll." },
@@ -42,7 +43,7 @@ export const GUIDES: Guide[] = [
   { kind: "feature", updated: D3, slug: "customer-khata-app", nav: "Customer khata", title: "Customer khata for restaurants", short: "Orders on account, credit limits, payments received, aging and an automatic WhatsApp balance message." },
   { kind: "feature", updated: D3, slug: "whatsapp-receipts", nav: "WhatsApp receipts", title: "WhatsApp receipts and alerts", short: "Receipts, khata balances, statements and alerts on WhatsApp from the restaurant's own number, linked by scanning a QR code." },
   { kind: "feature", updated: D3, slug: "restaurant-accounting-software", nav: "Restaurant accounting", title: "Restaurant accounting software", short: "Double-entry books fed by the till: chart of accounts, journal vouchers, trial balance, balance sheet and profit and loss." },
-  { kind: "feature", updated: D3, slug: "restaurant-payroll-software", nav: "Attendance and payroll", title: "Restaurant payroll software", short: "Fingerprint attendance, salary components, advances, absence deductions and tips shared to staff in the monthly run." },
+  { kind: "feature", updated: D4, slug: "restaurant-payroll-software", nav: "Attendance and payroll", title: "Restaurant payroll software", short: "Fingerprint attendance, salary components, advances, absence deductions and tips shared to staff in the monthly run." },
   { kind: "feature", updated: D3, slug: "multi-branch-restaurant-pos", nav: "Multi-branch POS", title: "Multi-branch restaurant POS", short: "Up to 20 branches in one account: staff limited to their branches, stock per branch, reports side by side and alerts on your phone." },
   { kind: "feature", updated: D3, slug: "table-management-system", nav: "Tables and reservations", title: "Table management system", short: "Floors and tables with QR cards, running bills, call-waiter requests, service charge and reservations with deposits and reminders." },
 
@@ -56,7 +57,7 @@ export const GUIDES: Guide[] = [
   { kind: "compare", updated: D3, slug: "toast-alternative", nav: "Toast alternative", title: "Toast alternative", short: "Where EasAlpha and Toast differ: offline selling, hardware lock-in, payment processing, contracts and price outside the US." },
   { kind: "compare", updated: D3, slug: "square-for-restaurants-alternative", nav: "Square for Restaurants alternative", title: "Square for Restaurants alternative", short: "EasAlpha beside Square for Restaurants: inventory with recipes, accounts, payroll, offline mode and where each fits." },
   { kind: "compare", updated: D3, slug: "loyverse-alternative", nav: "Loyverse alternative", title: "Loyverse alternative", short: "When a free POS stops being enough: recipes, kitchen stations, khata, tax invoices and accounts beside Loyverse." },
-  { kind: "compare", updated: D3, slug: "restaurant-food-cost-formula", nav: "Food cost formula", title: "Restaurant food cost formula", short: "How to work out food cost percent per dish and for the month, with worked examples in rupees and dollars." },
+  { kind: "compare", updated: D4, slug: "restaurant-food-cost-formula", nav: "Food cost formula", title: "Restaurant food cost formula", short: "How to work out food cost percent per dish and for the month, with worked examples in rupees and dollars." },
   { kind: "compare", updated: D3, slug: "how-to-choose-a-restaurant-pos", nav: "How to choose a restaurant POS", title: "How to choose a restaurant POS", short: "A checklist of 25 questions to ask any POS vendor before you sign, from offline mode to data export." },
 ];
 

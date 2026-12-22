@@ -21,6 +21,7 @@ const FAQ = [
   { q: "Should food cost use sales before or after tax?", a: "Before tax. Sales tax is collected for the government and is not your revenue, so dividing by a price that includes it makes food cost look lower than it is. Use the price after discounts if you want the percentage you really earned." },
   { q: "What is the difference between actual and theoretical food cost?", a: "Theoretical food cost is what the recipes say the dishes you sold should have used. Actual food cost is what really left the stores, from stock counts and purchases. The gap is waste, over-portioning, theft, unrecorded staff meals, wrong recipes or count errors." },
   { q: "How often should I count stock to work out food cost?", a: "At least once at the start and end of each period you report on, usually monthly. Weekly counts of the expensive items, such as meat, oil and dairy, find problems much sooner." },
+  { q: "How do I work out the cost per serving of a dish cooked in a batch?", a: "Add up everything that goes into the pot at the price you last paid, including gas, then divide by the number of plates the pot really gives at your portion size. One pot of biryani costing Rs 4,520 that serves 12 plates costs Rs 377 a plate. The free food cost calculator on this site does the arithmetic." },
 ];
 
 const FORMULAS = [
@@ -36,6 +37,19 @@ const KARAHI: [string, string, string, string][] = [
   ["Cooking oil", "100 ml", "Rs 560/litre", "Rs 56"],
   ["Ginger, garlic and green chilli", "60 g", "Rs 600/kg", "Rs 36"],
   ["Spices and salt", "one portion", "from the spice recipe", "Rs 25"],
+];
+
+/** A pot of chicken biryani cooked as one batch of 12 plates (example prices), for the step-by-step example. */
+const BIRYANI: [string, string][] = [
+  ["Chicken, 3 kg at Rs 720/kg", "Rs 2,160"],
+  ["Basmati rice, 2.5 kg at Rs 400/kg", "Rs 1,000"],
+  ["Yoghurt, 1 kg at Rs 300/kg", "Rs 300"],
+  ["Onions, 1.5 kg at Rs 120/kg", "Rs 180"],
+  ["Tomatoes, 1 kg at Rs 160/kg", "Rs 160"],
+  ["Cooking oil, 500 ml at Rs 560/litre", "Rs 280"],
+  ["Ginger, garlic, green chilli, mint and coriander", "Rs 170"],
+  ["Spices, salt and food colour", "Rs 150"],
+  ["Gas for the pot", "Rs 120"],
 ];
 
 const LATTE: [string, string, string, string][] = [
@@ -162,6 +176,41 @@ export default function RestaurantFoodCostFormulaPage() {
       </Section>
 
       <Section>
+        <SectionHeading align="left" eyebrow="Worked example" title="The food cost formula step by step, for a dish cooked in a batch" />
+        <GuideText className="mx-0 mt-8">
+          <p>Karahi and lattes are made one at a time, but biryani, nihari, haleem and daal are cooked in a pot and served in plates. For those the question is the cost per serving, and the formula has one extra step: divide the batch by the number of plates it really gives. Here is one pot of chicken biryani, with example prices; put your own in the <Link href="/food-cost-calculator" className={GUIDE_LINK}>food cost calculator</Link> and it does the arithmetic below for you.</p>
+          <h3>Step 1: add up the batch</h3>
+          <p>List everything that goes into the pot, at the price you last paid per unit, and multiply out each line.</p>
+        </GuideText>
+        <Reveal className="mt-8 overflow-x-auto rounded-[20px] border border-[#E6EBF2] bg-white">
+          <table className="w-full min-w-[480px] text-left text-[15px] leading-relaxed">
+            <caption className="px-5 pt-4 text-left font-bold text-[#0B1F3A]">One pot of chicken biryani, 12 plates (example prices)</caption>
+            <thead className="text-[#0B1F3A]"><tr><th scope="col" className="px-5 py-3 font-bold">Ingredient</th><th scope="col" className="px-5 py-3 text-right font-bold">Cost</th></tr></thead>
+            <tbody>
+              {BIRYANI.map(([a, b]) => (
+                <tr key={a} className="border-t border-[#E6EBF2] text-slate-700"><th scope="row" className="px-5 py-3 font-medium">{a}</th><td className="px-5 py-3 text-right">{b}</td></tr>
+              ))}
+              <tr className="border-t-2 border-[#0B1F3A]/20 bg-[#F4F7FB] font-semibold text-[#0B1F3A]"><th scope="row" className="px-5 py-3">Batch cost</th><td className="px-5 py-3 text-right">Rs 4,520</td></tr>
+            </tbody>
+          </table>
+        </Reveal>
+        <GuideText className="mx-0 mt-8">
+          <h3>Step 2: cost per serving</h3>
+          <p>Count the plates the pot actually gives at your portion size, not the number in the recipe book. Say it is 12.</p>
+          <p><strong>Cost per serving = batch cost ÷ servings = Rs 4,520 ÷ 12 = Rs 377</strong></p>
+          <h3>Step 3: food cost percent at today&apos;s price</h3>
+          <p>The plate sells for Rs 950 before sales tax.</p>
+          <p><strong>Food cost % = cost per serving ÷ selling price × 100 = 377 ÷ 950 × 100 = 39.7%</strong></p>
+          <h3>Step 4: the price a target would need</h3>
+          <p>If the target for this menu is 33%, run the formula backwards.</p>
+          <p><strong>Suggested price = cost per serving ÷ target = Rs 377 ÷ 0.33 = Rs 1,142</strong>, so about Rs 1,150 before tax. The other way to close the gap is the pot itself: a 13th plate from the same ingredients takes the cost per serving to Rs 348 and the food cost at Rs 950 to 36.6%.</p>
+          <h3>Step 5: check it against the month</h3>
+          <p>A plate cost is a theory. Multiply it by the plates sold, add the other dishes, and compare the total with what the stock formula in Step 3 above says the kitchen really used. If biryani sells 600 plates and the theory says Rs 226,200 of ingredients, but chicken and rice are leaving the stores faster than that, the pot is giving fewer plates than you think, or the portions have grown.</p>
+          <p>The <Link href="/food-cost-calculator" className={GUIDE_LINK}>food cost calculator</Link> takes a list of ingredient costs, the number of servings, the menu price and a target percent, and returns the cost per serving, the food cost percent and the suggested price, with nothing to sign up for.</p>
+        </GuideText>
+      </Section>
+
+      <Section tone="tint">
         <div className="grid gap-10 lg:grid-cols-[1fr_1.6fr]">
           <SectionHeading align="left" eyebrow="Questions" title="About food cost" text="Formulas, targets, tax and counting." />
           <FaqList items={FAQ} />

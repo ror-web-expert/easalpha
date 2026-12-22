@@ -22,6 +22,8 @@ const FAQ = [
   { q: "How are tips shared?", a: "Tips are taken at payment and held as Tips Payable, not as your income. In the monthly run the tips for the month are shared equally among the employees marked as sharing tips, and the share shows on each payslip." },
   { q: "Which plan has payroll?", a: "Attendance and payroll are on the Business plan, Rs 8,999 or $69 a month. Every plan starts with a 40-day free trial on Business, with no card, so you can run a month of attendance before you decide." },
   { q: "Does it calculate income tax on salaries?", a: "There is no built-in tax table. If you withhold tax or social security, add it as a deduction component on the employee, as a fixed amount or a percent of the base salary, and it comes off every payslip." },
+  { q: "Can staff download a salary slip?", a: "The payslips of a run download as one PDF from Run Payroll, and each employee's statement, with what they earned, what they were paid and their advances, downloads as a PDF from Employee Statement. When a salary, a wage or an advance is paid, the employee gets the amounts on WhatsApp, and the statement can be sent to them on WhatsApp too. There is no separate salary app for staff to install." },
+  { q: "Is this a restaurant payroll system or just a salary calculator?", a: "A payroll system: employees with their components and pay frequency, attendance with rules, leave and holidays, advances with recovery, commission and tips, the monthly run with payslips, wages for daily and weekly staff, statements, a payroll ledger and reports, and the postings into the books as salary expenses." },
 ];
 
 const POINTS = [
@@ -123,6 +125,21 @@ export default function RestaurantPayrollSoftwarePage() {
       </Section>
 
       <Section tone="tint">
+        <SectionHeading align="left" eyebrow="Salary slips" title="Payslips, statements and the salary slip download" />
+        <GuideText className="mx-0 mt-8">
+          <p>Payroll software for restaurants is judged on the first of the month, when a cook asks why the net is what it is. In EasAlpha every payslip opens into its breakdown: the divisor and daily rate, days lost to absence or unpaid leave, overtime minutes, each earning and deduction component, late and half-day fines with the rule that caused them, the tip share, commission and the advance instalment recovered. The manager and the employee look at the same numbers.</p>
+          <h3>Salary slip download</h3>
+          <p>From Run Payroll, the month&apos;s payslips download as one PDF with gross, deductions, advance recovered and net per employee, for the file or the accountant. Each employee&apos;s page has a Payslips tab with every month they have been paid.</p>
+          <h3>The employee statement</h3>
+          <p>Employee Statement shows one person&apos;s account: what they earned, what they were actually paid, the advances they took and the balance owed to them or by them. It downloads as a PDF and can be sent to the employee on WhatsApp from the same screen.</p>
+          <h3>Pay on WhatsApp, no separate salary app</h3>
+          <p>When a salary, a wage or an advance is paid, the employee gets a WhatsApp message with the amounts from the restaurant&apos;s own number. Staff do not install anything: a restaurant salary app they would have to learn is one more thing on a waiter&apos;s phone, and WhatsApp is already there. Each message type has its own switch, and an employee can opt out. The <Link href="/whatsapp-receipts" className={GUIDE_LINK}>WhatsApp guide</Link> explains how the number is linked.</p>
+          <h3>Where the restaurant payroll system fits</h3>
+          <p>Payroll is one module of the same account as the till, so the pieces that usually live in three places are in one: attendance marks under Payroll, orders on the till that earn commission, tips taken at payment and held as Tips Payable, and the salary expense posted into the books when the run is paid. Reports show staff cost by month and by department beside sales, so a rota decision can be made with both numbers on the screen.</p>
+        </GuideText>
+      </Section>
+
+      <Section>
         <div className="grid gap-10 lg:grid-cols-[1fr_1.6fr]">
           <SectionHeading align="left" eyebrow="Questions" title="About payroll and attendance" text="Attendance, deductions, wages, tips and plans." />
           <FaqList items={FAQ} />

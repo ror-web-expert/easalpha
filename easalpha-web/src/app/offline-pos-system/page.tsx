@@ -20,6 +20,11 @@ const FAQ = [
   { q: "What if the power cuts in the middle of an order?", a: "Every action is written to the till's local database as it happens, in under a tenth of a second, so the open order is there when the PC comes back. On a bare desktop the order reopens where it was." },
   { q: "Does the kitchen display work during an outage?", a: "The kitchen screen needs the connection to the server today, so stations fall back to printed kitchen tickets from the till's own printer. The order-taker tablet also needs the connection; floor staff take orders at the till until it returns." },
   { q: "How do I know what is still waiting to sync?", a: "The till shows Online, Offline or Syncing in its top bar with the number of records waiting. Anything the server rejects when it arrives goes to a Needs Attention list in the admin panel with the reason, so the owner can clear each one." },
+  { q: "Is there a POS system that works without internet at all?", a: "Yes. EasAlpha's desktop till is built to sell with no internet as its normal state: it keeps the menu, prices, staff PINs, tables and open orders on the PC, takes orders and cash, prints receipts and kitchen tickets, and closes the shift. It only needs a connection now and then to sync, and when it has one it uses it." },
+  { q: "What is an offline POS terminal, and do I need special hardware?", a: "An offline POS terminal is any counter machine that keeps selling when the line drops. With EasAlpha that is a Windows, Linux or Mac PC or touch terminal you already own, running the desktop till with a USB or network receipt printer and a cash drawer. There is no special terminal to buy and no licence per device." },
+  { q: "Is offline POS software different from a cloud POS with an offline mode?", a: "In practice, yes. A cloud POS with an offline mode caches a few sales and often blocks payments, printing or the shift close until the server answers. Offline POS software saves everything on the device first, online or not, and treats the server as something it syncs with. EasAlpha works the second way, on every plan including Starter." },
+  { q: "What should an offline point of sale system still do during an outage?", a: "Take orders of every type, take cash and record card payments made on the bank's machine, print receipts and kitchen tickets, open and close shifts, apply discounts and voids with a manager PIN, and keep numbering orders without gaps. Then it should sync in order, once, and show a list of anything the server could not accept. That is the list this page is built around." },
+  { q: "Which restaurant POS systems work offline?", a: "Most cloud systems describe some offline mode; the question is what is in it. Ask any vendor what works with the line down for a full shift: payments, printing, kitchen tickets, the shift close, two tills at once, and what happens to the data when a retry is interrupted. EasAlpha's answers are on this page, and the buying checklist in our guide to choosing a restaurant POS has the questions to put to everyone else." },
 ];
 
 const OFFLINE = [
@@ -82,6 +87,28 @@ export default function OfflinePosSystemPage() {
       </Section>
 
       <Section>
+        <SectionHeading align="left" eyebrow="Plain answers" title="POS without internet: the questions people type into Google" />
+        <GuideText className="mx-0 mt-8">
+          <h3>A POS system without internet</h3>
+          <p>Most restaurants in Pakistan lose the connection several times a week, through load-shedding, a cut cable or a shared building line. A POS system without internet is one that does not notice: the till keeps the menu, prices, staff PINs, tables and open orders on the PC and sells from there. EasAlpha&apos;s desktop till works that way on every plan.</p>
+          <h3>An offline POS terminal</h3>
+          <p>You do not need a special terminal. The offline POS terminal is the Windows, Linux or Mac PC or touch screen already on the counter, with the desktop till installed from the <Link href="/download" className={GUIDE_LINK}>download page</Link>, a USB or network receipt printer and a cash drawer. A second till on the same counter runs the same way and numbers its own orders.</p>
+          <h3>Offline POS software, not a cloud POS with a cache</h3>
+          <p>The difference is where the sale is saved first. Offline POS software writes every order, payment, void and shift event to the device before anything else, online or not, and syncs later in order. A cloud POS with an offline mode usually caches a few sales and waits for the server before it will take a payment, print, or close the shift. Ask which one you are being sold.</p>
+          <h3>What an offline point of sale system has to cover</h3>
+          <ul>
+            <li>Orders of every type, with discounts, voids and price overrides behind a manager PIN.</li>
+            <li>Cash and khata payments, and card payments taken on the bank&apos;s machine and recorded on the till.</li>
+            <li>Receipts and kitchen tickets on local printers, and the cash drawer.</li>
+            <li>Shift open and close with the Z report for that till, and today&apos;s report.</li>
+            <li>Two or more tills at once, each numbering its own orders, with no duplicates after the sync.</li>
+          </ul>
+          <h3>Which restaurant POS systems work offline?</h3>
+          <p>Almost every vendor says theirs does. The useful question is what still works with the line down for a whole Friday night shift. The six parts above are the test, and the <Link href="/how-to-choose-a-restaurant-pos" className={GUIDE_LINK}>guide to choosing a restaurant POS</Link> turns them into questions to put to any vendor. A <Link href="/food-truck-pos" className={GUIDE_LINK}>food truck</Link> or a stall at a food street, which may never have a stable line, needs the same answers more than anyone.</p>
+        </GuideText>
+      </Section>
+
+      <Section tone="tint">
         <div className="grid gap-10 lg:grid-cols-[1fr_1.6fr]">
           <SectionHeading align="left" eyebrow="Questions" title="About working offline" text="What works, what waits, and how you know." />
           <FaqList items={FAQ} />
