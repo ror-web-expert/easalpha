@@ -81,6 +81,7 @@ export default function JuiceShopPosPage() {
       <Section tone="tint">
         <SectionHeading align="left" eyebrow="Running it" title="Opening a juice or ice cream shop on EasAlpha" />
         <GuideText className="mx-0 mt-8">
+          <p>A parlour that is mostly ice cream, with tubs by weight and a freezer to cost, has its own page: the <Link href="/ice-cream-shop-pos" className={GUIDE_LINK}>ice cream shop POS guide</Link>.</p>
           <h3>1. Menu with sizes and add-ons</h3>
           <p>Import the menu from a spreadsheet or type it in. Add glass sizes or scoop counts as variants, then an add-on group for extras and a required group for cone or cup. A summer menu or a winter menu of hot drinks and soups can be set to show on certain days and times.</p>
           <h3>2. Recipes for the fruit</h3>

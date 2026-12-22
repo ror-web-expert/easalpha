@@ -62,7 +62,7 @@ export default function RestaurantPosIslamabadPage() {
           <h3>Islamabad Capital Territory</h3>
           <p>Islamabad is not part of a province, so sales tax on services there falls under the Islamabad Capital Territory (Tax on Services) Ordinance, 2001, which FBR administers and publishes on its website. According to a ProPakistani report of 2 July 2025, from 1 July 2025 restaurants in Islamabad charge 5% on bills paid by debit or credit card or QR code, without input tax adjustment, and 15% on bills paid in cash.</p>
           <h3>Rawalpindi, in Punjab</h3>
-          <p>Rawalpindi is in Punjab, so its restaurants deal with the Punjab Revenue Authority. Reports of 1 July 2026 put the Punjab rate at 8% for card, wallet and QR payments and 16% for cash, under the Punjab Finance Act 2026. Our <Link href="/restaurant-pos-lahore" className={GUIDE_LINK}>Lahore page</Link> covers PRA in more detail.</p>
+          <p>Rawalpindi is in Punjab, so its restaurants deal with the Punjab Revenue Authority. Reports of 1 July 2026 put the Punjab rate at 8% for card, wallet and QR payments and 16% for cash, under the Punjab Finance Act 2026. Our <Link href="/restaurant-pos-lahore" className={GUIDE_LINK}>Lahore page</Link> covers PRA in more detail, and the <Link href="/restaurant-pos-rawalpindi" className={GUIDE_LINK}>Rawalpindi page</Link> looks at the twin cities from the Punjab side.</p>
           <p><strong>Rates change with the federal and provincial budgets, so check the current rate with FBR, PRA or your tax adviser before you set them up.</strong> The sources are at the end of this page.</p>
           <h3>How EasAlpha handles a twin-city business</h3>
           <ul>

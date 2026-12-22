@@ -65,6 +65,10 @@ export const GUIDE_SLUGS = [
   "best-restaurant-pos-pakistan", "restaurant-pos-lahore", "restaurant-pos-karachi", "restaurant-pos-islamabad",
   "restaurant-pos-peshawar", "toast-alternative", "square-for-restaurants-alternative", "loyverse-alternative",
   "restaurant-food-cost-formula", "how-to-choose-a-restaurant-pos",
+  "kitchen-order-ticket-system", "restaurant-epos-system", "ice-cream-shop-pos", "food-truck-pos",
+  "restaurant-pos-faisalabad", "restaurant-pos-rawalpindi", "restaurant-pos-multan", "restaurant-pos-gujranwala",
+  "restaurant-pos-sialkot", "restaurant-pos-hyderabad", "foodics-alternative", "odoo-pos-alternative",
+  "petpooja-alternative", "food-cost-calculator",
 ];
 const PUBLIC_PAGES = `/(features|pricing|download|contact|privacy|terms|signup|guides|setup-guide|${GUIDE_SLUGS.join("|")})`;
 const PUBLIC_HEADERS = [

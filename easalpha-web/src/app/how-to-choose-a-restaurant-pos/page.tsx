@@ -105,7 +105,7 @@ export default function HowToChooseRestaurantPosPage() {
         <SectionHeading align="left" eyebrow="Using the list" title="Turn the answers into a decision" />
         <GuideText className="mx-0 mt-8">
           <p>Mark each question as must-have, nice to have or not needed for your restaurant, before you hear any answers. A food cart does not need table plans; a 20-table restaurant does. Then score each vendor only on your must-haves, and test the top two in a trial during a real service. Ask for the contract and price list in writing, and read the cancellation clause before the feature list.</p>
-          <p>If two systems tie, choose the one that keeps selling when the internet drops and lets you take your data with you. Those two answers matter most on your worst day.</p>
+          <p>If two systems tie, choose the one that keeps selling when the internet drops and lets you take your data with you. Those two answers matter most on your worst day. For worked examples of the list applied to one vendor at a time, see our comparisons with <Link href="/foodics-alternative" className={GUIDE_LINK}>Foodics</Link>, <Link href="/odoo-pos-alternative" className={GUIDE_LINK}>Odoo POS</Link> and <Link href="/petpooja-alternative" className={GUIDE_LINK}>Petpooja</Link>, each with sources.</p>
         </GuideText>
       </Section>
 

@@ -200,7 +200,7 @@ export default function RestaurantFoodCostFormulaPage() {
           <p><strong>Cost per serving = batch cost ÷ servings = Rs 4,520 ÷ 12 = Rs 377</strong></p>
           <h3>Step 3: food cost percent at today&apos;s price</h3>
           <p>The plate sells for Rs 950 before sales tax.</p>
-          <p><strong>Food cost % = cost per serving ÷ selling price × 100 = 377 ÷ 950 × 100 = 39.7%</strong></p>
+          <p><strong>Food cost % = cost per serving ÷ selling price × 100 = 377 ÷ 950 × 100 = 39.7%</strong> (39.6% if you keep the unrounded Rs 376.67, which is what the calculator shows)</p>
           <h3>Step 4: the price a target would need</h3>
           <p>If the target for this menu is 33%, run the formula backwards.</p>
           <p><strong>Suggested price = cost per serving ÷ target = Rs 377 ÷ 0.33 = Rs 1,142</strong>, so about Rs 1,150 before tax. The other way to close the gap is the pot itself: a 13th plate from the same ingredients takes the cost per serving to Rs 348 and the food cost at Rs 950 to 36.6%.</p>

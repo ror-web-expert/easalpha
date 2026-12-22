@@ -60,7 +60,7 @@ export default function RestaurantPosKarachiPage() {
         <SectionHeading align="left" eyebrow="Sindh Revenue Board" title="SRB sales tax on restaurant services" />
         <GuideText className="mx-0 mt-8">
           <p>Sindh taxes restaurant services under its own sales tax on services law, administered by the SRB, not FBR. As reported by Profit and Business Recorder in July 2025, restaurants in Sindh charge 15% on a bill paid in cash and a reduced 8% when the guest pays by debit or credit card, mobile wallet or QR code. The same reports say SRB has given some restaurants, whose POS is integrated with its system, permission to keep charging the full rate on digital payments. The sources are at the end of this page. <strong>Rates and permissions change, so check the current rate with SRB or your tax adviser before you set it up.</strong></p>
-          <p>Whatever applies to your outlet, the till has to hold the right rates and the invoice has to reach SRB. A cashier should not have to work out tax by hand during a rush.</p>
+          <p>Whatever applies to your outlet, the till has to hold the right rates and the invoice has to reach SRB. A cashier should not have to work out tax by hand during a rush. The same SRB rules apply in <Link href="/restaurant-pos-hyderabad" className={GUIDE_LINK}>Hyderabad</Link>, which has its own page.</p>
           <h3>How EasAlpha handles it</h3>
           <ul>
             <li><strong>The rates you need, picked per order.</strong> Add a cash rate and a card rate, or a single rate if that is what applies to you. The cashier picks the rate for each order, or No Tax, and a rate tied to a payment account is only offered when that payment is chosen.</li>

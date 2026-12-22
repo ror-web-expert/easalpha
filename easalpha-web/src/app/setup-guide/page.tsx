@@ -14,7 +14,7 @@ import { GuideSectionBlock, SETUP_SECTIONS } from "@/components/site/setup-guide
 
 export const metadata: Metadata = pageMetadata({
   title: "EasAlpha setup guide - every screen, step by step",
-  description: "Set up EasAlpha in an afternoon: store, menu, tax, payments, staff PINs, tables, tills and printer, khata, stock and WhatsApp. Short steps, a screenshot for every screen.",
+  description: "Set up EasAlpha in an afternoon: store, menu, tax, payments, staff PINs, tables, tills and printer, khata, stock and WhatsApp. A screenshot for every screen.",
   path: "/setup-guide",
 });
 
