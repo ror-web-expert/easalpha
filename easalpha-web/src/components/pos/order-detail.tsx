@@ -30,10 +30,21 @@ export interface OrderDetailProps {
   currency?: string; day: string; thresholds?: AgeThresholds; now?: number;
   loadingLines?: boolean;
   className?: string;
+  /** Colour scheme of the action row (design review, 23 Dec 2026): "arfa" copies the ArfaPOS fills, "calm" keeps colour for Cancel and Complete only, "navy" tints the rest in EasAlpha's navy. */
+  palette?: Palette;
 }
 
+export type Palette = "arfa" | "calm" | "navy";
+export const PALETTE_KEY = "easalpha.pos.palette";
+export function readPalette(): Palette { try { const v = localStorage.getItem(PALETTE_KEY); return v === "calm" || v === "navy" ? v : "arfa"; } catch { return "arfa"; } }
+const PALETTES: Record<Palette, { print: string; token: string; takeaway: string; delivery: string; reopenOn: string; reopenOff: string; cancel: string; complete: string; addItems: string; takePayment: string; tileTotal: string; icon: Partial<Record<"print" | "token" | "takeaway" | "delivery" | "reopen", string>> }> = {
+  arfa: { print: "bg-info text-white", token: "bg-danger text-white", takeaway: "bg-cta text-white", delivery: "bg-info text-white", reopenOn: "bg-info text-white", reopenOff: "bg-slate-400 text-white", cancel: "bg-red-800 text-white", complete: "bg-success text-white", addItems: "bg-cta text-white", takePayment: "bg-pos-bar text-white", tileTotal: "bg-pos-bar text-white", icon: {} },
+  calm: { print: "border border-border-strong bg-high text-fg hover:bg-muted", token: "border border-border-strong bg-high text-fg hover:bg-muted", takeaway: "border border-border-strong bg-high text-fg hover:bg-muted", delivery: "border border-border-strong bg-high text-fg hover:bg-muted", reopenOn: "border border-border-strong bg-high text-fg hover:bg-muted", reopenOff: "border border-border bg-high text-fg", cancel: "bg-red-800 text-white", complete: "bg-success text-white", addItems: "border-2 border-cta bg-high text-cta-ink hover:bg-cta-soft", takePayment: "bg-pos-bar text-white", tileTotal: "bg-page text-fg", icon: { print: "text-info", token: "text-danger", takeaway: "text-cta", delivery: "text-info", reopen: "text-fg-muted" } },
+  navy: { print: "bg-primary-soft text-primary-ink hover:brightness-95", token: "bg-primary-soft text-primary-ink hover:brightness-95", takeaway: "bg-primary-soft text-primary-ink hover:brightness-95", delivery: "bg-primary-soft text-primary-ink hover:brightness-95", reopenOn: "bg-primary-soft text-primary-ink hover:brightness-95", reopenOff: "bg-muted text-fg-muted", cancel: "bg-red-800 text-white", complete: "bg-success text-white", addItems: "bg-cta text-white", takePayment: "bg-pos-bar text-white", tileTotal: "bg-pos-bar text-white", icon: {} },
+};
+
 /** A main action with a small arrow beside it that opens two more (Print and Token). */
-function SplitButton({ icon: Icon, label, tone, onMain, items, disabled, hint, busy, testId }: { icon: LucideIcon; label: string; tone: string; onMain: () => void | Promise<unknown>; items: { label: string; onSelect: () => void; disabled?: boolean; hint?: string }[]; disabled?: boolean; hint?: string; busy?: boolean; testId: string }) {
+function SplitButton({ icon: Icon, label, tone, iconClass, onMain, items, disabled, hint, busy, testId }: { icon: LucideIcon; label: string; tone: string; iconClass?: string; onMain: () => void | Promise<unknown>; items: { label: string; onSelect: () => void; disabled?: boolean; hint?: string }[]; disabled?: boolean; hint?: string; busy?: boolean; testId: string }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -45,12 +56,12 @@ function SplitButton({ icon: Icon, label, tone, onMain, items, disabled, hint, b
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key, true); };
   }, [open]);
   return (
-    <div ref={root} className={cn("relative flex min-h-12 min-w-0 overflow-visible rounded-xl text-white", tone, disabled && "opacity-40")} data-testid={testId}>
-      <ActionButton onClick={onMain} disabled={disabled} hint={hint} loading={busy} className="min-h-12 min-w-0 flex-1 flex-col gap-0.5 rounded-r-none rounded-l-xl px-0.5 text-[10px] leading-tight tracking-tight text-white disabled:opacity-100 xl:flex-row xl:gap-1.5 xl:px-1 xl:text-sm xl:tracking-normal">
-        <Icon className="h-4.5 w-4.5 shrink-0" /><span className="truncate">{label}</span>
+    <div ref={root} className={cn("relative flex min-h-12 min-w-0 overflow-visible rounded-xl", tone, disabled && "opacity-40")} data-testid={testId}>
+      <ActionButton onClick={onMain} disabled={disabled} hint={hint} loading={busy} className="min-h-12 min-w-0 flex-1 flex-col gap-0.5 rounded-r-none rounded-l-xl px-0.5 text-[10px] leading-tight tracking-tight text-inherit disabled:opacity-100 xl:text-[11px] xl:tracking-normal 2xl:flex-row 2xl:gap-1.5 2xl:px-1 2xl:text-sm">
+        <Icon className={cn("h-4.5 w-4.5 shrink-0", iconClass)} /><span className="truncate">{label}</span>
       </ActionButton>
       <button type="button" aria-label={`${label} options`} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((v) => !v)}
-        className="grid w-5 shrink-0 place-items-center rounded-r-xl border-l border-white/25 hover:brightness-95 disabled:pointer-events-none xl:w-7"><ChevronDown className={cn("h-4 w-4 transition", open && "rotate-180")} /></button>
+        className="grid w-5 shrink-0 place-items-center rounded-r-xl border-l border-current/25 hover:brightness-95 disabled:pointer-events-none xl:w-7"><ChevronDown className={cn("h-4 w-4 transition", open && "rotate-180")} /></button>
       {open ? (
         <div role="menu" className="absolute left-0 top-full z-30 mt-1 min-w-52 rounded-xl border border-border bg-high p-1 text-fg shadow-[var(--shadow-pop)]">
           {items.map((it) => (
@@ -79,7 +90,8 @@ export function orderHistory(o: LocalOrder): { at: string; text: string; addon: 
   return events;
 }
 
-export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayment, can, currency, day, thresholds = DEFAULT_AGE, now = Date.now(), loadingLines, className }: OrderDetailProps) {
+export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayment, can, currency, day, thresholds = DEFAULT_AGE, now = Date.now(), loadingLines, className, palette = "arfa" }: OrderDetailProps) {
+  const P = PALETTES[palette];
   const open = OPEN_STATUSES.includes(o.status);
   const sent = open && !["draft", "held"].includes(o.status);
   const rejected = isRejected(o);
@@ -97,7 +109,7 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
   const discount = o.discount_minor ?? 0;
   const charges = (o.service_charge_minor ?? 0) + (o.delivery_charge_minor ?? 0);
   const canPrint = lines.length > 0 || settled;
-  const btn = "min-h-12 min-w-0 flex-col gap-0.5 px-0.5 text-[10px] leading-tight tracking-tight text-white disabled:opacity-40 xl:flex-row xl:gap-1.5 xl:px-1 xl:text-sm xl:tracking-normal";
+  const btn = "min-h-12 min-w-0 flex-col gap-0.5 px-0.5 text-[10px] leading-tight tracking-tight disabled:opacity-40 xl:text-[11px] xl:tracking-normal 2xl:flex-row 2xl:gap-1.5 2xl:px-1 2xl:text-sm";
 
   return (
     <div className={cn("flex min-h-0 flex-col gap-3.5", className)} data-testid="order-detail">
@@ -113,29 +125,29 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
       </div>
       {/* The seven buttons: one row, always, in this order and colour. */}
       <div className="grid grid-cols-7 gap-1 xl:gap-1.5" role="toolbar" aria-label="Order actions" data-testid="seven-buttons">
-        <SplitButton testId="btn-print" icon={Printer} label="Print" tone="bg-info" busy={busy === "print"} disabled={!canPrint} hint="Nothing to print yet"
+        <SplitButton testId="btn-print" icon={Printer} label="Print" tone={P.print} iconClass={P.icon.print} busy={busy === "print"} disabled={!canPrint} hint="Nothing to print yet"
           onMain={() => actions.printBill(o)} items={[
             { label: "Reprint", onSelect: () => void actions.printBill(o, { reprint: true }), disabled: !settled, hint: "A reprint needs a paid receipt" },
             { label: "Print without prices", onSelect: () => void actions.printBill(o, { prices: false }), disabled: !lines.length, hint: "No items on this till" },
           ]} />
-        <SplitButton testId="btn-token" icon={Ticket} label="Token" tone="bg-danger" busy={busy === "token"} disabled={!lines.length} hint="No items on this till to print"
+        <SplitButton testId="btn-token" icon={Ticket} label="Token" tone={P.token} iconClass={P.icon.token} busy={busy === "token"} disabled={!lines.length} hint="No items on this till to print"
           onMain={() => actions.printToken(o)} items={[
             { label: "Reprint token", onSelect: () => void actions.printToken(o, { reprint: true }) },
             { label: "Print per station", onSelect: () => void actions.printToken(o, { perStation: true }), disabled: !stationsOnLines, hint: "No kitchen stations on these items" },
           ]} />
-        <ActionButton data-testid="btn-takeaway" onClick={() => actions.switchType(o, "takeaway")} loading={busy === "type"} disabled={!sent || rejected || o.order_type === "takeaway"} hint={o.order_type === "takeaway" ? "Already a takeaway" : "Only an open order can change type"} className={cn(btn, "bg-cta")}><ShoppingBag className="h-4.5 w-4.5 shrink-0" /><span className="truncate">Takeaway</span></ActionButton>
-        <ActionButton data-testid="btn-delivery" onClick={() => actions.switchType(o, "delivery")} loading={busy === "type"} disabled={!sent || rejected || o.order_type === "delivery"} hint={o.order_type === "delivery" ? "Already a delivery" : "Only an open order can change type"} className={cn(btn, "bg-info")}><Bike className="h-4.5 w-4.5 shrink-0" /><span className="truncate">Delivery</span></ActionButton>
-        <ActionButton data-testid="btn-reopen" onClick={() => actions.reopen(o)} loading={busy === "reopen"} disabled={!settled || o.local_only || o.status === "refunded"} hint={open ? "Reopen is for a completed or paid order" : "This order cannot be reopened"} title={can("REOPEN_ORDER") ? "Reopen this completed order for editing" : "Reopen this completed order for editing: a manager's PIN approves it"} className={cn(btn, settled && !o.local_only && o.status !== "refunded" ? "bg-info" : "bg-slate-400")}><Unlock className="h-4.5 w-4.5 shrink-0" /><span className="truncate">Reopen</span></ActionButton>
-        <ActionButton data-testid="btn-cancel" onClick={() => actions.cancel(o)} loading={busy === "cancel"} disabled={!open} hint="Only an open order can be cancelled" className={cn(btn, "bg-red-800")}><Ban className="h-4.5 w-4.5 shrink-0" /><span className="truncate">Cancel</span></ActionButton>
-        <ActionButton data-testid="btn-complete" onClick={() => (paidFull || o.is_staff_meal ? actions.complete(o) : onTakePayment(o, true))} loading={busy === "complete"} disabled={!sent || rejected || o.local_only || overpaid} hint={!open ? "Already completed" : o.local_only ? "Waits for the order to sync" : overpaid ? "Refund what was paid above the total first" : "Send the order first"} title={owes ? "Take the payment and complete the order" : "Mark the order complete"} className={cn(btn, "bg-success")}><CheckCircle2 className="h-4.5 w-4.5 shrink-0" /><span className="truncate">Complete</span></ActionButton>
+        <ActionButton data-testid="btn-takeaway" onClick={() => actions.switchType(o, "takeaway")} loading={busy === "type"} disabled={!sent || rejected || o.order_type === "takeaway"} hint={o.order_type === "takeaway" ? "Already a takeaway" : "Only an open order can change type"} className={cn(btn, P.takeaway)}><ShoppingBag className={cn("h-4.5 w-4.5 shrink-0", P.icon.takeaway)} /><span className="truncate">Takeaway</span></ActionButton>
+        <ActionButton data-testid="btn-delivery" onClick={() => actions.switchType(o, "delivery")} loading={busy === "type"} disabled={!sent || rejected || o.order_type === "delivery"} hint={o.order_type === "delivery" ? "Already a delivery" : "Only an open order can change type"} className={cn(btn, P.delivery)}><Bike className={cn("h-4.5 w-4.5 shrink-0", P.icon.delivery)} /><span className="truncate">Delivery</span></ActionButton>
+        <ActionButton data-testid="btn-reopen" onClick={() => actions.reopen(o)} loading={busy === "reopen"} disabled={!settled || o.local_only || o.status === "refunded"} hint={open ? "Reopen is for a completed or paid order" : "This order cannot be reopened"} title={can("REOPEN_ORDER") ? "Reopen this completed order for editing" : "Reopen this completed order for editing: a manager's PIN approves it"} className={cn(btn, settled && !o.local_only && o.status !== "refunded" ? P.reopenOn : P.reopenOff)}><Unlock className={cn("h-4.5 w-4.5 shrink-0", P.icon.reopen)} /><span className="truncate">Reopen</span></ActionButton>
+        <ActionButton data-testid="btn-cancel" onClick={() => actions.cancel(o)} loading={busy === "cancel"} disabled={!open} hint="Only an open order can be cancelled" className={cn(btn, P.cancel)}><Ban className="h-4.5 w-4.5 shrink-0" /><span className="truncate">Cancel</span></ActionButton>
+        <ActionButton data-testid="btn-complete" onClick={() => (paidFull || o.is_staff_meal ? actions.complete(o) : onTakePayment(o, true))} loading={busy === "complete"} disabled={!sent || rejected || o.local_only || overpaid} hint={!open ? "Already completed" : o.local_only ? "Waits for the order to sync" : overpaid ? "Refund what was paid above the total first" : "Send the order first"} title={owes ? "Take the payment and complete the order" : "Mark the order complete"} className={cn(btn, P.complete)}><CheckCircle2 className="h-4.5 w-4.5 shrink-0" /><span className="truncate">Complete</span></ActionButton>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <ActionButton data-testid="btn-add-items" onClick={() => onAddItems(o)} disabled={!open || rejected} hint="Only an open order takes more items" className="min-h-[52px] bg-cta text-[15px] text-white"><Plus className="h-5 w-5" /> {o.status === "held" ? "Recall" : "Add items"}</ActionButton>
-        <ActionButton data-testid="btn-take-payment" onClick={() => onTakePayment(o, false)} disabled={!sent || !owes} hint={!open ? "Already completed" : !owes ? "Nothing left to pay" : "Send the order first"} className="min-h-[52px] bg-pos-bar text-[15px] text-white">Take payment<span className="ml-1 rounded border border-white/40 px-1 font-mono text-[10px] leading-4 opacity-80">F8</span></ActionButton>
+        <ActionButton data-testid="btn-add-items" onClick={() => onAddItems(o)} disabled={!open || rejected} hint="Only an open order takes more items" className={cn("min-h-[52px] text-[15px]", P.addItems)}><Plus className="h-5 w-5" /> {o.status === "held" ? "Recall" : "Add items"}</ActionButton>
+        <ActionButton data-testid="btn-take-payment" onClick={() => onTakePayment(o, false)} disabled={!sent || !owes} hint={!open ? "Already completed" : !owes ? "Nothing left to pay" : "Send the order first"} className={cn("min-h-[52px] text-[15px]", P.takePayment)}>Take payment<span className="ml-1 rounded border border-white/40 px-1 font-mono text-[10px] leading-4 opacity-80">F8</span></ActionButton>
       </div>
       <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
         <Tile label="Cashier" value={o.cashier_name ?? o.waiter_name ?? "—"} testId="tile-cashier" />
-        <Tile label="Total" value={<span className="tabular">{formatMoney(o.total_minor, currency)}</span>} className="bg-pos-bar text-white" testId="tile-total" />
+        <Tile label="Total" value={<span className="tabular">{formatMoney(o.total_minor, currency)}</span>} className={P.tileTotal} testId="tile-total" />
         <Tile label="Payment" value={pay.label} className={pay.cls} testId="tile-payment" />
         <Tile label="Items" value={itemCount == null ? "?" : itemCount} testId="tile-items" />
       </div>

@@ -15,7 +15,7 @@ import { businessDayFor } from "@/lib/business-day";
 import { ageThresholds } from "@/lib/order-views";
 import { useOrdersFeed, useSelectedOrder } from "@/lib/orders-feed";
 import { OrdersList, orderName } from "@/components/pos/orders-list";
-import { OrderDetail } from "@/components/pos/order-detail";
+import { OrderDetail, readPalette, type Palette } from "@/components/pos/order-detail";
 import { QuickPay, type QuickPayResult } from "@/components/pos/quick-pay";
 import { useOrderActions } from "@/components/pos/use-order-actions";
 import { useSyncStore } from "@/store/sync";
@@ -120,6 +120,8 @@ function SellScreen() {
   const ordersSearchRef = useRef<HTMLInputElement>(null);
   const [quickPay, setQuickPay] = useState<LocalOrder | null>(null);
   const [keysOpen, setKeysOpen] = useState(false);
+  const [palette, setPalette] = useState<Palette>("arfa");
+  useEffect(() => { setPalette(readPalette()); }, []);
   const [viewReceipt, setViewReceipt] = useState<Receipt | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
@@ -773,10 +775,10 @@ function SellScreen() {
   const ordersPanel = (
     <OrdersList ref={ordersSearchRef} rows={feed.open} unpaidMinor={feed.unpaidMinor} selectedId={selOrder?.id} onSelect={setSelOrder} onQuickPay={openQuickPay}
       onRefresh={() => void feed.refresh()} refreshing={feed.refreshing} offline={syncStatus === "offline"} day={today} thresholds={thresholds} now={now} currency={currency}
-      type={ordersType} onType={setOrdersType} q={ordersQ} onQ={setOrdersQ} onEnter={(first) => { if (first) setSelOrder(first); }} compact label="Orders panel" className="min-h-0 flex-1" emptyText="No running orders" />
+      type={ordersType} onType={setOrdersType} q={ordersQ} onQ={setOrdersQ} onEnter={(first) => { if (first) setSelOrder(first); }} compact label="Orders panel" quickPayStyle={palette === "arfa" ? "solid" : "outline"} className="min-h-0 flex-1" emptyText="No running orders" />
   );
   const detailPane = selOrder ? (
-    <OrderDetail order={selOrder} actions={orderActions} onBack={() => setSelOrder(null)} onAddItems={(o) => void addItemsTo(o)} onTakePayment={openQuickPay} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} />
+    <OrderDetail order={selOrder} actions={orderActions} onBack={() => setSelOrder(null)} onAddItems={(o) => void addItemsTo(o)} onTakePayment={openQuickPay} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} palette={palette} />
   ) : null;
   // Simple mode (docs/simple-mode/screens/02..05): the New-order page with the big photo menu, and over it the
   // choose-size page, the payment page and the ORDER CONFIRMED page - full screens, never popups.

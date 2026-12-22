@@ -66,6 +66,8 @@ export interface OrdersListProps {
   className?: string;
   /** Tells apart the page's list and the panel's for tests and labels. */
   label?: string;
+  /** Quick Pay on the cards: solid green, or outlined with the selected card solid (design review, 23 Dec 2026). */
+  quickPayStyle?: "solid" | "outline";
 }
 
 export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function OrdersList(p, searchRef) {
@@ -140,7 +142,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
                 </span>
               </button>
               {p.onQuickPay && open && owes && !["held", "draft"].includes(o.status) ? (
-                <button type="button" onClick={() => p.onQuickPay!(o)} className="min-h-11 w-full rounded-xl bg-success text-sm font-bold text-white transition hover:brightness-110 active:scale-[0.99]" data-testid={`quick-pay-${o.id}`}>
+                <button type="button" onClick={() => p.onQuickPay!(o)} className={cn("min-h-11 w-full rounded-xl text-sm font-bold transition active:scale-[0.99]", p.quickPayStyle === "outline" && p.selectedId !== o.id ? "border-2 border-success bg-high text-success-ink hover:bg-success-soft" : "bg-success text-white hover:brightness-110")} data-testid={`quick-pay-${o.id}`}>
                   Quick Pay · {formatMoney(o.total_minor - o.paid_minor, p.currency)}
                 </button>
               ) : null}

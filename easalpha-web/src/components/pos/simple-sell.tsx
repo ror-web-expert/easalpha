@@ -153,7 +153,7 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
         </>} />
       <div className="flex min-h-0 flex-1 items-stretch gap-4 p-4">
         {/* Left column: the categories rail, or the running orders (B1) */}
-        <nav aria-label={leftPane === "orders" ? "Orders panel" : "Categories"} className={cn("flex shrink-0 flex-col gap-1.5", leftPane === "orders" ? "w-[264px] min-h-0 xl:w-[300px]" : "w-48 overflow-y-auto")}>
+        <nav aria-label={leftPane === "orders" ? "Orders panel" : "Categories"} className={cn("flex w-[264px] shrink-0 flex-col gap-1.5 xl:w-[300px]", leftPane === "orders" ? "min-h-0" : "overflow-y-auto")}>
           {onLeftPane ? (
             <div role="tablist" aria-label="Left column" className="grid shrink-0 grid-cols-2 gap-1 rounded-[14px] bg-fg/8 p-1">
               {(["menu", "orders"] as const).map((pane) => {
