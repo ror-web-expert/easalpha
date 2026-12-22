@@ -174,7 +174,7 @@ export function serverToLocal(o: Order, prev?: LocalOrder | null): LocalOrder {
     guest_name: o.guest_name, covers: o.covers, customer_id: o.customer_id, customer_name: o.customer_name ?? prev?.customer_name ?? null, customer_phone: o.customer_phone ?? prev?.customer_phone ?? null, notes: o.notes,
     is_staff_meal: o.is_staff_meal, staff_meal_reason: (full ? o.staff_meal_reason : o.is_staff_meal ? prev?.staff_meal_reason : null) ?? null, lines, subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor,
     tax_minor: o.tax_minor, rounding_minor: o.rounding_minor, cash_rounding_minor: o.cash_rounding_minor ?? o.rounding_minor, tip_minor: o.tip_minor, total_minor: o.total_minor, paid_minor: o.paid_minor, payments: prev?.payments ?? [], payment_method_summary: o.payment_method_summary ?? prev?.payment_method_summary ?? null, receipt_number: o.receipt_number,
-    void_reason: o.void_reason, membership_id: o.taken_by_membership_id, cashier_name: prev?.cashier_name ?? null, business_day: o.business_day, client_created_at: o.client_created_at ?? o.created_at,
+    void_reason: o.void_reason, membership_id: o.taken_by_membership_id, cashier_name: o.cashier_name ?? prev?.cashier_name ?? null, business_day: o.business_day, client_created_at: o.client_created_at ?? o.created_at,
     // The waiter as the server has it; an older server (no key) leaves the till's own.
     waiter_id: "waiter_membership_id" in o ? o.waiter_membership_id ?? null : prev?.waiter_id ?? null, waiter_name: "waiter_membership_id" in o ? o.waiter_name ?? null : prev?.waiter_name ?? null,
     created_at: o.created_at, updated_at: o.updated_at, local_only: false, open: OPEN_STATUSES.includes(o.status) ? 1 : 0,

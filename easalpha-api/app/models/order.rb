@@ -15,6 +15,7 @@ class Order < ApplicationRecord
   belongs_to :address, class_name: "CustomerAddress", optional: true
   # The waiter (SPEC Order Taker) the till picked for this order; taken_by_membership_id stays who punched it.
   belongs_to :waiter, class_name: "Membership", foreign_key: :waiter_membership_id, optional: true
+  belongs_to :taken_by, class_name: "Membership", foreign_key: :taken_by_membership_id, optional: true
   has_many :items, -> { order(:sort_order, :created_at) }, class_name: "OrderItem", dependent: :destroy
   has_many :status_events, -> { order(:occurred_at) }, class_name: "OrderStatusEvent", dependent: :destroy
   has_many :story_events, -> { order(:occurred_at) }, class_name: "OrderEvent", dependent: :destroy
@@ -55,6 +56,9 @@ class Order < ApplicationRecord
   # D3): the waiter picked on the till when there is one, else whoever punched the order.
   def order_taker_membership_id = waiter_membership_id || taken_by_membership_id
   def waiter_name = waiter&.user&.name
+  # Who punched the order, named: the Orders screen's Cashier field for an order another till or an earlier day took
+  # (it showed a dash for every order the till had not placed itself, seen 22 Dec 2026).
+  def cashier_name = taken_by&.user&.name
   def completed? = status.in?(%w[paid closed])
   def reopened? = reopened_at.present?
   # True when the order was reopened after its last payment, so it must go through the payment screen again (SPEC).

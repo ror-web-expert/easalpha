@@ -52,7 +52,7 @@ RSpec.describe "Waiter (Order Taker) on every order", type: :request do
   it "carries the waiter to the order, the kitchen ticket, the search, the story and the receipt" do
     o = create_order(waiter_membership_id: usman.id)
     expect(response).to have_http_status(:created), response.body
-    expect(o).to include(waiter_membership_id: usman.id, waiter_name: name_of(usman), taken_by_membership_id: cashier.id)
+    expect(o).to include(waiter_membership_id: usman.id, waiter_name: name_of(usman), taken_by_membership_id: cashier.id, cashier_name: name_of(cashier))
     expect(o[:story][:waiter]).to eq(name_of(usman))
     expect(within(biz) { KitchenTicket.where(order_id: o[:id]).pluck(:waiter_name) }).to eq([ name_of(usman) ])
 

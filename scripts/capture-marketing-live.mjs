@@ -48,8 +48,7 @@ try {
       await t.getByRole("button", { name: "Pair" }).click(); await t.waitForURL(/\/pos\/pin/, { timeout: 30000 }).catch(() => {});
     }
     await t.waitForTimeout(2500); for (const d of PIN) { await t.getByRole("button", { name: d, exact: true }).first().click(); await t.waitForTimeout(300); }
-    await t.getByTestId("new-order-tile").waitFor({ timeout: 60000 }); await t.waitForTimeout(4000);
-    await shot(t, "pos-home");
+    await t.getByTestId("new-order-tile").waitFor({ timeout: 60000 }); await t.waitForTimeout(2000);
     await t.getByTestId("new-order-tile").click(); await t.waitForURL(/\/pos$/, { timeout: 60000 }); await t.getByRole("button", { name: /Order & Pay/ }).waitFor({ timeout: 60000 }); await t.waitForTimeout(2000);
     await t.getByRole("button", { name: "Walk-in" }).first().click().catch(() => {});
     const add = async (name) => {
@@ -77,8 +76,26 @@ try {
       for (const x of await t.locator(".toast-card button[aria-label='Close']").all().catch(() => [])) await x.click().catch(() => {});
       await t.waitForTimeout(600); await shot(t, "pos-confirmed");
       global.testToken = await t.getByTestId("confirmed-token").innerText().catch(() => null);
-      await t.getByRole("button", { name: "View order" }).click(); await t.waitForURL(/\/pos\/orders/, { timeout: 60000 }); await t.waitForTimeout(4000);
-      await shot(t, "pos-orders");
+      await t.getByRole("button", { name: "View order" }).click(); await t.waitForURL(/\/pos\/orders/, { timeout: 60000 }); await t.waitForTimeout(2000);
+      // Two more orders, so the kitchen, Orders and Home show a shift at work rather than one ticket; all voided at the end.
+      global.testTokens = [global.testToken];
+      for (const items of [["Chicken Biryani", "Cold Drink"], ["Seekh Kabab", "Fries", "Chai"]]) {
+        await t.getByRole("button", { name: /New order/ }).first().click(); await t.waitForURL(/\/pos$/, { timeout: 60000 }); await t.getByRole("button", { name: /Order & Pay/ }).waitFor({ timeout: 60000 }); await t.waitForTimeout(1500);
+        await t.getByRole("button", { name: "Walk-in" }).first().click().catch(() => {});
+        for (const n of items) await add(n).catch((e) => console.log("add failed", n, String(e).slice(0, 80)));
+        await t.getByRole("searchbox").first().fill(""); await t.waitForTimeout(400);
+        await t.keyboard.press("F6"); await t.waitForTimeout(1500);
+        await t.locator('[role="dialog"] button[aria-pressed]').first().click().catch(() => {}); await t.waitForTimeout(800);
+        await t.getByRole("button", { name: /Order & Pay/ }).click(); await t.waitForTimeout(2500);
+        if (await t.getByText(/Who took this order\?/).isVisible().catch(() => false)) { await t.locator('[role="dialog"] button[aria-pressed]').first().click(); await t.waitForTimeout(800); await t.getByRole("button", { name: /Order & Pay/ }).click(); await t.waitForTimeout(2500); }
+        await t.getByRole("button", { name: /pay later/ }).click(); await t.getByTestId("confirmed-token").waitFor({ timeout: 60000 }).catch(() => {}); await t.waitForTimeout(1500);
+        global.testTokens.push(await t.getByTestId("confirmed-token").innerText().catch(() => null));
+        for (const x of await t.locator(".toast-card button[aria-label='Close']").all().catch(() => [])) await x.click().catch(() => {});
+        await t.getByRole("button", { name: "View order" }).click(); await t.waitForURL(/\/pos\/orders/, { timeout: 60000 }); await t.waitForTimeout(2000);
+      }
+      await t.waitForTimeout(2500); await shot(t, "pos-orders");
+      await t.getByRole("button", { name: /^Home$/ }).first().click().catch(() => t.goto(WEB + "/pos/home")); await t.getByTestId("new-order-tile").waitFor({ timeout: 60000 }); await t.waitForTimeout(4000);
+      await shot(t, "pos-home");
     }
     await pos.close();
   }
@@ -98,6 +115,12 @@ try {
       await k.waitForTimeout(4000);
       // The strip of recently cancelled or changed tickets is live news, not the screen: left out of the picture.
       await k.evaluate(() => { for (const b of document.querySelectorAll("b.uppercase")) b.closest("div.shrink-0")?.parentElement?.remove(); });
+      // Tickets left open for hours by other testing on the demo are not this shift: left out, and the header count follows.
+      await k.evaluate(() => {
+        let kept = 0;
+        for (const a of document.querySelectorAll("article")) { const m = /^(\d+):(\d\d)$/.exec(a.querySelector("span.font-mono")?.textContent?.trim() ?? ""); if (m && Number(m[1]) >= 60) a.remove(); else kept++; }
+        for (const sp of document.querySelectorAll("span")) if (/^\d+ orders/.test(sp.textContent ?? "")) sp.textContent = sp.textContent.replace(/^\d+/, String(kept));
+      });
       await shot(k, "kitchen-display", { wait: 500 });
     } else console.log("kitchen not reached:", k.url());
     await kitchen.close();
@@ -113,11 +136,11 @@ try {
 } catch (e) { console.log("CAPTURE ERROR:", String(e).slice(0, 400)); }
 await browser.close();
 // Void the order the capture placed ("Shot" test order), by its token on today's orders.
-if (global.testToken) {
-  const day = await api(`/orders?q=${encodeURIComponent(global.testToken)}`, { token: T });
-  const mine = (day.j?.data ?? []).filter((o) => o.label === global.testToken && !["voided", "paid", "closed", "refunded"].includes(o.status));
+for (const token of (global.testTokens ?? [global.testToken]).filter(Boolean)) {
+  const day = await api(`/orders?q=${encodeURIComponent(token)}`, { token: T });
+  const mine = (day.j?.data ?? []).filter((o) => o.label === token && !["voided", "paid", "closed", "refunded"].includes(o.status));
   for (const o of mine) console.log("voided test order", o.label, (await api(`/orders/${o.id}/void`, { method: "POST", token: T, body: { reason: "Marketing screenshot test order" } })).status);
-  if (!mine.length) console.log("test order not found to void:", global.testToken);
+  if (!mine.length) console.log("test order not found to void:", token);
 }
 await cleanup();
 console.log("done");

@@ -77,7 +77,7 @@ module OrderSerializers
       placed_at: o.placed_at, ready_at: o.ready_at, served_at: o.served_at, paid_at: o.paid_at, closed_at: o.closed_at, voided_at: o.voided_at,
       void_reason: o.void_reason, notes: o.notes, payment_method_summary: o.payment_method_summary, receipt_number: o.receipt_number, taken_by_membership_id: o.taken_by_membership_id, device_id: o.device_id,
       # The waiter (Order Taker) the till picked, with the name: the Orders screen groups and searches by it offline.
-      waiter_membership_id: o.waiter_membership_id, waiter_name: o.waiter_name,
+      waiter_membership_id: o.waiter_membership_id, waiter_name: o.waiter_name, cashier_name: o.cashier_name,
       client_created_at: o.client_created_at, created_at: o.created_at, updated_at: o.updated_at }
   end
 

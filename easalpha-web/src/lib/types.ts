@@ -272,6 +272,8 @@ export interface OrderSummary {
   taken_by_membership_id: ID | null; device_id: ID | null; client_created_at: string | null; created_at: string; updated_at: string;
   /** The waiter (SPEC Order Taker) the till picked on the order, with the name (since 8 Dec 2026; absent from older servers). */
   waiter_membership_id?: ID | null; waiter_name?: string | null;
+  /** Who punched the order, named (since 22 Dec 2026; absent from older servers): the Orders screen's Cashier field. */
+  cashier_name?: string | null;
   // SPEC statuses read over the internal ones, and the reopen/edit counters of the order story.
   spec_status: SpecStatus; spec_payment_status: SpecPaymentStatus; reopen_count: number; edit_count: number; reopened_at: string | null;
   unpaid_direct: boolean; completed_by_membership_id: ID | null; scheduled_for?: string | null;
