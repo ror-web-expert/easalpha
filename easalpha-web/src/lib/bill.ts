@@ -81,3 +81,24 @@ export function cashSuggestions(total_minor: number, currency = "PKR", max = 5):
   while (total_minor >= big && out.length < max) out.push((Math.floor(out[out.length - 1] / big) + 1) * big);
   return out.slice(0, max);
 }
+
+/**
+ * The Quick Pay popup's cash keys (canteen speed work, 22 Dec 2026): the exact total, then the next amount above it
+ * on the 10, the 50, the 100 and the 500 (1,000 once the bill is a thousand or more). A bill of 1,430 gives Exact,
+ * 1,440, 1,450, 1,500 and 2,000. Each step is only offered when it is above the one before, so a round bill
+ * (1,500) gives Exact, 1,510, 1,550, 1,600 and 2,000. In paisa, like every amount.
+ */
+export function smartCashAmounts(total_minor: number, currency = "PKR"): number[] {
+  if (total_minor <= 0) return [];
+  const unit = displayStepMinor(currency) || 100;
+  const steps = total_minor >= 1000 * unit ? [10, 50, 100, 1000] : [10, 50, 100, 500];
+  // The next multiple strictly above the total (a total already on the step goes one step up).
+  const next = (step: number) => (Math.floor(total_minor / step) + 1) * step;
+  const picks: number[] = [];
+  const add = (n: number) => { if (n !== total_minor && !picks.includes(n)) picks.push(n); };
+  for (const s of steps) add(next(s * unit));
+  // A small bill lands on the same note for several steps (93 gives 100 three times): the next note of the larger
+  // steps fills the row, so the cashier always has four to tap.
+  for (const s of [100, steps[3]]) { if (picks.length >= 4) break; add(next(s * unit) + s * unit); }
+  return [total_minor, ...picks.slice(0, 4).sort((a, b) => a - b)];
+}

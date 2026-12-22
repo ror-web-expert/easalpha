@@ -89,6 +89,27 @@ describe("a till open in two tabs", () => {
     await expect(api("/orders", { auth: "pos" })).rejects.toMatchObject({ status: 401 });
     expect(useDeviceStore.getState().session).toBeNull();
   });
+
+  // A5 (22 Dec 2026): a till locked itself with an "Offline" banner when a background call met a 401 while the link
+  // was down. The failed refresh was read as a refusal; it is a network error now, and the cashier stays signed in.
+  it("keeps the till signed in when the refresh cannot reach the server, and reports a network error", async () => {
+    const base = fetch as unknown as (url: string, init: RequestInit) => Promise<Response>;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+      if (url.endsWith("/auth/refresh")) throw new TypeError("Failed to fetch");
+      return base(url, init);
+    }));
+    useDeviceStore.setState({ deviceToken: "device", session: session("A") });
+    await expect(api("/orders", { auth: "pos" })).rejects.toMatchObject({ code: "network", status: 0 });
+    expect(useDeviceStore.getState().session?.refresh_token).toBe("A");
+  });
+
+  it("keeps the till signed in when the refresh gets a server error (a 502 from the tunnel), not a refusal", async () => {
+    const base = fetch as unknown as (url: string, init: RequestInit) => Promise<Response>;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => (url.endsWith("/auth/refresh") ? new Response("Bad gateway", { status: 502 }) : base(url, init))));
+    useDeviceStore.setState({ deviceToken: "device", session: session("A") });
+    await expect(api("/orders", { auth: "pos" })).rejects.toMatchObject({ code: "network" });
+    expect(useDeviceStore.getState().session?.refresh_token).toBe("A");
+  });
 });
 
 describe("the admin open in two tabs", () => {

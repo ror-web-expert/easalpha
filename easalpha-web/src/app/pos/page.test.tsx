@@ -72,7 +72,7 @@ vi.mock("@/components/pos/modifier-sheet", () => ({
 }));
 vi.mock("@/components/pos/dialogs", () => ({
   CustomerDialog: ({ open, onClose }: { open: boolean; onClose: () => void }) => (open ? <button onClick={onClose}>Close customer</button> : null),
-  OpenItemDialog: () => null, PriceOverrideDialog: () => null, TablePicker: () => null,
+  OpenItemDialog: () => null, PriceOverrideDialog: () => null, TablePicker: () => null, ReasonDialog: () => null,
   WaiterPicker: ({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (w: { id: string; name: string; role: string | null } | null) => void }) => (open ? <button onClick={() => { onPick({ id: "w-1", name: "Usman", role: "Waiter" }); onClose(); }}>Pick Usman</button> : null),
   StaffMealDialog: ({ open, onConfirm }: { open: boolean; onConfirm: (reason: string) => void }) => (open ? <button onClick={() => onConfirm("Rider")}>Confirm staff meal</button> : null),
 }));
@@ -115,7 +115,11 @@ vi.mock("@/components/approval", async () => {
 vi.mock("@/lib/pos-actions", () => ({
   holdOrder: () => h.hold(), payOrder: vi.fn(), saveOrder: vi.fn(), loadOrderForEdit: vi.fn(), completeUnpaid: vi.fn(), applyTaxChoice: vi.fn(),
   applyServerDiscount: vi.fn(), syncForPayment: vi.fn(), TotalChangedError: class extends Error {}, regularPricing: (c: unknown) => c, payStep: () => "payment",
+  // The Orders panel beside the menu (canteen speed work): no running orders in these tests.
+  listLocalOrders: async () => [], refreshOrdersFromServer: async () => {}, fetchFullOrder: async () => null, resumeOrder: vi.fn(),
+  fetchReceipt: vi.fn(), refundOrder: vi.fn(), reopenOrder: vi.fn(), voidOrder: vi.fn(), completeOrder: vi.fn(), localToCart: (o: unknown) => o,
 }));
+vi.mock("@/lib/orders-live", () => ({ listenToOrders: () => () => {} }));
 
 import PosPage from "./page";
 import { useCartStore } from "@/store/cart";

@@ -60,7 +60,10 @@ describe("the offline-unlock copy across refreshes", () => {
       if (String(url).endsWith("/auth/refresh")) throw new TypeError("Failed to fetch");
       return real(url as string, init as RequestInit);
     });
-    await expect(api("/orders", { auth: "pos" })).rejects.toMatchObject({ status: 401 });
+    // A5 (22 Dec 2026): a refresh that cannot reach the server is a network error, not a refusal: the cashier stays
+    // signed in and the till shows Offline.
+    await expect(api("/orders", { auth: "pos" })).rejects.toMatchObject({ code: "network", status: 0 });
     expect(stashedMembers("d-1")).toEqual(["m-1"]);
+    expect(useDeviceStore.getState().session?.refresh_token).toBe("A");
   });
 });

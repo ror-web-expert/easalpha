@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalOrder } from "@/lib/db";
-import { amountDue, inView, isPaidUp, isPreparing, orderView, owesMoney, waiterCards } from "./order-views";
+import { ageThresholds, amountDue, carriedOver, DEFAULT_AGE, inView, isPaidUp, isPreparing, orderAge, orderView, owesMoney, waiterCards } from "./order-views";
 
 const o = (status: string, paid: number, total: number, extra: Partial<LocalOrder> = {}) => ({ status, paid_minor: paid, total_minor: total, ...extra }) as LocalOrder;
 
@@ -73,5 +73,36 @@ describe("waiterCards", () => {
   it("keeps a waiter who took an order today though they are off the till's list now", () => {
     const cards = waiterCards([o("preparing", 0, 1000, { waiter_id: "gone", waiter_name: "Kamran" })], takers);
     expect(cards[0]).toMatchObject({ id: "gone", name: "Kamran", open: 1 });
+  });
+});
+
+describe("order age and carried-over orders (A7 of the canteen speed work, 22 Dec 2026)", () => {
+  const at = (minutesAgo: number, now: number) => ({ created_at: new Date(now - minutesAgo * 60000).toISOString(), client_created_at: null }) as unknown as LocalOrder;
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  it("reads the thresholds from settings, with 10 and 20 minutes as the defaults, and never red before amber", () => {
+    expect(ageThresholds({})).toEqual({ amber: 10, red: 20 });
+    expect(ageThresholds({ "pos.orders.age_amber_minutes": "5", "pos.orders.age_red_minutes": 15 })).toEqual({ amber: 5, red: 15 });
+    expect(ageThresholds({ "pos.orders.age_amber_minutes": 30, "pos.orders.age_red_minutes": 15 })).toEqual({ amber: 30, red: 30 });
+    expect(ageThresholds({ "pos.orders.age_amber_minutes": "nonsense" })).toEqual({ amber: 10, red: 20 });
+  });
+  it("is normal under the amber threshold, amber from it, red from the red one", () => {
+    expect(orderAge(at(0, now), DEFAULT_AGE, now)).toMatchObject({ minutes: 0, label: "just now", tone: "normal" });
+    expect(orderAge(at(9, now), DEFAULT_AGE, now)).toMatchObject({ label: "9 min", tone: "normal" });
+    expect(orderAge(at(10, now), DEFAULT_AGE, now)).toMatchObject({ label: "10 min", tone: "amber" });
+    expect(orderAge(at(19, now), DEFAULT_AGE, now)).toMatchObject({ tone: "amber" });
+    expect(orderAge(at(20, now), DEFAULT_AGE, now)).toMatchObject({ tone: "red" });
+    expect(orderAge(at(125, now), DEFAULT_AGE, now)).toMatchObject({ label: "2 h 05 min", tone: "red" });
+    expect(orderAge(at(26 * 60 + 30, now), DEFAULT_AGE, now)).toMatchObject({ label: "1 d 2 h", tone: "red" });
+    expect(orderAge(at(12, now), { amber: 15, red: 30 }, now).tone).toBe("normal");
+  });
+  it("prefers the time the till took the order over the time the server saved it", () => {
+    const o = { created_at: new Date(now).toISOString(), client_created_at: new Date(now - 25 * 60000).toISOString() } as unknown as LocalOrder;
+    expect(orderAge(o, DEFAULT_AGE, now).minutes).toBe(25);
+  });
+  it("an open order from an earlier business day is carried over; a completed one, or today's, is not", () => {
+    expect(carriedOver({ status: "preparing", business_day: "2026-12-21" }, "2026-12-22")).toBe(true);
+    expect(carriedOver({ status: "placed", business_day: "2026-12-22" }, "2026-12-22")).toBe(false);
+    expect(carriedOver({ status: "paid", business_day: "2026-12-21" }, "2026-12-22")).toBe(false);
+    expect(carriedOver({ status: "held", business_day: "" }, "2026-12-22")).toBe(false);
   });
 });

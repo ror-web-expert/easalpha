@@ -11,6 +11,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: 
 
 import { PaymentDialog } from "./payment-dialog";
 import { useSyncStore } from "@/store/sync";
+import { useDeviceStore } from "@/store/device";
 
 const method = (code: string, kind: string, name: string, sort_order: number): PaymentMethod =>
   ({ id: `m-${code}`, code, name, kind, payment_account_id: null, active: true, works_offline: true, needs_reference: false, sort_order });
@@ -259,5 +260,65 @@ describe("the simple payment page and the keyboard (review of 22 Dec 2026)", () 
     expect(onClose).toHaveBeenCalledTimes(1);
     view.rerender(<Host open={false} />);
     expect(document.activeElement).toBe(search);
+  });
+});
+
+describe("the simple payment page's button and tiles (A1, A2 of the canteen speed work, 22 Dec 2026)", () => {
+  it("says Paid + Complete for an order the kitchen already has, and Place order for a new one", () => {
+    const view = render(<PaymentDialog open simple onClose={() => {}} cart={order({ saved: true, status: "preparing" })} onPay={vi.fn()} busy={false} />);
+    expect(screen.getByRole("button", { name: "Paid + Complete · Rs 1,260" })).toBeInTheDocument();
+    view.rerender(<PaymentDialog open simple onClose={() => {}} cart={order({ saved: false, status: "draft" })} onPay={vi.fn()} busy={false} />);
+    expect(screen.getByRole("button", { name: "Place order · Rs 1,260" })).toBeInTheDocument();
+    view.rerender(<PaymentDialog open simple onClose={() => {}} cart={order({ saved: true, status: "held" })} onPay={vi.fn()} busy={false} />);
+    expect(screen.getByRole("button", { name: "Place order · Rs 1,260" })).toBeInTheDocument();
+  });
+
+  it("highlights only the picked method: the Unpaid tile is not drawn as selected beside Cash", () => {
+    render(<PaymentDialog open simple onClose={() => {}} cart={order()} onPay={vi.fn()} busy={false} onUnpaid={() => {}} />);
+    const cash = screen.getByRole("button", { name: "Cash" });
+    const unpaid = screen.getByRole("button", { name: /Unpaid, pay later/ });
+    expect(cash).toHaveAttribute("aria-pressed", "true");
+    expect(cash.className).toContain("border-cta");
+    expect(unpaid.className).not.toContain("border-cta ");
+    expect(unpaid.className).not.toContain("bg-orange-100");
+    fireEvent.click(screen.getByRole("button", { name: "Card" }));
+    expect(cash).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getAllByRole("button", { pressed: true })).toHaveLength(1);
+  });
+});
+
+describe("cash with no shift open (A6 of the canteen speed work, 22 Dec 2026)", () => {
+  const settings = (s: Record<string, unknown>) => { (h.state.catalog as { business: { settings: Record<string, unknown> } }).business.settings = { cash_rounding: 0, ...s }; };
+  beforeEach(() => { h.state.shift = null; useDeviceStore.setState({ session: { permissions: ["shifts.own"] } as never }); });
+
+  it("offers to open the shift inside the payment screen and holds Pay until it is open, when the setting asks for a shift", () => {
+    settings({ "pos.shift.required_for_cash": true });
+    render(<PaymentDialog open onClose={() => {}} cart={order()} onPay={vi.fn()} busy={false} />);
+    expect(screen.getByTestId("open-shift-step")).toHaveTextContent("No shift is open on this till");
+    expect(screen.getByRole("button", { name: "Open shift" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Pay Rs/ })).toBeDisabled();
+    // Card does not need the drawer.
+    fireEvent.click(screen.getByRole("button", { name: "Card" }));
+    expect(screen.queryByTestId("open-shift-step")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Pay Rs/ })).not.toBeDisabled();
+  });
+
+  it("tells a role without shift permission who opens one, with no Open shift button", () => {
+    settings({ "pos.shift.required_for_cash": true });
+    useDeviceStore.setState({ session: { permissions: [] } as never });
+    render(<PaymentDialog open onClose={() => {}} cart={order()} onPay={vi.fn()} busy={false} />);
+    expect(screen.getByTestId("open-shift-step")).toHaveTextContent("A cashier with shift permission or a manager opens the shift");
+    expect(screen.queryByRole("button", { name: "Open shift" })).toBeNull();
+  });
+
+  it("takes cash as before when the setting is off, or a shift is open", () => {
+    settings({});
+    const view = render(<PaymentDialog open onClose={() => {}} cart={order()} onPay={vi.fn()} busy={false} />);
+    expect(screen.queryByTestId("open-shift-step")).toBeNull();
+    settings({ "pos.shift.required_for_cash": true });
+    h.state.shift = { id: "s-1", status: "open" };
+    view.rerender(<PaymentDialog open onClose={() => {}} cart={order({ id: "o-2" })} onPay={vi.fn()} busy={false} />);
+    expect(screen.queryByTestId("open-shift-step")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Pay Rs/ })).not.toBeDisabled();
   });
 });

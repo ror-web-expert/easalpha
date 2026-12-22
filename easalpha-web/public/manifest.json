@@ -1,16 +1,26 @@
 {
+  "id": "/pos/home",
   "name": "EasAlpha Till",
   "short_name": "EasAlpha",
-  "description": "EasAlpha restaurant POS till",
-  "start_url": "/pos",
+  "description": "EasAlpha restaurant POS till: orders, payments and receipts, working offline",
+  "start_url": "/pos/home",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
   "orientation": "landscape",
   "background_color": "#0B1F3A",
   "theme_color": "#10294D",
+  "lang": "en",
+  "categories": ["business", "productivity"],
   "icons": [
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
-    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "New order", "url": "/pos", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Orders", "url": "/pos/orders", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ]
 }

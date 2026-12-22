@@ -24,6 +24,8 @@ import { Button, Dialog, Field, Input, MoneyInput, Tabs } from "@/components/ui"
 import { cn, titleCase } from "@/lib/utils";
 import { SimpleHeader, SimplePill, typeBadgeClass, typeLabel } from "./simple-chrome";
 import { useModalFocus } from "@/components/ui/modal-focus";
+import { settingBool } from "@/lib/pos-rules";
+import { OpenShiftStep } from "./open-shift-step";
 
 export type TaxChoiceInput = { none: true } | { tax_rate_id: string };
 
@@ -63,6 +65,7 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
   const allMethods = useCatalogStore((s) => s.paymentMethods);
   const methods = useMemo(() => allMethods.filter((m) => !m.internal), [allMethods]);
   const catalog = useCatalogStore((s) => s.catalog);
+  const shift = useCatalogStore((s) => s.shift);
   const status = useSyncStore((s) => s.status);
   const settings = catalog?.business.settings;
   const currency = catalog?.business.currency;
@@ -175,7 +178,11 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
   // Pay sat disabled at Rs 0). What was paid above the total goes back first, through Refund overpaid on Orders.
   const settled = !cart.is_staff_meal && paidBefore > 0 && due === 0 && !splits.length;
   const overpaidMinor = settled ? Math.max(0, paidBefore - total) : 0;
-  const canPay = (remaining === 0 && splits.length > 0) || draftOk || (cart.is_staff_meal && total === 0) || settled;
+  // A6 (22 Dec 2026): with pos.shift.required_for_cash on, cash waits until a shift is open; the box below the methods
+  // opens one in place.
+  const shiftRequired = settingBool(settings, "pos.shift.required_for_cash", false);
+  const shiftBlocked = shiftRequired && !shift && (isCash || splits.some((x) => x.method.kind === "cash"));
+  const canPay = !shiftBlocked && ((remaining === 0 && splits.length > 0) || draftOk || (cart.is_staff_meal && total === 0) || settled);
   const payLabel = settled ? "Complete order" : remaining === 0 && splits.length ? "Finish" : partial ? `Pay ${formatMoney(draftAmount, currency)} now` : `Pay ${formatMoney(remaining, currency)}`;
   // Charges cannot change once money has been taken against the order; the total they feed is already partly settled.
   const chargesLocked = !onCharges || paidBefore > 0 || splits.length > 0 || cart.is_staff_meal;
@@ -206,6 +213,9 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
   // tall and bold with a clear focus ring, and the cash keys and the picked one read as keys, not links.
   const tile = draft.method ? methodTileIcon(draft.method, active.findIndex((m) => m.id === draft.method?.id)) : null;
   const partHint = partial ? `Part payment: ${formatMoney(remaining - draftAmount, currency)} stays due and the order stays open as Pending.` : undefined;
+  // A1 (canteen speed work, 22 Dec 2026): an order the kitchen already has (sent from a tablet, or placed unpaid) is
+  // paid and completed here, not placed again. Only a brand-new or held cart "places" the order.
+  const existing = cart.saved && !["draft", "held"].includes(cart.status);
   const methodBox = draft.method ? (
     <div className={cn("space-y-3", simple ? "rounded-[18px] border border-border bg-page p-4" : "rounded-lg border p-3")} data-testid="method-box">
       {simple && tile ? (
@@ -215,6 +225,7 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
           <SimplePill className="ml-auto bg-high px-3 py-1 text-xs text-fg-secondary ring-1 ring-border">{titleCase(draft.method.kind)}</SimplePill>
         </div>
       ) : <div className="flex items-center justify-between"><span className="font-semibold">{draft.method.name}</span><span className="text-sm text-fg-secondary">{titleCase(draft.method.kind)}</span></div>}
+      {shiftBlocked ? <OpenShiftStep /> : null}
       <div className={cn("grid gap-3", draft.method.kind === "cash" && "sm:grid-cols-2")}>
         {simple ? <>
           <label className="flex flex-col gap-1.5"><span className={SIMPLE_LABEL}>Amount</span><MoneyInput large value={amountShown} onChange={(v) => setDraft({ ...draft, amount: v })} className={SIMPLE_MONEY} />{partHint ? <span className="text-xs text-fg-muted">{partHint}</span> : null}</label>
@@ -296,7 +307,7 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
         ) : null}
         billRows={billRows({ ...base, is_staff_meal: cart.is_staff_meal, discounts: discountLines, service_charge_label: `Service charge ${chargeDisplay(service, currency)}`.trim(), delivery_label: `Delivery ${delivery?.mode === "percent" ? chargeDisplay(delivery, currency) : ""}`.trim(), tax_label: cart.tax_choice === "none" ? "Tax (none)" : "Tax" }, currency)}
         total={total} due={due} paidBefore={paidBefore} change={change} settled={settled} overpaidMinor={overpaidMinor}
-        canPay={canPay} payLabel={settled ? "Complete order" : remaining === 0 && splits.length ? "Finish" : partial ? `Pay ${formatMoney(draftAmount, currency)} now` : `Place order · ${formatMoney(remaining, currency)}`} payAll={payAll} />
+        canPay={canPay} payLabel={settled ? "Complete order" : remaining === 0 && splits.length ? "Finish" : partial ? `Pay ${formatMoney(draftAmount, currency)} now` : `${existing ? "Paid + Complete" : "Place order"} · ${formatMoney(remaining, currency)}`} payAll={payAll} />
     );
   }
 
@@ -461,7 +472,7 @@ function Section({ id, title, summary, open, onToggle, icon, children }: { id: s
 }
 
 /** The soft tile icon for a payment method, by its kind (docs/simple-mode/screens/04-payment.html). */
-function methodTileIcon(m: PaymentMethod, i: number): { icon: React.ReactNode; tint: string } {
+export function methodTileIcon(m: PaymentMethod, i: number): { icon: React.ReactNode; tint: string } {
   const wallets = ["bg-teal-100 text-teal-800", "bg-rose-100 text-rose-800"];
   switch (m.kind) {
     case "cash": return { icon: <Banknote className="h-6 w-6" />, tint: "bg-green-100 text-green-800" };
@@ -552,9 +563,9 @@ function SimplePayPage(p: SimplePayPageProps) {
               })}
               {p.onUnpaid ? (
                 <button type="button" onClick={() => { p.onClose(); p.onUnpaid?.(); }} disabled={p.busy} title="Place the order with nothing paid; take the money later from Orders"
-                  className="flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-cta bg-orange-100/60 p-2 transition hover:brightness-105 disabled:opacity-40">
-                  <span className="grid h-12 w-12 place-items-center rounded-[14px] bg-pos-bar text-white"><Clock3 className="h-6 w-6" /></span>
-                  <span className="text-sm font-bold">{p.unpaidLabel ?? "Unpaid"}, pay later</span>
+                  className="flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-border bg-high p-2 transition hover:border-cta/50 disabled:opacity-40">
+                  <span className="grid h-12 w-12 place-items-center rounded-[14px] bg-amber-100 text-amber-800"><Clock3 className="h-6 w-6" /></span>
+                  <span className="text-sm font-semibold">{p.unpaidLabel ?? "Unpaid"}, pay later</span>
                 </button>
               ) : null}
               {!p.active.length ? <p className="col-span-full text-sm text-fg-muted">No payment methods. Add them in the admin.</p> : null}

@@ -1,12 +1,12 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bike, ChefHat, CircleCheck, HandCoins, ListOrdered, Megaphone, MonitorPlay, QrCode, ShoppingCart, Users, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { type LocalOrder } from "@/lib/db";
 import { listLocalOrders, refreshOrdersFromServer } from "@/lib/pos-actions";
-import { amountDue, isPaidUp, isPreparing, OPEN_STATUSES, owesMoney } from "@/lib/order-views";
+import { ageThresholds, amountDue, CARRIED_OVER_LABEL, carriedOver, isPaidUp, isPreparing, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
 import { businessDayFor } from "@/lib/business-day";
 import { settingBool } from "@/lib/pos-rules";
 import { useDeviceStore, usePosCan } from "@/store/device";
@@ -35,12 +35,6 @@ const ACTIONS: { label: string; href: string; icon: LucideIcon; tint: string; pe
   { label: "Shift & cash", href: "/pos/shift", icon: Wallet, tint: "bg-slate-200 text-slate-700" },
 ];
 
-function ago(iso: string): string {
-  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-  if (m < 1) return "just now";
-  if (m < 60) return `${m} min ago`;
-  return `${Math.floor(m / 60)} h ${m % 60} min ago`;
-}
 
 /** The order cell: its first item in bold, then where it sits (table and waiter, or the counter, or the road). */
 function orderCell(o: LocalOrder): { title: string; context: string } {
@@ -69,6 +63,10 @@ export default function PosHomePage() {
   const [all, setAll] = useState<LocalOrder[]>([]);
   const day = businessDayFor(branch?.day_end_time);
   const simple = settingBool((settings ?? {}) as never, "pos.simple_mode", false);
+  // A7 (22 Dec 2026): each order's age, coloured by the thresholds in Settings, ticking every half minute.
+  const thresholds = useMemo(() => ageThresholds(settings as Record<string, unknown> | undefined), [settings]);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
 
   // The till's own copy first, so the list and counts never read empty while the server is asked (a slow link can
   // take 20 seconds), then again with what the server sent (review, 22 Dec 2026). The local list cannot be read where
@@ -118,23 +116,25 @@ export default function PosHomePage() {
             </div>
             {orders.length ? (
               <div data-testid="active-orders-scroll" className={cn("scrollbar-visible mt-1 overflow-auto", orders.length > VISIBLE_ROWS && "max-h-[357px] pr-1")}>
-                <table className="w-full min-w-[620px] border-separate border-spacing-0">
+                <table className="w-full table-fixed border-separate border-spacing-0">
                   <thead><tr>
-                    <th className={cn(TH, "w-[10%]")}>Token</th><th className={cn(TH, "w-[15%]")}>Type</th><th className={cn(TH, "w-[35%]")}>Order</th>
-                    <th className={cn(TH, "w-[13%]")}>Time</th><th className={cn(TH, "w-[12%] text-right")}>Amount</th><th className={cn(TH, "w-[15%]")}>Status</th>
+                    <th className={cn(TH, "w-[11%]")}>Token</th><th className={cn(TH, "w-[14%]")}>Type</th><th className={cn(TH, "w-[32%]")}>Order</th>
+                    <th className={cn(TH, "w-[13%]")}>Time</th><th className={cn(TH, "w-[13%] text-right")}>Amount</th><th className={cn(TH, "w-[17%]")}>Status</th>
                   </tr></thead>
                   <tbody>
                     {orders.map((o) => {
                       const cell = orderCell(o);
                       const st = statusBadge(o.status, o.payment_status);
+                      const age = orderAge(o, thresholds, now);
+                      const carried = carriedOver(o, day);
                       return (
                         <tr key={o.id} className="h-16 cursor-pointer hover:bg-page" onClick={() => router.push(`/pos/orders?focus=${o.id}`)}>
                           <td className={cn(TD, "text-base font-bold tabular text-fg")}>{o.label}</td>
                           <td className={TD}><SimplePill className={typeBadgeClass(o.order_type)}>{typeLabel(o.order_type)}</SimplePill></td>
-                          <td className={cn(TD, "text-sm")}><div className="truncate font-semibold text-fg">{cell.title}</div><div className="truncate text-[13px] text-fg-muted">{cell.context}</div></td>
-                          <td className={cn(TD, "whitespace-nowrap text-sm text-fg-muted")}>{ago(o.created_at)}</td>
+                          <td className={cn(TD, "text-sm")}><div className="truncate font-semibold text-fg">{cell.title}{carried ? <SimplePill className="ml-2 bg-red-100 px-2 py-0.5 text-xs text-red-800">{CARRIED_OVER_LABEL}</SimplePill> : null}</div><div className="truncate text-[13px] text-fg-muted">{cell.context}</div></td>
+                          <td className={cn(TD, "whitespace-nowrap text-sm", age.className)} data-age={age.tone}>{age.label}{age.minutes >= 1 ? " ago" : ""}</td>
                           <td className={cn(TD, "whitespace-nowrap text-right text-[15px] font-bold tabular text-fg")}>{formatMoney(o.total_minor, currency)}</td>
-                          <td className={TD}><SimplePill className={st.className}>{st.label}</SimplePill></td>
+                          <td className={cn(TD, "whitespace-nowrap")}><SimplePill className={cn(st.className, "max-w-full truncate")}>{st.label}</SimplePill></td>
                         </tr>
                       );
                     })}

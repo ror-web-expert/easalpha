@@ -1,4 +1,5 @@
 import type { LocalOrder } from "@/lib/db";
+import { settingValue } from "@/lib/pricing";
 
 /**
  * The simple till's order views (22 Dec 2026, at the owner's request): the Home quick actions count Preparing, Unpaid
@@ -58,3 +59,38 @@ export function waiterCards(orders: readonly LocalOrder[], takers: readonly { id
   }
   return [...cards.values()].sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
 }
+
+// ---- Order age (A7 of the canteen speed work, 22 Dec 2026) ----
+
+/** How long an order may wait before its age turns amber, then red; Settings, Point of Sale, Order Behavior. */
+export interface AgeThresholds { amber: number; red: number }
+export const DEFAULT_AGE: AgeThresholds = { amber: 10, red: 20 };
+
+function minutesSetting(settings: Record<string, unknown> | null | undefined, key: string, fallback: number): number {
+  const n = Number(settingValue<unknown>(settings, key, fallback));
+  return Number.isFinite(n) && n >= 0 ? Math.round(n) : fallback;
+}
+
+export function ageThresholds(settings: Record<string, unknown> | null | undefined): AgeThresholds {
+  const amber = minutesSetting(settings, "pos.orders.age_amber_minutes", DEFAULT_AGE.amber);
+  const red = Math.max(amber, minutesSetting(settings, "pos.orders.age_red_minutes", DEFAULT_AGE.red));
+  return { amber, red };
+}
+
+export type AgeTone = "normal" | "amber" | "red";
+export interface OrderAge { minutes: number; label: string; tone: AgeTone; className: string }
+
+const AGE_CLASS: Record<AgeTone, string> = { normal: "text-fg-muted", amber: "text-amber-700 font-semibold", red: "text-red-700 font-semibold" };
+
+/** Minutes since the order was taken, as a short label ("just now", "12 min", "1 h 05 min") with its colour. */
+export function orderAge(o: Pick<LocalOrder, "created_at" | "client_created_at">, thresholds: AgeThresholds = DEFAULT_AGE, now: number = Date.now()): OrderAge {
+  const since = new Date(o.client_created_at ?? o.created_at).getTime();
+  const minutes = Math.max(0, Math.round((now - since) / 60000));
+  const tone: AgeTone = minutes >= thresholds.red ? "red" : minutes >= thresholds.amber ? "amber" : "normal";
+  const label = minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min` : minutes < 24 * 60 ? `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min` : `${Math.floor(minutes / (24 * 60))} d ${Math.floor((minutes % (24 * 60)) / 60)} h`;
+  return { minutes, label, tone, className: AGE_CLASS[tone] };
+}
+
+/** An order still open from an earlier business day: it stays on the list, clearly tagged, until it is completed or cancelled. */
+export const carriedOver = (o: Pick<LocalOrder, "status" | "business_day">, today: string) => OPEN_STATUSES.includes(o.status) && !!o.business_day && o.business_day < today;
+export const CARRIED_OVER_LABEL = "Carried over from yesterday";

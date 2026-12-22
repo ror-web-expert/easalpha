@@ -19,12 +19,8 @@ import { Badge } from "@/components/ui";
 import { initials, SimpleHeader, SimplePill } from "./simple-chrome";
 import { CustomerSearch } from "./customer-search";
 import { modalOpen } from "./scanner";
+import { CATEGORY_TINTS } from "@/lib/pos-tints";
 
-/** The soft accent pairs in tokens.css order: Favourites amber, Deals violet, then rose, amber, green, orange, blue... per category. */
-const CATEGORY_TINTS = [
-  "bg-rose-100 text-rose-800", "bg-amber-100 text-amber-800", "bg-green-100 text-green-800", "bg-orange-100 text-orange-800",
-  "bg-blue-100 text-blue-800", "bg-teal-100 text-teal-800", "bg-violet-100 text-violet-800", "bg-red-100 text-red-800",
-];
 
 export interface SimpleSection { id: string; name: string; image?: string | null; tint: string; icon?: "star" | "gift"; products: Product[]; deals: Deal[] }
 
@@ -78,6 +74,16 @@ export interface SimpleSellProps {
   onNotes: () => void; onWaiter?: () => void; waiterRequired?: boolean;
   onTable: () => void; onAddress?: () => void;
   onPay: () => void; onHold: () => void; busy?: boolean;
+  /** E1 of the canteen speed work: "Send to kitchen" keeps the order unpaid in the Orders panel; "Exact cash" (F10) orders, takes exact cash and prints in one tap. */
+  onSend?: () => void; onExactCash?: () => void;
+  /** The "?" button: the full list of keys. */
+  onKeys?: () => void;
+  /** B1: what the left column shows, Menu (the categories) or Orders (the running orders list), with the open count on the Orders tab. */
+  leftPane?: "menu" | "orders"; onLeftPane?: (p: "menu" | "orders") => void; openCount?: number;
+  /** The running orders list, drawn in the left column when leftPane is "orders". */
+  ordersPanel?: React.ReactNode;
+  /** D1: shown in place of the menu (the order detail); the left column and the cart stay where they are. */
+  middle?: React.ReactNode;
   /**
    * A full page (size, payment, order confirmed) is open over the menu: the menu is inert until it closes, so Tab, F2
    * or a scanner cannot reach the order behind it (review of 22 Dec 2026: Shift+Tab from the payment page reached Hold
@@ -87,7 +93,7 @@ export interface SimpleSellProps {
 }
 
 export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { children?: React.ReactNode }>(function SimpleSell(props, searchRef) {
-  const { catalog, settings, currency, showPrices, cart, allowedTypes, onChangeType, onProduct, onDeal, onOpenItem, onCode, searchAction, onQty, onEditLine, onPickCustomer, onClearCustomer, onAddCustomer, onNotes, onWaiter, waiterRequired, onTable, onAddress, onPay, onHold, busy, covered, children } = props;
+  const { catalog, settings, currency, showPrices, cart, allowedTypes, onChangeType, onProduct, onDeal, onOpenItem, onCode, searchAction, onQty, onEditLine, onPickCustomer, onClearCustomer, onAddCustomer, onNotes, onWaiter, waiterRequired, onTable, onAddress, onPay, onHold, busy, covered, children, onSend, onExactCash, onKeys, leftPane = "menu", onLeftPane, openCount = 0, ordersPanel, middle } = props;
   const [q, setQ] = useState("");
   const branchId = catalog.branch?.id;
   const sections = useMemo(() => simpleSections(catalog), [catalog]);
@@ -143,10 +149,27 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
               );
             })}
           </div>
+          {onKeys ? <button type="button" onClick={onKeys} aria-label="Keyboard shortcuts" title="Keyboard shortcuts" className="grid h-11 w-11 place-items-center rounded-[10px] bg-white/15 text-lg font-bold text-white hover:bg-white/25">?</button> : null}
         </>} />
       <div className="flex min-h-0 flex-1 items-stretch gap-4 p-4">
-        {/* Categories rail */}
-        <nav aria-label="Categories" className="flex w-48 shrink-0 flex-col gap-1.5 overflow-y-auto">
+        {/* Left column: the categories rail, or the running orders (B1) */}
+        <nav aria-label={leftPane === "orders" ? "Orders panel" : "Categories"} className={cn("flex shrink-0 flex-col gap-1.5", leftPane === "orders" ? "w-[264px] min-h-0 xl:w-[300px]" : "w-48 overflow-y-auto")}>
+          {onLeftPane ? (
+            <div role="tablist" aria-label="Left column" className="grid shrink-0 grid-cols-2 gap-1 rounded-[14px] bg-fg/8 p-1">
+              {(["menu", "orders"] as const).map((pane) => {
+                const on = leftPane === pane;
+                return (
+                  <button key={pane} type="button" role="tab" aria-selected={on} onClick={() => onLeftPane(pane)} title={pane === "orders" ? "Running orders (F7)" : "Menu (F7)"}
+                    className={cn("relative flex min-h-11 items-center justify-center gap-1.5 rounded-[10px] text-sm font-bold transition", on ? "bg-pos-bar text-white shadow-sm" : "text-fg hover:bg-fg/8")}>
+                    {pane === "menu" ? "Menu" : "Orders"}
+                    {pane === "orders" && openCount > 0 ? <span data-testid="orders-badge" className="grid h-5 min-w-5 place-items-center rounded-full bg-danger px-1 text-[11px] font-bold text-white">{openCount}</span> : null}
+                    {pane === "orders" ? <span className={cn("text-[10px] font-semibold", on ? "text-white/70" : "text-fg-muted")}>F7</span> : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          {leftPane === "orders" ? ordersPanel : (<>
           <div className="px-2 py-1 text-xs font-bold tracking-[0.06em] text-fg-muted">CATEGORIES</div>
           {sections.map((s) => {
             const active = cat === s.id && !q.trim();
@@ -168,8 +191,10 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
               </button>
             );
           })}
+          </>)}
         </nav>
-        {/* Menu */}
+        {/* Menu, or the order detail in its place (D1) */}
+        {middle ? <main aria-label="Order detail" className="scrollbar-visible flex min-w-0 flex-[999_1_400px] flex-col overflow-y-auto rounded-[20px] border border-border bg-high p-3 xl:p-4">{middle}</main> : (
         <main className="flex min-w-0 flex-[999_1_520px] flex-col gap-4">
           <div className="flex flex-wrap gap-2.5">
             <label className="flex min-h-12 flex-[1_1_280px] items-center gap-2.5 rounded-[14px] border-2 border-pos-bar bg-high px-3.5 text-fg-muted">
@@ -208,8 +233,9 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
             ))}
           </div>
         </main>
+        )}
         {/* Cart */}
-        <aside aria-label="Cart" className="flex w-[340px] shrink-0 flex-col gap-3 overflow-y-auto rounded-[20px] border border-border bg-high p-4">
+        <aside aria-label="Cart" className={cn("flex shrink-0 flex-col gap-3 overflow-y-auto rounded-[20px] border border-border bg-high p-4", leftPane === "orders" ? "w-[272px] xl:w-[340px]" : "w-[340px]")}>
           <div className="flex items-center gap-2">
             <h2 className="text-lg font-bold text-fg">{ORDER_TYPE_LABELS[cart.order_type]} order</h2>
             {reopened ? <Badge variant="warning">reopened</Badge> : null}
@@ -269,9 +295,15 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
             {paid ? <div className="flex justify-between text-sm text-fg-muted"><span>Paid</span><span className="tabular">-{formatMoney(paid, currency)}</span></div> : null}
             <div className="flex items-baseline justify-between"><span className="text-[17px] font-bold">{paid ? "Due" : "Total"}</span><span className="text-[28px] font-bold tabular">{formatMoney(paid ? due : t.total_minor, currency)}</span></div>
           </div>
+          {!reopened && (onSend || onExactCash) ? (
+            <div className="grid grid-cols-2 gap-2">
+              {onSend ? <button type="button" onClick={onSend} disabled={empty || busy} title="Send the order to the kitchen; it stays unpaid in the Orders panel" className="min-h-12 rounded-[14px] bg-info px-2 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">Send to kitchen</button> : null}
+              {onExactCash ? <button type="button" onClick={onExactCash} disabled={empty || busy} title="Order, take exact cash and print in one tap (F10)" className="min-h-12 rounded-[14px] bg-success px-2 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">Exact cash <span className="text-[11px] font-semibold opacity-80">F10</span></button> : null}
+            </div>
+          ) : null}
           <button type="button" onClick={onPay} disabled={empty || busy}
             className="min-h-14 rounded-2xl bg-cta text-[17px] font-bold text-white transition hover:brightness-110 disabled:opacity-50">
-            {reopened ? "Save & Pay" : "Order & Pay"} {formatMoney(paid ? due : t.total_minor, currency)}
+            {reopened ? "Save & Pay" : "Order & Pay"} {formatMoney(paid ? due : t.total_minor, currency)} <span className="text-xs font-semibold opacity-80">F8</span>
           </button>
           {!reopened ? <button type="button" onClick={onHold} disabled={empty || busy} className="min-h-11 rounded-[14px] border border-pos-bar bg-high text-sm font-semibold text-primary-ink hover:bg-primary-soft disabled:opacity-50">Hold order (F4)</button> : null}
         </aside>

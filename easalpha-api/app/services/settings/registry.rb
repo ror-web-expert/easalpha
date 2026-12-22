@@ -64,6 +64,9 @@ module Settings
       [ "pos.order_behavior.direct_unpaid_orders", "point_of_sale", "Order Behavior", "boolean", false, "Skip the payment screen for cashiers allowed to place unpaid orders directly; admins always qualify; reopened orders always use it" ],
       [ "pos.order_behavior.default_payment_method", "point_of_sale", "Order Behavior", "string", "cash", "Method the payment screen pre-selects; reopened orders open on their original method" ],
       [ "pos.lock_minutes", "point_of_sale", "Order Behavior", "integer", 5, "Minutes of no activity before the till locks; 0 never" ],
+      [ "pos.orders.age_amber_minutes", "point_of_sale", "Order Behavior", "integer", 10, "An open order's age turns amber on the till after this many minutes" ],
+      [ "pos.orders.age_red_minutes", "point_of_sale", "Order Behavior", "integer", 20, "An open order's age turns red on the till after this many minutes" ],
+      [ "pos.shift.required_for_cash", "point_of_sale", "Order Behavior", "boolean", false, "A shift must be open on the till before cash is taken; the payment screen offers to open one" ],
       # What the till's payment screen offers besides taking the money. Loyalty points follow Settings, Loyalty points.
       [ "pos.payment.service_charge_editable", "point_of_sale", "Payment Screen", "boolean", true, "Cashiers can change or remove the service charge on the payment screen" ],
       [ "pos.payment.discounts", "point_of_sale", "Payment Screen", "boolean", true, "Discounts on the payment screen: a discount given by hand, coupon codes and voucher codes (off: the till hides them and the server refuses them)" ],
@@ -161,7 +164,7 @@ module Settings
     RANGES = {
       "khata.monthly_bills.day" => 1..28, "khata.monthly_bills.due_days" => 0..365, "khata.monthly_bills.min_balance" => 0..,
       "khata.overdue.remind_after_days" => 0..365, "khata.credit_hold_days" => 0..365, "pos.lock_minutes" => 0..1440,
-      "pos.kds.timeout_minutes" => 1..1440, "pos.barcode_scanning.min_length" => 1..64, "pos.barcode_scanning.max_key_interval_ms" => 1..1000,
+      "pos.kds.timeout_minutes" => 1..1440, "pos.orders.age_amber_minutes" => 0..1440, "pos.orders.age_red_minutes" => 0..1440, "pos.barcode_scanning.min_length" => 1..64, "pos.barcode_scanning.max_key_interval_ms" => 1..1000,
       "pos.barcode_scanning.scale_item_digits" => 1..10, "pos.barcode_scanning.scale_decimals" => 0..4,
       "pos.pending_reminder.red_minutes_before_close" => 0..1440, "catalog.display.columns" => 3..6, "pos.print_server.port" => 1..65_535,
       "cash_rounding" => 0..1000, "total_rounding" => 0..1000, "charges.service_charge.value" => 0.., "charges.delivery_charge.value" => 0..,

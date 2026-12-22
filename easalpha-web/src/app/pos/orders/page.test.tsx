@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LocalOrder } from "@/lib/db";
 import type { Order } from "@/lib/types";
@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   pin: undefined as string | undefined,
   labels: [] as (string | undefined)[],
   findLocal: (async () => null) as (code: string) => Promise<LocalOrder | null>,
+  /** A3: the full order the server gives for one the till knows from a summary row; null leaves the row as it is. */
+  fetchFull: (async () => null) as (id: string) => Promise<LocalOrder | null>,
   /** The business settings the catalog serves: pos.simple_mode switches the screen to the simple till's layout. */
   settings: {} as Record<string, unknown>,
 }));
@@ -47,12 +49,14 @@ vi.mock("@/components/pos/receipt-dialog", () => ({ ReceiptDialog: ({ receipt }:
 vi.mock("@/components/pos/dialogs", () => ({ ReasonDialog: () => null }));
 vi.mock("@/components/approval", () => ({ useApproval: () => ({ run: (fn: (pin?: string) => Promise<unknown>, label?: string) => { h.labels.push(label); return fn(h.pin); }, dialog: null }) }));
 vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api")>()), api: (path: string, opts?: { query?: Record<string, unknown> }) => h.api!(path, opts?.query) }));
-vi.mock("@/lib/pos-actions", () => ({
+vi.mock("@/lib/pos-actions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/pos-actions")>()),
   listLocalOrders: () => h.listLocal(),
   refreshOrdersFromServer: () => h.refreshServer(),
   storeServerOrder: async (o: Order) => { h.stored.push(o); return asLocal(o); },
   serverToLocal: (o: Order) => asLocal(o),
   findLocalOrder: (code: string) => h.findLocal(code),
+  fetchFullOrder: (id: string) => h.fetchFull(id),
   fetchReceipt: vi.fn(), refundOrder: vi.fn(), reopenOrder: vi.fn(), resumeOrder: vi.fn(), voidOrder: vi.fn(), completeOrder: vi.fn(),
 }));
 
@@ -107,7 +111,8 @@ describe("a scanned receipt from another day (review R2)", () => {
     expect(await screen.findByText("Order #42")).toBeInTheDocument();
     expect(h.stored).toEqual([full]);
     expect(screen.getByText(/Chicken karahi/)).toBeInTheDocument();
-    expect(screen.getByText(/2 × Naan/)).toBeInTheDocument();
+    expect(screen.getByText("Naan")).toBeInTheDocument();
+    expect(screen.getByText(/2 × Rs 250/)).toBeInTheDocument();
     expect(screen.queryByText("Line details not cached on this till.")).toBeNull();
   });
 
@@ -187,7 +192,8 @@ describe("a reopened order paid above its new total (QA T5)", () => {
     vi.mocked(refundOrder).mockResolvedValue({ local: { ...overpaid, paid_minor: 200000 } } as never);
     vi.mocked(completeOrder).mockResolvedValue({ local: { ...overpaid, paid_minor: 200000, status: "closed" }, receipt: { receipt_number: "261105-MAIN-42" } } as never);
     await openRow(overpaid);
-    expect(screen.queryByRole("button", { name: /Complete/ })).toBeNull();
+    // D6 of the canteen speed work: Complete stays in the row, disabled with the reason, until the excess is refunded.
+    expect(screen.getByRole("button", { name: /Complete/ })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: /Refund overpaid/ }));
     fireEvent.change(screen.getByLabelText("Reason"), { target: { value: "Naan taken off" } });
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: /^Refund Rs 500/ })); });
@@ -313,7 +319,7 @@ describe("the simple till's states, opened from Home", () => {
   });
 });
 
-describe("Print add-on slip and what saves sent with no slip (review of 22 Dec 2026)", () => {
+describe("the Token button and what saves sent with no slip (review of 22 Dec 2026)", () => {
   const line = (name: string, quantity: number, sent_at: string) => ({ key: `k-${name}`, id: `i-${name}`, product_id: `p-${name}`, name, unit_price_minor: 10000, quantity, modifiers: [], tax_rate: 0, tax_inclusive: false, sent: true, sent_at, sent_quantity: quantity, status: "sent" });
   const order = { id: "o-7", label: "#7", status: "preparing", order_type: "dine_in", payment_status: "unpaid", total_minor: 40000, paid_minor: 0, created_at: "2026-12-22T10:00:00Z", payments: [],
     lines: [line("Zinger", 1, "2026-12-22T10:00:00Z"), line("Fries", 2, "2026-12-22T10:00:30Z"), line("Naan", 1, "2026-12-22T10:05:00Z")] } as unknown as LocalOrder;
@@ -326,7 +332,7 @@ describe("Print add-on slip and what saves sent with no slip (review of 22 Dec 2
     h.params = new URLSearchParams("focus=o-7");
     h.listLocal = async () => [order];
     render(<OrdersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Print add-on slip" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Token" }));
     await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
     const text = vi.mocked(printJob).mock.calls[0][0].lines.map((l) => (l as { text?: string }).text).join("\n");
     expect(text).toBe("1  Naan\n2  Fries"); // the latest round, and the fries the kitchen has no paper for
@@ -345,7 +351,7 @@ describe("Print add-on slip and what saves sent with no slip (review of 22 Dec 2
     h.params = new URLSearchParams("focus=o-8");
     h.listLocal = async () => [{ ...order, id: "o-8", label: "#8", lines: [large] } as unknown as LocalOrder];
     render(<OrdersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Print order slip" })); // its only line: no add-on round by time
+    fireEvent.click(await screen.findByRole("button", { name: "Token" })); // its only line: no add-on round by time
     await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
     const text = vi.mocked(printJob).mock.calls[0][0].lines.map((l) => (l as { text?: string }).text).join("\n");
     expect(text).toBe("1  Pizza (Large)\nInstead of: 1 Pizza (Small)");
@@ -361,8 +367,61 @@ describe("Print add-on slip and what saves sent with no slip (review of 22 Dec 2
     h.params = new URLSearchParams("focus=o-7");
     h.listLocal = async () => [order];
     render(<OrdersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Print add-on slip" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Token" }));
     await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
     expect(unprintedFor("o-7")).not.toBeNull();
+  });
+});
+
+describe("an order's lines, age and day on the simple screen (A3, A4, A7 of the canteen speed work, 22 Dec 2026)", () => {
+  const today = businessDayFor("02:01");
+  const open = (rows: LocalOrder[]) => {
+    h.settings = { "pos.simple_mode": true };
+    h.params = new URLSearchParams();
+    h.listLocal = async () => rows;
+    render(<OrdersPage />);
+  };
+  const tablet = (id: string, extra: Partial<LocalOrder> = {}) => ({
+    id, label: `#${id}`, status: "preparing", order_type: "dine_in", payment_status: "unpaid", total_minor: 250000, paid_minor: 0, created_at: new Date().toISOString(), business_day: today,
+    payments: [], lines: [], item_count: 2, table_code: "5", waiter_name: "Bilal", ...extra,
+  }) as unknown as LocalOrder;
+
+  it("fetches and shows the lines of an order known only from a summary row, saying Loading items meanwhile", async () => {
+    let give!: (o: LocalOrder) => void;
+    h.fetchFull = (id) => new Promise((r) => { give = (o) => r({ ...o, id }); });
+    open([tablet("t1")]);
+    await screen.findByText("Loading items…");
+    await act(async () => { give(asLocal({ ...full, id: "t1" })); });
+    await screen.findByText("Chicken karahi");
+    expect(screen.queryByText(/Line details not cached/)).toBeNull();
+  });
+
+  it("says the lines are not cached only when the fetch gives nothing", async () => {
+    h.fetchFull = async () => null;
+    open([tablet("t2")]);
+    await screen.findByText("Line details not cached on this till.");
+  });
+
+  it("Take payment opens the Quick Pay popup once, however many times it is tapped, and More options goes to the payment page", async () => {
+    const push = vi.fn();
+    h.router = { replace: () => {}, push };
+    h.fetchFull = async () => null;
+    open([tablet("t3")]);
+    const pay = await screen.findByRole("button", { name: /Take payment/ });
+    fireEvent.click(pay);
+    fireEvent.click(pay);
+    expect(await screen.findAllByTestId("quick-pay")).toHaveLength(1);
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: /More options/ })); });
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/pos?order=t3&pay=1"));
+    expect(push).toHaveBeenCalledTimes(1);
+    h.router = { replace: () => {}, push: () => {} };
+  });
+
+  it("tags an order still open from an earlier day as carried over and colours its age red", async () => {
+    open([tablet("old", { business_day: "2026-01-01", created_at: "2026-01-01T10:00:00Z" }), tablet("fresh")]);
+    const list = await screen.findByRole("navigation", { name: "Order list" });
+    await waitFor(() => expect(within(list).getAllByText("Carried over from yesterday")).toHaveLength(1));
+    const ages = within(list).getAllByText(/min|just now| d /).filter((el) => el.hasAttribute("data-age"));
+    expect(ages.map((el) => el.getAttribute("data-age"))).toEqual(["red", "normal"]);
   });
 });

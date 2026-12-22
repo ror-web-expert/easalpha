@@ -195,10 +195,11 @@ function slipFacts(o: SlipOrder, width: number, withCashier: boolean): PrintLine
  * carries the same token and only the items added, marked ADD-ON SLIP, with how many the order now has. Printed by
  * itself on every placed order (setting kitchen_ticket_print).
  */
-export function orderSlipLines(o: SlipOrder, items: SlipItem[], opts: { settings?: BusinessSettings | null; businessName?: string | null; addon?: boolean; totalItems?: number } = {}): PrintLine[] {
+export function orderSlipLines(o: SlipOrder, items: SlipItem[], opts: { settings?: BusinessSettings | null; businessName?: string | null; addon?: boolean; totalItems?: number; /** A per-station slip (canteen speed work, 22 Dec 2026): the station's name under the token. */ station?: string | null; /** The slip's own title ("TOKEN" for the cashier's copy). */ title?: string } = {}): PrintLine[] {
   const width = paperWidth(receiptSettings(opts.settings).paper);
   const lines: PrintLine[] = [];
-  lines.push(...slipTop(opts.businessName, opts.addon ? "ADD-ON SLIP" : "ORDER SLIP", o));
+  lines.push(...slipTop(opts.businessName, opts.title ?? (opts.addon ? "ADD-ON SLIP" : "ORDER SLIP"), o));
+  if (opts.station) lines.push(center(`Station: ${opts.station}`, { bold: true }));
   lines.push(...slipFacts(o, width, false));
   lines.push({ divider: true });
   lines.push(text("QTY  ITEM", { bold: true }));

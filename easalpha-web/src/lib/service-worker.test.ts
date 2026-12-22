@@ -15,7 +15,7 @@ function loadWorker(network: (url: string) => Response) {
   const cache = { put: async (req: { url: string }) => void stored.push(new URL(req.url).pathname), match: async () => undefined, add: async () => {}, addAll: async () => {} };
   const sandbox = {
     self: { location: { origin: "https://easalpha.com" }, addEventListener: (type: string, fn: Listener) => { listeners[type] = fn; }, skipWaiting: () => {}, clients: { claim: async () => {} }, registration: {} },
-    caches: { open: async () => cache, match: async () => undefined, keys: async () => ["easalpha-shell-v3", "easalpha-shell-v4"], delete: async (k: string) => { deleted.push(k); return true; } },
+    caches: { open: async () => cache, match: async () => undefined, keys: async () => ["easalpha-shell-v3", "easalpha-shell-v4", "easalpha-images-v1", "easalpha-shell-v5"], delete: async (k: string) => { deleted.push(k); return true; } },
     fetch: async (req: { url: string }) => network(req.url),
     Response, URL, console,
   };
@@ -52,11 +52,11 @@ describe("the service worker cache", () => {
     expect(w.stored).toEqual([]);
   });
 
-  it("drops the v3 cache, which may hold a stored failure, when it takes over", async () => {
+  it("drops the older shell caches, which may hold a stored failure, when it takes over, and keeps the photos", async () => {
     const w = loadWorker(() => new Response("ok"));
     let done: Promise<unknown> | undefined;
     w.listeners.activate({ waitUntil: (p: Promise<unknown>) => { done = p; } });
     await done;
-    expect(w.deleted).toEqual(["easalpha-shell-v3"]);
+    expect(w.deleted).toEqual(["easalpha-shell-v3", "easalpha-shell-v4"]);
   });
 });

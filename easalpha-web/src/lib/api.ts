@@ -114,30 +114,38 @@ export function shareSessionAcrossTabs(): () => void {
   return () => window.removeEventListener("storage", onStorage);
 }
 
-const refreshing: Partial<Record<SessionArea, Promise<boolean>>> = {};
+/**
+ * What a refresh came to: ok (new tokens applied), refused (the server said the session is over, or there was no
+ * refresh token to send), or network (the server could not be reached, or answered with something other than a
+ * refusal). A5 (22 Dec 2026): a till once locked itself with an "Offline" banner because a background call hit a 401
+ * while the link was down and the refresh's network failure was read as a refusal. Only a refusal locks the till now.
+ */
+type RefreshOutcome = "ok" | "refused" | "network";
+const refreshing: Partial<Record<SessionArea, Promise<RefreshOutcome>>> = {};
 
-function refreshSession(kind: SessionArea): Promise<boolean> {
+function refreshSession(kind: SessionArea): Promise<RefreshOutcome> {
   const running = refreshing[kind];
   if (running) return running;
-  const run = (async () => {
+  const run = (async (): Promise<RefreshOutcome> => {
     try {
       // Another tab may have spent the token this one holds: refresh with the newest pair saved for this person.
       adoptSavedSession(kind);
       const token = sessionStore(kind).getState().session?.refresh_token;
-      if (!token) return false;
+      if (!token) return "refused";
       const res = await fetch(`${API_URL}/auth/refresh`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ refresh_token: token }) });
-      if (!res.ok) {
+      if (res.status === 401 || res.status === 403) {
         // The server says this till session is over: its copy for the offline unlock goes with it (K5).
-        if (kind === "pos" && res.status === 401) forgetStashes([sessionStore(kind).getState().session?.membership?.id]);
-        return false;
+        if (kind === "pos") forgetStashes([sessionStore(kind).getState().session?.membership?.id]);
+        return "refused";
       }
+      if (!res.ok) return "network";
       const next = (await res.json()) as Session;
       applySession(kind, next);
       // The offline unlock's copy of this session takes the new tokens (K5).
       if (kind === "pos") void restashSession(next, useDeviceStore.getState().device?.id).catch(() => {});
-      return true;
+      return "ok";
     } catch {
-      return false;
+      return "network";
     }
     // .finally runs after the promise is stored below, even when it settled at once (no token): a refresh that ended is
     // never handed to the next caller.
@@ -189,8 +197,11 @@ export async function api<T = unknown>(path: string, opts: RequestOptions = {}):
     if (res.ok) return data as T;
     const err = (data as { error?: { code?: string; message?: string; details?: unknown } } | null)?.error;
     if (res.status === 401 && retry && p.refresh && (p.kind === "admin" || p.kind === "pos")) {
-      const ok = await refreshSession(p.kind);
-      if (ok) return attempt(false);
+      const outcome = await refreshSession(p.kind);
+      if (outcome === "ok") return attempt(false);
+      // The refresh could not reach the server: the session may well be fine, so the caller sees a network error
+      // (the till shows Offline and keeps working) and nobody is signed out.
+      if (outcome === "network") { throw new ApiError("network", "Cannot reach the server", 0); }
       if (p.kind === "admin") useAuthStore.getState().clear();
       else useDeviceStore.getState().lock();
     }

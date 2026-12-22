@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { billRows, cashSuggestions } from "./bill";
+import { billRows, cashSuggestions, smartCashAmounts } from "./bill";
 import { computeTotals, lineAmount, roundToStep, type CartLine } from "./pricing";
 import { totalsWithCharges } from "./pos-charges";
 import { payableTotals } from "./pos-rules";
@@ -98,5 +98,21 @@ describe("a staff meal shows a Staff meal row, never Rounding (first client repo
     const rows = billRows({ ...t, is_staff_meal: false });
     expect(rows.map((r) => r.label)).toEqual(["Subtotal", "Service charge", "Tax"]);
     expect(sum(rows)).toBe(t.total_minor);
+  });
+});
+
+describe("smart quick amounts for Quick Pay (C4 of the canteen speed work, 22 Dec 2026)", () => {
+  // PKR has no minor unit on the till's display: 1 rupee is 100 minor.
+  const rs = (n: number) => n * 100;
+  it("gives exact, then the next 10, 50, 100 and 1000 above a bill over a thousand", () => {
+    expect(smartCashAmounts(rs(1430), "PKR")).toEqual([1430, 1440, 1450, 1500, 2000].map(rs));
+  });
+  it("uses 500 as the top step under a thousand, and fills a repeated note with the next one so there are always four", () => {
+    expect(smartCashAmounts(rs(250), "PKR")).toEqual([250, 260, 300, 400, 500].map(rs));
+    expect(smartCashAmounts(rs(93), "PKR")).toEqual([93, 100, 200, 500, 1000].map(rs));
+    expect(smartCashAmounts(rs(1000), "PKR")).toEqual([1000, 1010, 1050, 1100, 2000].map(rs));
+  });
+  it("gives nothing for a bill of zero", () => {
+    expect(smartCashAmounts(0, "PKR")).toEqual([]);
   });
 });

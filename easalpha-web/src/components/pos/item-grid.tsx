@@ -6,6 +6,7 @@ import type { BusinessSettings, Catalog, Deal, Product } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { displaySettings, priceFor } from "@/lib/pricing";
 import { cn } from "@/lib/utils";
+import { CATEGORY_TINTS } from "@/lib/pos-tints";
 import { modalOpen } from "./scanner";
 
 export type TileSize = "small" | "large";
@@ -127,7 +128,7 @@ export const ItemGrid = forwardRef<HTMLInputElement, ItemGridProps>(
         <aside className="flex w-36 shrink-0 flex-col gap-1 overflow-y-auto bg-page p-2 md:w-44">
           <CatButton active={cat === "fav" && !q} onClick={() => { setCat("fav"); setQ(""); }}><Star className="h-4 w-4" /> Favourites</CatButton>
           {deals.length ? <CatButton active={cat === "deals" && !q} onClick={() => { setCat("deals"); setQ(""); }}><Gift className="h-4 w-4" /> Deals</CatButton> : null}
-          {categories.map((c) => <CatButton key={c.id} active={cat === c.id && !q} onClick={() => { setCat(c.id); setQ(""); }}>{c.name}</CatButton>)}
+          {categories.map((c, i) => <CatButton key={c.id} active={cat === c.id && !q} onClick={() => { setCat(c.id); setQ(""); }} photo={display.images ? c.image_key : null} letter={c.name} tint={CATEGORY_TINTS[i % CATEGORY_TINTS.length]}>{c.name}</CatButton>)}
           {canOpenItem ? <CatButton active={false} onClick={onOpenItem}><PlusSquare className="h-4 w-4" /> Open item</CatButton> : null}
         </aside>
         <div className="flex min-w-0 flex-1 flex-col">
@@ -161,8 +162,17 @@ export const ItemGrid = forwardRef<HTMLInputElement, ItemGridProps>(
   },
 );
 
-function CatButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+/** A category in the rail: its photo when it has one (E3 of the canteen speed work), else a tinted initial. */
+function CatButton({ active, onClick, children, photo, letter, tint }: { active: boolean; onClick: () => void; children: React.ReactNode; photo?: string | null; letter?: string; tint?: string }) {
+  const [broken, setBroken] = useState(false);
+  const src = photo && !broken ? photo : null;
   return (
-    <button onClick={onClick} className={cn("flex min-h-12 items-center gap-3 rounded-full px-4 text-left text-sm font-medium tracking-[0.1px] transition-colors", active ? "bg-sidebar-active-bg text-sidebar-active" : "text-fg-secondary hover:bg-fg/8")}>{children}</button>
+    <button onClick={onClick} className={cn("flex min-h-12 items-center gap-3 rounded-full px-3 text-left text-sm font-medium tracking-[0.1px] transition-colors", active ? "bg-sidebar-active-bg text-sidebar-active" : "text-fg-secondary hover:bg-fg/8")}>
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" loading="lazy" decoding="async" className="h-8 w-8 shrink-0 rounded-full bg-muted object-cover [filter:var(--pos-media-filter)]" onError={() => setBroken(true)} />
+      ) : letter ? <span aria-hidden className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-bold uppercase", tint ?? "bg-primary-soft text-primary-ink")}>{letter.trim().charAt(0)}</span> : null}
+      <span className="min-w-0 truncate">{children}</span>
+    </button>
   );
 }

@@ -773,26 +773,54 @@ export async function refreshOpenCounts(): Promise<OpenCounts> {
 }
 
 /** Today's orders: server summaries merged over local copies (local-only orders and cached lines are kept). */
-export async function refreshOrdersFromServer(business_day: string) {
-  if (!isOnline()) return;
-  try {
-    let cursor: string | undefined;
-    for (let i = 0; i < 5; i++) {
-      const page = await api<{ data: Order[]; next_cursor: string | null }>("/orders", { auth: "pos", query: { business_day, limit: 200, cursor } });
-      for (const o of page.data) {
-        const prev = await db.orders.get(o.id);
-        if (prev?.local_only) continue;
-        await db.orders.put(serverToLocal(o, prev));
-      }
-      if (!page.next_cursor) break;
-      cursor = page.next_cursor;
+/** Stores the server's summary rows, keeping the lines the till already has and leaving a local-only order alone. */
+async function storeSummaryPages(query: Record<string, unknown>) {
+  let cursor: string | undefined;
+  for (let i = 0; i < 5; i++) {
+    const page = await api<{ data: Order[]; next_cursor: string | null }>("/orders", { auth: "pos", query: { ...query, limit: 200, cursor } });
+    for (const o of page.data) {
+      const prev = await db.orders.get(o.id);
+      if (prev?.local_only) continue;
+      await db.orders.put(serverToLocal(o, prev));
     }
-  } catch {}
+    if (!page.next_cursor) break;
+    cursor = page.next_cursor;
+  }
 }
 
+/**
+ * Today's orders, and (A7, 22 Dec 2026) every order still open from an earlier day, so an order nobody completed
+ * yesterday is on the list, tagged "carried over", instead of vanishing when the business day turned.
+ */
+export async function refreshOrdersFromServer(business_day: string) {
+  if (!isOnline()) return;
+  try { await storeSummaryPages({ business_day }); } catch {}
+  try { await storeSummaryPages({ open: true, all_days: true }); } catch {}
+}
+
+/** Today's orders, newest first, with the orders still open from earlier days (lib/order-views carriedOver) among them. */
 export async function listLocalOrders(business_day: string): Promise<LocalOrder[]> {
-  const rows = await db.orders.where("business_day").equals(business_day).toArray();
-  return rows.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  const today = await db.orders.where("business_day").equals(business_day).toArray();
+  const earlier = (await db.orders.where("open").equals(1).toArray()).filter((o) => o.business_day < business_day && OPEN_STATUSES.includes(o.status as never));
+  return [...today, ...earlier].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+}
+
+/**
+ * A3 (22 Dec 2026): the full order, lines included, for one the till only knows from a summary row (an order a
+ * waiter's tablet or the QR menu placed). Online it is fetched and cached; a local-only or still-queued order is the
+ * till's own copy, which is already complete. Offline, or when the server cannot be reached, the cached copy is returned.
+ */
+export async function fetchFullOrder(id: string): Promise<LocalOrder | null> {
+  const prev = await db.orders.get(id);
+  if (prev && (prev.local_only || (await isQueued(id)))) return prev;
+  if (!isOnline()) return prev ?? null;
+  try {
+    const o = await api<Order>(`/orders/${id}`, { auth: "pos" });
+    return await storeServerOrder(o);
+  } catch (e) {
+    if (!isNetwork(e)) throw e;
+    return prev ?? null;
+  }
 }
 
 export async function pruneOldOrders(days = 7) {

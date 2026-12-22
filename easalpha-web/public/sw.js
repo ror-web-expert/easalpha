@@ -2,8 +2,15 @@
    IndexedDB or localStorage) and shows browser push notifications for the admin, till, kitchen and rider apps, even
    while no tab is open. Restaurant customer apps (/store/<slug>) use it to install and to reopen their last page. */
 // v4: failed answers are no longer stored, and the bump drops any a v3 cache kept (review R30).
-const VERSION = "easalpha-shell-v4";
-const SHELL = ["/pos", "/pos/pin", "/pos/orders", "/pos/shift", "/pos/attention", "/kitchen", "/token", "/rider", "/rider/pin", "/rider/pair", "/manifest.json", "/manifest-rider.json", "/icon.svg", "/icon-192.png"];
+// v5 (canteen speed work, 22 Dec 2026): /pos/home is the till app's start page, and menu photos are kept for offline.
+const VERSION = "easalpha-shell-v5";
+const SHELL = ["/pos", "/pos/home", "/pos/pin", "/pos/orders", "/pos/shift", "/pos/attention", "/kitchen", "/token", "/rider", "/rider/pin", "/rider/pair", "/manifest.json", "/manifest-rider.json", "/icon.svg", "/icon-192.png", "/icon-maskable-192.png"];
+/** Product and category photos (E3): the API serves them from another origin, so they are kept as opaque answers, newest 800. */
+const IMAGES = "easalpha-images-v1";
+const IMAGE_LIMIT = 800;
+function trimImages(cache) {
+  cache.keys().then((keys) => { if (keys.length > IMAGE_LIMIT) return Promise.all(keys.slice(0, keys.length - IMAGE_LIMIT).map((k) => cache.delete(k))); }).catch(() => {});
+}
 
 /** With no signal, a page falls back to the cached copy of itself, else to the start page of the app it belongs to. */
 function offlineFallback(pathname) {
@@ -19,7 +26,7 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== VERSION && k !== IMAGES).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 
 /** Keeps a copy of a good answer only. A 404 for a chunk the last build had, or a 502 while the server restarts, stored
@@ -33,6 +40,14 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
+  // A menu photo, from this origin or the API's: cache first, so the menu looks the same with no signal.
+  if (req.destination === "image" && !url.pathname.startsWith("/_next/")) {
+    event.respondWith(caches.open(IMAGES).then((c) => c.match(req).then((hit) => hit || fetch(req).then((res) => {
+      if (res.ok || res.type === "opaque") { c.put(req, res.clone()).then(() => trimImages(c)).catch(() => {}); }
+      return res;
+    }))));
+    return;
+  }
   if (url.origin !== self.location.origin) return; // API and cable go straight to the network
   if (url.pathname.startsWith("/api/")) return;
   if (req.mode === "navigate") {

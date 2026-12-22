@@ -126,7 +126,7 @@ export function Switch({ checked, onChange, label, disabled }: { checked: boolea
  * amount (review 6 Nov 2026, R27: an EAN-13 tendered Rs 40 billion): the field goes back to what it held before the
  * scanner's burst and its Enter is swallowed. A person's typing is never that fast (MONEY_SCAN_GUARD).
  */
-export function MoneyInput({ value, onChange, className, onKeyDown, large, ...props }: Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & { value: number; onChange: (minor: number) => void; /** The simple till's money fields: a bigger "Rs" and more room for it. */ large?: boolean }) {
+export const MoneyInput = forwardRef<HTMLInputElement, Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange"> & { value: number; onChange: (minor: number) => void; /** The simple till's money fields: a bigger "Rs" and more room for it. */ large?: boolean }>(function MoneyInput({ value, onChange, className, onKeyDown, large, ...props }, ref) {
   const live = useRef({ value, onChange });
   useLayoutEffect(() => { live.current = { value, onChange }; });
   const guard = useRef<ScanGuard | null>(null);
@@ -154,6 +154,7 @@ export function MoneyInput({ value, onChange, className, onKeyDown, large, ...pr
     <div className="relative">
       <span className={cn("pointer-events-none absolute top-1/2 -translate-y-1/2 text-fg-muted", large ? "left-4 text-sm font-semibold" : "left-3 text-xs")}>Rs</span>
       <Input
+        ref={ref}
         type="number"
         inputMode="decimal"
         step="1"
@@ -165,4 +166,4 @@ export function MoneyInput({ value, onChange, className, onKeyDown, large, ...pr
       />
     </div>
   );
-}
+});
