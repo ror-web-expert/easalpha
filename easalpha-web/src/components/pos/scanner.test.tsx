@@ -3,7 +3,10 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { scannerConfig, type BarcodeMatch, type ScannerConfig } from "@/lib/barcode";
 import type { Customer } from "@/lib/types";
 import { toCachedCustomer } from "@/lib/offline-customers";
-import { CameraScanDialog, classifyScan, useBarcodeScanner } from "./scanner";
+import { CameraScanDialog, classifyScan, useBarcodeScanner, useTillScanner } from "./scanner";
+import { renderHook } from "@testing-library/react";
+import { useCatalogStore } from "@/store/catalog";
+import type { Catalog } from "@/lib/types";
 
 const zxing = vi.hoisted(() => ({ decodeFromStream: vi.fn() }));
 vi.mock("@zxing/browser", () => ({ BrowserMultiFormatReader: class { decodeFromStream = zxing.decodeFromStream; } }));
@@ -206,5 +209,21 @@ describe("classifyScan", () => {
     expect(classifyScan("261106-MAIN-42", { product: () => null, receipt: false, customers: [] })).toBeNull();
     expect(classifyScan("R-12", { product: () => null, receipt: true })).toBeNull();
     expect(classifyScan("R-12", { product: () => null, customers: [{ ...sadia, is_walk_in: true }] })).toBeNull();
+  });
+});
+
+// Review of 22 Dec 2026: a scanner typing into the menu search, left focused behind the order confirmed page, added
+// items to the next order unseen. The typed lookup does nothing while the scanner is paused.
+describe("useTillScanner's typed lookup", () => {
+  it("adds the item for a code typed in the search, and nothing while a page or dialog is over the menu", () => {
+    const catalog = { business: { settings: {} }, branch: null, products: [{ id: "p-1", name: "Chai", base_price_minor: 8000, prices: [], barcodes: [{ code: CODE }] }] } as unknown as Catalog;
+    useCatalogStore.setState({ catalog });
+    const onMatch = vi.fn();
+    const { result, rerender } = renderHook(({ paused }) => useTillScanner({ catalog, orderType: "takeaway", paused, onMatch }), { initialProps: { paused: true } });
+    expect(result.current.lookupTyped(CODE)).toBe(false);
+    expect(onMatch).not.toHaveBeenCalled();
+    rerender({ paused: false });
+    expect(result.current.lookupTyped(CODE)).toBe(true);
+    expect(onMatch).toHaveBeenCalledWith(expect.objectContaining({ product: expect.objectContaining({ id: "p-1" }) }));
   });
 });

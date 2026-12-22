@@ -46,6 +46,105 @@ RSpec.describe "Payments and receipts", type: :request do
     expect(json[:data].first).to include(kind: "order_payment", amount_minor: 52_000)
   end
 
+  it "says an order paid at once is still cooking until the kitchen bumps it, where a kitchen screen bumps orders" do
+    earlier = new_order(lines: [ { product_id: m[:burger].id } ], extra: { place: true })
+    api_post "/api/v1/kitchen/orders/#{earlier[:id]}/bump", {}, headers: headers
+    expect(Order.unscoped.find(earlier[:id]).ready_at).to be_present
+    Order.unscoped.find(earlier[:id]).update_columns(placed_at: 2.hours.ago) # the last hour's orders may still be cooking: not counted
+    o = new_order(lines: [ { product_id: m[:burger].id } ])
+    api_post "/api/v1/orders/#{o[:id]}/payments", { payments: [ { method_code: "cash", amount_minor: o[:total_minor], tendered_minor: o[:total_minor] } ] }, headers: auth_headers(cashier)
+    expect(response).to have_http_status(:created)
+    expect(json[:order]).to include(status: "paid", cooking: true)
+    get "/api/v1/orders", params: { q: json[:receipt][:receipt_number] }, headers: headers
+    expect(json[:data].first).to include(status: "paid", cooking: true)
+    api_post "/api/v1/kitchen/orders/#{o[:id]}/bump", {}, headers: headers
+    expect(response).to have_http_status(:ok)
+    get "/api/v1/orders/#{o[:id]}", headers: headers
+    expect(json).to include(status: "paid", cooking: false)
+  end
+
+  it "never says cooking where no kitchen screen bumps orders, as their lines stay sent for good" do
+    o = new_order(lines: [ { product_id: m[:burger].id } ])
+    api_post "/api/v1/orders/#{o[:id]}/payments", { payments: [ { method_code: "cash", amount_minor: o[:total_minor], tendered_minor: o[:total_minor] } ] }, headers: auth_headers(cashier)
+    expect(response).to have_http_status(:created)
+    expect(json[:order]).to include(status: "paid", cooking: false)
+    get "/api/v1/orders/#{o[:id]}", headers: headers
+    expect(json).to include(status: "paid", cooking: false)
+    expect(Order.unscoped.find(o[:id]).items.map(&:status)).to all(eq("sent")) # still sent: nothing bumps them here
+  end
+
+  # Review of 22 Dec 2026: one Bump pressed on a till with no kitchen screen made every paid walk-in count as cooking
+  # for eight days, and orders no screen shows stayed cooking for good.
+  def paid_at_once(product)
+    o = new_order(lines: [ { product_id: product.id } ])
+    api_post "/api/v1/orders/#{o[:id]}/payments", { payments: [ { method_code: "cash", amount_minor: o[:total_minor], tendered_minor: o[:total_minor] } ] }, headers: auth_headers(cashier)
+    expect(response).to have_http_status(:created)
+    json[:order]
+  end
+
+  def placed_earlier(bump:, product: m[:burger])
+    o = new_order(lines: [ { product_id: product.id } ], extra: { place: true })
+    api_post("/api/v1/kitchen/orders/#{o[:id]}/bump", {}, headers: headers) if bump
+    Order.unscoped.find(o[:id]).tap { |x| x.update_columns(placed_at: 2.hours.ago) }
+  end
+
+  def bottle = @bottle ||= within(biz) { Product.create!(category: Category.create!(menu: m[:menu], name: "Bottles"), name: "Water", base_price_minor: 5_000, tax_rate: m[:tax]) }
+
+  it "does not take one stray bump for a kitchen screen: most of the branch's recent orders must have been bumped" do
+    placed_earlier(bump: true)
+    2.times { placed_earlier(bump: false) }
+    expect(paid_at_once(m[:burger])).to include(status: "paid", cooking: false)
+    placed_earlier(bump: true) # two of four bumped: half is enough
+    expect(paid_at_once(m[:burger])).to include(status: "paid", cooking: true)
+  end
+
+  it "says cooking only while a kitchen screen shows the order: a line some station makes, from yesterday on, a pre-order once it is due" do
+    placed_earlier(bump: true)
+    expect(paid_at_once(bottle)).to include(status: "paid", cooking: false) # no station's screen shows a line with none
+    o = paid_at_once(m[:burger])
+    expect(o).to include(cooking: true)
+    order = Order.unscoped.find(o[:id])
+    order.update_columns(business_day: order.business_day - 2) # before yesterday: off the display
+    get "/api/v1/orders/#{o[:id]}", headers: headers
+    expect(json).to include(cooking: false)
+    order.update_columns(business_day: order.business_day + 2, scheduled_for: 5.hours.from_now) # a pre-order not yet due
+    get "/api/v1/orders/#{o[:id]}", headers: headers
+    expect(json).to include(cooking: false)
+    order.update_columns(scheduled_for: 1.hour.from_now) # due within two hours: on the display
+    get "/api/v1/orders/#{o[:id]}", headers: headers
+    expect(json).to include(cooking: true)
+    within(biz) { Station.where(branch_id: order.branch_id).update_all(archived_at: Time.current) } # no stations: one screen shows every line
+    expect(paid_at_once(bottle)).to include(status: "paid", cooking: true)
+  end
+
+  it "weighs only orders that reached the kitchen: khata charges and pre-orders not yet due do not count against it" do
+    placed_earlier(bump: true)
+    customer = within(biz) { Customer.create!(name: "Ali", phone: "+923001112233") }
+    3.times do
+      api_post "/api/v1/customers/#{customer.id}/charges", { lines: [ { product_id: m[:burger].id, quantity: 1 } ] }, headers: headers
+      expect(response).to have_http_status(:created), response.body
+      Order.unscoped.find(json[:order][:id]).update_columns(placed_at: 90.minutes.ago) # the newest in the sample
+    end
+    2.times { placed_earlier(bump: false).update_columns(scheduled_for: 5.hours.from_now) } # a pre-order the display hides
+    expect(paid_at_once(m[:burger])).to include(status: "paid", cooking: true)
+  end
+
+  it "counts a line made at a station whatever the station: archived, or one another branch set on the menu" do
+    placed_earlier(bump: true)
+    old = within(biz) { Station.create!(branch: m[:branch], name: "Old grill", archived_at: Time.current) }
+    wrap = within(biz) { Product.create!(category: Category.create!(menu: m[:menu], name: "Wraps", station_id: old.id), name: "Wrap", base_price_minor: 30_000, tax_rate: m[:tax]) }
+    expect(paid_at_once(wrap)).to include(status: "paid", cooking: true)
+  end
+
+  it "counts lines with no station where an All stations screen bumps the orders made only of them" do
+    placed_earlier(bump: true)
+    2.times { placed_earlier(bump: true, product: bottle) }
+    expect(paid_at_once(bottle)).to include(status: "paid", cooking: false) # two are not enough to tell
+    placed_earlier(bump: true, product: bottle)
+    expect(paid_at_once(bottle)).to include(status: "paid", cooking: true)
+    expect(paid_at_once(m[:burger])).to include(status: "paid", cooking: true)
+  end
+
   it "splits a payment across cash and EasyPaisa, requires a reference for wallets, and rejects overpayment by wallet" do
     o = new_order(lines: [ { product_id: m[:burger].id } ], extra: { place: true }) # 52,200
     api_post "/api/v1/orders/#{o[:id]}/payments", { payments: [ { method_code: "easypaisa", amount_minor: 30_000 } ] }, headers: headers

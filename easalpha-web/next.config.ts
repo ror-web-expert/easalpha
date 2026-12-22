@@ -138,6 +138,10 @@ const nextConfig: NextConfig = {
       { source: "/arfapos-alternative", destination: "/pricing", permanent: true },
       // One hostname for search engines: www is a permanent redirect to the apex, path and query kept.
       { source: "/:path*", has: [{ type: "host", value: "www.easalpha.com" }], destination: "https://easalpha.com/:path*", permanent: true },
+      // One scheme too: http://easalpha.com answered the page itself (seen 22 Dec 2026), a second copy of every page
+      // for search engines. Cloudflare says how the visitor came in its CF-Visitor header; a plain-http visitor is sent
+      // to https. Local and test servers never carry the header, so they are untouched.
+      { source: "/:path*", has: [{ type: "host", value: "easalpha.com" }, { type: "header", key: "cf-visitor", value: ".*\"scheme\":\"http\".*" }], destination: "https://easalpha.com/:path*", permanent: true },
       { source: "/admin/stock/deduction-audits", destination: "/admin/inventory-reports/deduction-health", permanent: true },
       { source: "/admin/stock/deduction-audits/:path*", destination: "/admin/inventory-reports/deduction-health/:path*", permanent: true },
       { source: "/admin/menu/modifier-groups", destination: "/admin/products/modifier-groups", permanent: true },

@@ -34,7 +34,9 @@ export default function WaitersPage() {
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([refreshOrdersFromServer(day).catch(() => {}), refreshStaff()]);
+      // The till's own copy first (as on Home), then again once the server has answered.
+      setOrders(await listLocalOrders(day));
+      await Promise.all([refreshOrdersFromServer(day).catch(() => {}), refreshStaff().catch(() => {})]);
       setOrders(await listLocalOrders(day));
     } catch {} finally { setRefreshing(false); }
   }, [day, refreshStaff]);

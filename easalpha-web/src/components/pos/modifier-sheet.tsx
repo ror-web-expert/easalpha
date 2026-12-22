@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import type { Catalog, Deal, Product, Variant } from "@/lib/types";
 import { priceFor, productDiscountFields, taxFor, type CartLine, type CartModifier } from "@/lib/pricing";
@@ -7,19 +7,42 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { Button, Field, Input, Sheet } from "@/components/ui";
 import { SimpleHeader } from "./simple-chrome";
+import { useModalFocus } from "@/components/ui/modal-focus";
+import { isPrintableKey, keyTime } from "@/lib/barcode";
+import { toast } from "@/store/toast";
 import { ORDER_TYPE_LABELS } from "@/lib/pos-rules";
 import { lineAmount } from "@/lib/pricing";
 import type { Cart } from "@/store/cart";
 import { ShoppingCart } from "lucide-react";
 
-interface Props { product: Product | null; deal: Deal | null; catalog: Catalog; orderType: string; onClose: () => void; onAdd: (line: Omit<CartLine, "key">) => void; editing?: CartLine | null; /** Pre-select this variant (Quick Add items name one). */ initialVariantId?: string | null; /** Start on this quantity (a scanned pack or a scale label's weight). */ initialQuantity?: number | null; /** Simple mode (docs/simple-mode/screens/03-choose-size.html): a full page of its own, not a popup. */ simple?: boolean; /** The order so far, for the simple page's side panel. */ cart?: Cart }
+interface Props { product: Product | null; deal: Deal | null; catalog: Catalog; orderType: string; onClose: () => void; onAdd: (line: Omit<CartLine, "key">) => void; editing?: CartLine | null; /** Pre-select this variant (Quick Add items name one). */ initialVariantId?: string | null; /** Start on this quantity (a scanned pack or a scale label's weight). */ initialQuantity?: number | null; /** Simple mode (docs/simple-mode/screens/03-choose-size.html): a full page of its own, not a popup. */ simple?: boolean; /** The order so far, for the simple page's side panel. */ cart?: Cart; /** A scanned code opened it (its late Enter is the scanner's). */ openedByScan?: boolean }
 
-export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAdd, editing, initialVariantId, initialQuantity, simple, cart }: Props) {
+/** How long after a scanned character, or after the page opened, an Enter is still the scanner's (as in pos/scanner.tsx). */
+const SCAN_END_MS = 300;
+
+export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAdd, editing, initialVariantId, initialQuantity, simple, cart, openedByScan }: Props) {
   const open = !!product || !!deal;
   const [variant, setVariant] = useState<Variant | null>(null);
   const [qty, setQty] = useState(1);
   const [notes, setNotes] = useState("");
   const [picked, setPicked] = useState<Record<string, number>>({});
+  // What the cashier changed of a line being edited. An edit of its quantity or notes alone keeps its size and extras as
+  // the order has them, even one since taken off the menu: rebuilt from the menu, the line became another item, and
+  // the server cancelled it and sent it to the kitchen again (review of 22 Dec 2026).
+  const [sizeTouched, setSizeTouched] = useState(false);
+  const [extrasTouched, setExtrasTouched] = useState(false);
+  // The simple page takes the keyboard when it opens and gives it back when it closes, as the payment page does: opened
+  // from the menu search with Enter, the focus stayed in that search behind it, so its arrows and Enter did nothing and
+  // typing went to the hidden search (review of 22 Dec 2026). The popup (Sheet) has its own.
+  const page = useRef<HTMLDivElement>(null);
+  const titleId = useId();
+  useModalFocus(open && !!simple, page);
+  // A scanner's keys land on this page while it has the focus (the till's scanner rests while a page covers the menu):
+  // when the page opened, and the last character's time with how many came in a burst, to tell its Enter from a person's.
+  const opened = useRef(-Infinity);
+  const typed = useRef({ at: -Infinity, run: 0 });
+  const refused = useRef(-Infinity);
+  const pickVariant = (v: Variant) => { setVariant(v); setSizeTouched(true); };
   const groups = useMemo(() => (product?.modifier_group_ids ?? []).map((id) => catalog.modifier_groups.find((g) => g.id === id)).filter(Boolean) as Catalog["modifier_groups"], [product, catalog.modifier_groups]);
   useEffect(() => {
     if (!open) return;
@@ -30,7 +53,12 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
     const p: Record<string, number> = {};
     editing?.modifiers.forEach((m) => { p[m.modifier_id] = m.quantity; });
     setPicked(p);
-  }, [open, product, editing, initialVariantId, initialQuantity]);
+    setSizeTouched(false);
+    setExtrasTouched(false);
+    // Only a page a scan opened waits out the scanner's late Enter: a cashier's quick second Enter adds as before.
+    opened.current = openedByScan ? performance.now() : -Infinity;
+    typed.current = { at: -Infinity, run: 0 };
+  }, [open, product, editing, initialVariantId, initialQuantity, openedByScan]);
   const currency = catalog.business.currency;
   const unit = product ? priceFor(product, orderType, variant, catalog.branch?.id) : deal?.price_minor ?? 0;
   const mods: CartModifier[] = groups.flatMap((g) => g.modifiers.filter((m) => m.active && picked[m.id]).map((m) => ({ modifier_id: m.id, name: m.name, price_minor: m.price_minor, quantity: picked[m.id] })));
@@ -47,11 +75,15 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
       next[mid] = 1;
     }
     setPicked(next);
+    setExtrasTouched(true);
   };
   const add = () => {
     if (product) {
       const tax = taxFor(product, catalog);
-      onAdd({ id: editing?.id, product_id: product.id, variant_id: variant?.id ?? null, name: variant ? `${product.name} (${variant.name})` : product.name, unit_price_minor: unit, quantity: qty, notes: notes || null, modifiers: mods, tax_rate: tax.rate, tax_inclusive: tax.inclusive, station_id: product.station_id, price_override_minor: editing?.price_override_minor ?? null, sent: editing?.sent, ...productDiscountFields(product) });
+      const keepSize = !!editing && !sizeTouched;
+      const sized = keepSize ? { variant_id: editing.variant_id ?? null, name: editing.name, unit_price_minor: editing.unit_price_minor }
+        : { variant_id: variant?.id ?? null, name: variant ? `${product.name} (${variant.name})` : product.name, unit_price_minor: unit };
+      onAdd({ id: editing?.id, product_id: product.id, ...sized, quantity: qty, notes: notes || null, modifiers: editing && !extrasTouched ? editing.modifiers : mods, tax_rate: tax.rate, tax_inclusive: tax.inclusive, station_id: product.station_id, price_override_minor: editing?.price_override_minor ?? null, sent: editing?.sent, ...productDiscountFields(product) });
     } else if (deal) {
       const tax = taxFor(null, catalog);
       onAdd({ id: editing?.id, deal_id: deal.id, name: deal.name, unit_price_minor: deal.price_minor, quantity: qty, notes: notes || null, modifiers: [], tax_rate: tax.rate, tax_inclusive: tax.inclusive });
@@ -59,16 +91,39 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
     onClose();
   };
   // The simple page works from the keyboard too, as its header promises: Esc back, arrows move the size, Enter adds.
+  // A code scanned while it is open is not a person's Enter: added, the item went to the kitchen in the size picked by
+  // default, which nobody chose, and the scanned item was lost without a word (review of 22 Dec 2026). The page keeps
+  // its choice open and says what to do.
   useEffect(() => {
     if (!simple || !open) return;
+    const refuseScan = (time: number) => {
+      if (time - refused.current < 1000) return;
+      refused.current = time;
+      toast.error("Scan not added", "Choose a size for this item first, then scan again.");
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) { if (e.key === "Escape") { e.preventDefault(); onClose(); } return; }
+      const time = keyTime(e);
+      if (isPrintableKey(e.key) && !e.ctrlKey && !e.metaKey) {
+        // Six characters, each within 60 ms of the last: no person types that fast (lib/barcode).
+        const t = typed.current;
+        t.run = time - t.at <= 60 ? t.run + 1 : 1;
+        t.at = time;
+        if (t.run >= 6) refuseScan(time);
+        return;
+      }
+      if (e.key === "Enter" && (time - typed.current.at <= SCAN_END_MS || time - opened.current <= SCAN_END_MS)) {
+        // The Enter that ends a scanned code, or the late Enter of the scan that opened this page.
+        e.preventDefault();
+        if (time - typed.current.at <= SCAN_END_MS) refuseScan(time);
+        return;
+      }
       if (e.key === "Escape") { e.preventDefault(); onClose(); }
       if ((e.key === "ArrowRight" || e.key === "ArrowLeft") && product?.variants?.length) {
         e.preventDefault();
         const vs = product.variants;
         const i = Math.max(0, vs.findIndex((v) => v.id === variant?.id));
-        setVariant(vs[(i + (e.key === "ArrowRight" ? 1 : vs.length - 1)) % vs.length]);
+        pickVariant(vs[(i + (e.key === "ArrowRight" ? 1 : vs.length - 1)) % vs.length]);
       }
       if (e.key === "Enter" && !invalid) { e.preventDefault(); add(); }
     };
@@ -84,8 +139,8 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
     const cartTotal = cartLines.reduce((s2, l) => s2 + lineAmount(l), 0);
     let tinted = 0;
     return (
-      <div className="fixed inset-0 z-50 flex flex-col bg-page">
-        <SimpleHeader back={onClose} backLabel="Back to menu" title={product?.name ?? deal?.name ?? ""}
+      <div ref={page} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="fixed inset-0 z-50 flex flex-col bg-page outline-none">
+        <SimpleHeader titleId={titleId} back={onClose} backLabel="Back to menu" title={product?.name ?? deal?.name ?? ""}
           subtitle={sizeRequired ? "Choose a size to continue" : deal?.description ?? product?.description ?? undefined}
           right={<div className="flex flex-wrap gap-2 text-[13px] font-semibold">
             <span className="rounded-lg bg-white/15 px-2.5 py-1.5">Esc Back</span>
@@ -102,7 +157,7 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
                 </div>
                 <div className="flex flex-wrap gap-3">
                   {product.variants.map((v) => (
-                    <button key={v.id} type="button" aria-pressed={variant?.id === v.id} onClick={() => setVariant(v)}
+                    <button key={v.id} type="button" aria-pressed={variant?.id === v.id} onClick={() => pickVariant(v)}
                       className={cn("flex min-h-[92px] max-w-[280px] flex-[1_1_180px] flex-col justify-center gap-1 rounded-2xl border-2 px-4 py-3.5 text-left transition",
                         variant?.id === v.id ? "border-cta bg-orange-100/70" : "border-border bg-high hover:border-cta/50")}>
                       <span className="text-lg font-bold">{v.name}</span>
@@ -192,7 +247,7 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
         {product?.variants?.length ? (
           <div>
             <div className="mb-2 text-sm font-semibold">Size</div>
-            <div className="flex flex-wrap gap-2">{product.variants.map((v) => <Chip key={v.id} active={variant?.id === v.id} onClick={() => setVariant(v)}>{v.name} <span className="text-fg-secondary">{formatMoney(priceFor(product, orderType, v, catalog.branch?.id), currency)}</span></Chip>)}</div>
+            <div className="flex flex-wrap gap-2">{product.variants.map((v) => <Chip key={v.id} active={variant?.id === v.id} onClick={() => pickVariant(v)}>{v.name} <span className="text-fg-secondary">{formatMoney(priceFor(product, orderType, v, catalog.branch?.id), currency)}</span></Chip>)}</div>
           </div>
         ) : null}
         {groups.map((g) => (

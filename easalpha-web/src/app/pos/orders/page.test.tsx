@@ -38,7 +38,10 @@ vi.mock("@/components/pos/scanner", () => ({
   playScanTone: () => {},
 }));
 vi.mock("@/lib/sync", () => ({ isOnline: () => true }));
-vi.mock("@/lib/print", () => ({ hasPrinter: () => false, printJob: vi.fn(), receiptLines: () => [] }));
+vi.mock("@/lib/print", () => ({
+  hasPrinter: () => false, printJob: vi.fn(), receiptLines: () => [], paymentSlipLines: () => [], toastPrintFailed: vi.fn(),
+  orderSlipLines: vi.fn((_o: unknown, items: { quantity: number; name: string; instead?: string[] }[]) => items.flatMap((i) => [{ text: `${i.quantity}  ${i.name}` }, ...(i.instead ?? []).map((w) => ({ text: `Instead of: ${w}` }))])),
+}));
 vi.mock("@/components/pos/shell", () => ({ PosShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("@/components/pos/receipt-dialog", () => ({ ReceiptDialog: ({ receipt }: { receipt: { receipt_number?: string } | null }) => (receipt ? <div>Receipt {receipt.receipt_number}</div> : null) }));
 vi.mock("@/components/pos/dialogs", () => ({ ReasonDialog: () => null }));
@@ -66,6 +69,9 @@ const summary = { id: "o-9", label: "#42", status: "paid", order_type: "takeaway
 const full = { ...summary, items: [{ id: "i-1", name: "Chicken karahi", unit_price_minor: 200000, quantity: "1", status: "pending" }, { id: "i-2", name: "Naan", unit_price_minor: 25000, quantity: "2", status: "pending" }], discounts: [] } as unknown as Order;
 
 import OrdersPage from "./page";
+import { orderSlipLines, printJob } from "@/lib/print";
+import { kindOf } from "@/lib/order-slip";
+import { noteUnprinted, unprintedFor } from "@/lib/held-slips";
 import { completeOrder, refundOrder, reopenOrder } from "@/lib/pos-actions";
 import { businessDayFor } from "@/lib/business-day";
 import { ApiError } from "@/lib/api";
@@ -304,5 +310,59 @@ describe("the simple till's states, opened from Home", () => {
     open("show=all&waiter=w1");
     await waitFor(() => expect(listed()).toEqual(["#1", "#3"]));
     expect(screen.getByRole("combobox", { name: "Waiter" })).toHaveValue("w1");
+  });
+});
+
+describe("Print add-on slip and what saves sent with no slip (review of 22 Dec 2026)", () => {
+  const line = (name: string, quantity: number, sent_at: string) => ({ key: `k-${name}`, id: `i-${name}`, product_id: `p-${name}`, name, unit_price_minor: 10000, quantity, modifiers: [], tax_rate: 0, tax_inclusive: false, sent: true, sent_at, sent_quantity: quantity, status: "sent" });
+  const order = { id: "o-7", label: "#7", status: "preparing", order_type: "dine_in", payment_status: "unpaid", total_minor: 40000, paid_minor: 0, created_at: "2026-12-22T10:00:00Z", payments: [],
+    lines: [line("Zinger", 1, "2026-12-22T10:00:00Z"), line("Fries", 2, "2026-12-22T10:00:30Z"), line("Naan", 1, "2026-12-22T10:05:00Z")] } as unknown as LocalOrder;
+
+  it("prints them with the add-on rows and clears the note, so Pay does not print them again", async () => {
+    localStorage.removeItem("easalpha.till.unprinted");
+    noteUnprinted("o-7", { [kindOf(line("Fries", 1, ""))]: { paper: 0, sent: 2 } }); // the payment page's save sent the fries with no slip
+    vi.mocked(printJob).mockReset().mockResolvedValue({ ok: true, via: "desktop" });
+    h.settings = { "pos.simple_mode": true };
+    h.params = new URLSearchParams("focus=o-7");
+    h.listLocal = async () => [order];
+    render(<OrdersPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Print add-on slip" }));
+    await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
+    const text = vi.mocked(printJob).mock.calls[0][0].lines.map((l) => (l as { text?: string }).text).join("\n");
+    expect(text).toBe("1  Naan\n2  Fries"); // the latest round, and the fries the kitchen has no paper for
+    await waitFor(() => expect(unprintedFor("o-7")).toBeNull());
+  });
+
+  // Review of 22 Dec 2026 (slips-2): the slip of a size change failed; printed again from here, it said nothing of the
+  // old size, and the kitchen made the new pizza as well as the old one.
+  it("says what a changed line replaced, as the slip that failed would have, on an add-on slip", async () => {
+    localStorage.removeItem("easalpha.till.unprinted");
+    const large = { ...line("Pizza (Large)", 1, "2026-12-22T10:00:00Z"), product_id: "p-pizza", variant_id: "v-large" };
+    const small = { ...line("Pizza (Small)", 1, "2026-12-22T09:50:00Z"), product_id: "p-pizza", variant_id: "v-small" };
+    noteUnprinted("o-8", { [kindOf(large)]: { paper: 0, sent: 1, instead: [{ line: small.id, kind: kindOf(small), quantity: 1, name: "Pizza (Small)" }] } });
+    vi.mocked(printJob).mockReset().mockResolvedValue({ ok: true, via: "desktop" });
+    h.settings = { "pos.simple_mode": true };
+    h.params = new URLSearchParams("focus=o-8");
+    h.listLocal = async () => [{ ...order, id: "o-8", label: "#8", lines: [large] } as unknown as LocalOrder];
+    render(<OrdersPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Print order slip" })); // its only line: no add-on round by time
+    await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
+    const text = vi.mocked(printJob).mock.calls[0][0].lines.map((l) => (l as { text?: string }).text).join("\n");
+    expect(text).toBe("1  Pizza (Large)\nInstead of: 1 Pizza (Small)");
+    expect(vi.mocked(orderSlipLines).mock.calls.at(-1)?.[2]).toMatchObject({ addon: true });
+    await waitFor(() => expect(unprintedFor("o-8")).toBeNull());
+  });
+
+  it("keeps the note when the slip did not print", async () => {
+    localStorage.removeItem("easalpha.till.unprinted");
+    noteUnprinted("o-7", { [kindOf(line("Fries", 1, ""))]: { paper: 0, sent: 2 } });
+    vi.mocked(printJob).mockReset().mockResolvedValue({ ok: false, via: "desktop", error: "Paper out" });
+    h.settings = { "pos.simple_mode": true };
+    h.params = new URLSearchParams("focus=o-7");
+    h.listLocal = async () => [order];
+    render(<OrdersPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Print add-on slip" }));
+    await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
+    expect(unprintedFor("o-7")).not.toBeNull();
   });
 });

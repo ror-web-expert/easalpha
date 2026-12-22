@@ -11,6 +11,7 @@ import { toast } from "@/store/toast";
 import { isOnline } from "@/lib/sync";
 import { useCatalogStore } from "@/store/catalog";
 import { printJob, receiptLines, receiptSettings, orderSlipLines, toastPrintFailed } from "@/lib/print";
+import { clearUnprinted } from "@/lib/held-slips";
 import { settingBool } from "@/lib/pos-rules";
 import { useRouter } from "next/navigation";
 
@@ -28,7 +29,9 @@ export function ReceiptDialog({ receipt, change, onClose, onNew, offline }: { re
     const o = receipt.order;
     const items = receipt.lines.map((l) => ({ quantity: Number(l.quantity) || 0, name: l.name, notes: l.notes, modifiers: l.modifiers }));
     const r = await printJob({ role: "kitchen", lines: orderSlipLines({ label: o.label, order_type: o.order_type, table_code: o.table, waiter_name: o.waiter, cashier_name: o.cashier, guest_name: o.guest_name, customer_name: o.customer?.name ?? null }, items, { settings, businessName: receipt.business?.name }) }, { settings });
-    if (!r.ok) toastPrintFailed("Could not print the slip", r);
+    // The whole order is on paper now: nothing a save sent waits for the next slip (held-slips).
+    if (r.ok) clearUnprinted(o.id);
+    else toastPrintFailed("Could not print the slip", r);
   };
   // Desktop app -> print server -> browser dialog (src/lib/print.ts); all three print the same fixed-width lines.
   const print = async () => {

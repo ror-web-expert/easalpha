@@ -70,6 +70,8 @@ export interface LocalOrder {
   order_discounts?: LocalDiscount[];
   /** The server's count of live lines (its summary rows carry no lines), for an order whose lines this till never fetched. */
   item_count?: number | null;
+  /** The server says a line is still being made (order paid at once, kitchen not done): the till's Preparing count. */
+  cooking?: boolean | null;
   /** The server's reopen facts, so the till's own copy (an edit queued offline) opens as reopened while it is open. */
   reopened_at?: string | null;
   reopen_count?: number;

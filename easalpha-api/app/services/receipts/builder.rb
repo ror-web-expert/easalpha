@@ -46,7 +46,8 @@ module Receipts
     # bill), so the receipt prints "Khata · Ali Rs 500" under each. An ordinary sale names nobody (the payer is the
     # order's customer, printed in the order facts).
     def payments(order)
-      rows = order.payments.where(status: "captured").includes(:payment_method, :customer, received_by: :user).to_a
+      # In the order they were taken: unsorted, the database returned a split bill's payers in any order (seen 22 Dec 2026).
+      rows = order.payments.where(status: "captured").order(:received_at, :created_at).includes(:payment_method, :customer, received_by: :user).to_a
       payers = rows.map(&:customer_id).compact.uniq
       split = payers.size > 1 || (payers.first.present? && payers.first != order.customer_id)
       rows.map do |p|
@@ -61,7 +62,8 @@ module Receipts
     # balance_minor is the order's customer's (or, on a group order no part of which is on the order's customer's
     # account, the first payer's); accounts lists every person whose account took a share, with their share and balance.
     def khata(order)
-      charges = Payment.by_method_kind("khata").where(order_id: order.id, status: "captured").includes(:customer).to_a
+      # In the order they were taken, like the payments above: unsorted, a split bill listed its accounts in any order.
+      charges = Payment.by_method_kind("khata").where(order_id: order.id, status: "captured").order(:received_at, :created_at).includes(:customer).to_a
       return nil if charges.empty?
       accounts = charges.group_by(&:customer).filter_map do |customer, rows|
         next if customer.nil?

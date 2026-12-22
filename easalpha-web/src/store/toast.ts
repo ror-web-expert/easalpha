@@ -20,6 +20,13 @@ export const TOAST_MS = { success: 4000, info: 6000, error: 10000 } as const;
 export const toastDuration = (t: Pick<Toast, "variant" | "duration">) => t.duration ?? TOAST_MS[t.variant];
 
 const timers = new Map<number, { handle: ReturnType<typeof setTimeout> | null; due: number; left: number }>();
+
+/** The time a toast has left on screen: its countdown bar starts there when the card is drawn again. */
+export function toastTimeLeft(id: number): number {
+  const t = timers.get(id);
+  if (!t) return 0;
+  return t.handle ? Math.max(0, t.due - Date.now()) : t.left;
+}
 let seq = 1;
 export const useToastStore = create<ToastState>((set) => {
   const remove = (id: number) => { const t = timers.get(id); if (t?.handle) clearTimeout(t.handle); timers.delete(id); set((s) => ({ toasts: s.toasts.filter((x) => x.id !== id) })); };

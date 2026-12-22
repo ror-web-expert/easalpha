@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { attachDiscounts, computeTotals, displaySettings, lineDiscount, lineTotals, productDiscountFields, taxFor, type CartLine } from "./pricing";
+import { attachDiscounts, computeTotals, displaySettings, lineDiscount, lineTotals, menuPriced, productDiscountFields, sameServerItem, taxFor, toLineInput, type CartLine } from "./pricing";
 import type { Catalog, Product } from "./types";
 
 // Mirrors easalpha-api Product#discount_minor_for and Orders::Pricing: the product discount comes off the line first,
@@ -123,5 +123,72 @@ describe("taxFor (Settings, Charges & Tax, Tax)", () => {
   it("falls back to the default when the product's rate is inactive, as the server does", () => {
     expect(taxFor(product, cat({}, [rate("pra", 16, { active: false }), rate("std", 5, { is_default: true })]))).toEqual({ rate: 5, inclusive: false });
     expect(taxFor(product, cat({}, [rate("pra", 16, { active: false, is_default: true })]))).toEqual({ rate: 0, inclusive: false });
+  });
+});
+
+// Review of 22 Dec 2026: a line the item sheet made another item of kept the order's old price, while the server priced
+// the new line from the menu, so the till's total was not what the server charged.
+describe("menuPriced", () => {
+  const catalog = {
+    business: { settings: {} }, branch: { id: "b-1" },
+    tax_rates: [{ id: "t-16", rate: 16, inclusive: false, is_default: true, active: true }],
+    products: [{ id: "p-pizza", name: "Pizza", base_price_minor: 90000, prices: [], variants: [{ id: "v-small", name: "Small", price_minor: 95000 }, { id: "v-large", name: "Large", price_minor: 150000 }] }],
+    modifier_groups: [{ id: "g-1", modifiers: [{ id: "m-cheese", name: "Cheese", price_minor: 6000 }] }],
+    deals: [{ id: "d-1", name: "Family deal", price_minor: 250000 }],
+  } as unknown as Catalog;
+  const old: Omit<CartLine, "key"> = { product_id: "p-pizza", variant_id: "v-small", name: "Pizza (Small)", unit_price_minor: 90000, quantity: 1, modifiers: [{ modifier_id: "m-cheese", name: "Cheese", price_minor: 5000, quantity: 1 }], tax_rate: 0, tax_inclusive: false };
+
+  it("prices the line, its size and its extras from the menu, with the product's tax", () => {
+    expect(menuPriced(old, catalog, "dine_in")).toMatchObject({ name: "Pizza (Small)", unit_price_minor: 95000, tax_rate: 16, tax_inclusive: false, modifiers: [{ modifier_id: "m-cheese", price_minor: 6000, quantity: 1 }] });
+  });
+
+  it("prices a deal from the menu", () => {
+    expect(menuPriced({ ...old, product_id: undefined, variant_id: null, deal_id: "d-1", name: "Old deal", unit_price_minor: 1, modifiers: [] }, catalog, "dine_in")).toMatchObject({ name: "Family deal", unit_price_minor: 250000, tax_rate: 16 });
+  });
+
+  it("leaves the line as it is when the menu no longer has its size or product, or for an open item", () => {
+    const gone = { ...old, variant_id: "v-family" };
+    expect(menuPriced(gone, catalog, "dine_in")).toBe(gone);
+    const unknown = { ...old, product_id: "p-gone" };
+    expect(menuPriced(unknown, catalog, "dine_in")).toBe(unknown);
+    const open = { ...old, product_id: undefined, open_item: { name: "Cake", price_minor: 500 } } as Omit<CartLine, "key">;
+    expect(menuPriced(open, catalog, "dine_in")).toBe(open);
+    expect(menuPriced(old, null, "dine_in")).toBe(old);
+  });
+});
+
+describe("sameServerItem (review of 22 Dec 2026)", () => {
+  const cheese = { modifier_id: "m-cheese", name: "Cheese", price_minor: 5000, quantity: 1 };
+  const olives = { modifier_id: "m-olives", name: "Olives", price_minor: 3000, quantity: 1 };
+  const pizza: Omit<CartLine, "key"> = { id: "item-1", product_id: "p-pizza", variant_id: "v-small", name: "Pizza (Small)", unit_price_minor: 90000, quantity: 1, modifiers: [cheese, olives], tax_rate: 0, tax_inclusive: false };
+
+  it("is the same item with a new quantity, notes or price, which the server changes in place", () => {
+    expect(sameServerItem(pizza, { ...pizza, quantity: 3, notes: "Extra hot", price_override_minor: 80000 })).toBe(true);
+    expect(sameServerItem(pizza, { ...pizza, modifiers: [olives, cheese] })).toBe(true); // extras in another order
+  });
+
+  it("is another item with another size, product, deal, open item or extras", () => {
+    expect(sameServerItem(pizza, { ...pizza, variant_id: "v-large" })).toBe(false);
+    expect(sameServerItem(pizza, { ...pizza, product_id: "p-burger" })).toBe(false);
+    expect(sameServerItem(pizza, { ...pizza, modifiers: [cheese] })).toBe(false);
+    expect(sameServerItem(pizza, { ...pizza, modifiers: [cheese, { ...olives, quantity: 2 }] })).toBe(false);
+    expect(sameServerItem({ ...pizza, product_id: undefined, deal_id: "d-1" }, { ...pizza, product_id: undefined, deal_id: "d-2" })).toBe(false);
+    const open = { ...pizza, product_id: undefined, variant_id: null, open_item: { name: "Cake", price_minor: 50000 } };
+    expect(sameServerItem(open, { ...open, open_item: { name: "Cake", price_minor: 60000 } })).toBe(false);
+  });
+
+  it("reads a missing size as no size", () => {
+    expect(sameServerItem({ ...pizza, variant_id: undefined }, { ...pizza, variant_id: null })).toBe(true);
+  });
+});
+
+describe("toLineInput notes (review of 22 Dec 2026)", () => {
+  const line: CartLine = { key: "k-1", name: "Tea", unit_price_minor: 10000, quantity: 1, modifiers: [], tax_rate: 0, tax_inclusive: false };
+  it("sends emptied notes as null, so the server clears them", () => {
+    expect(toLineInput({ ...line, notes: null }).notes).toBeNull();
+    expect(toLineInput({ ...line, notes: "" }).notes).toBeNull();
+    expect(toLineInput(line).notes).toBeNull();
+    expect(toLineInput({ ...line, notes: "Less sugar" }).notes).toBe("Less sugar");
+    expect(JSON.parse(JSON.stringify(toLineInput(line)))).toHaveProperty("notes", null); // the key reaches the server
   });
 });

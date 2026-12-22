@@ -20,7 +20,8 @@ export interface BreadcrumbList extends Node { "@type": "BreadcrumbList"; itemLi
 export interface ItemList extends Node { "@type": "ItemList"; name: string; itemListElement: ListItem[] }
 export interface OpeningHours { "@type": "OpeningHoursSpecification"; dayOfWeek: string[]; opens: string; closes: string }
 export interface LocalBusiness extends Node { "@type": "LocalBusiness"; "@id": string; name: string; url: string; image: string; telephone: string; email: string; address: PostalAddress; openingHoursSpecification: OpeningHours[]; priceRange: string; parentOrganization: { "@id": string } }
-export type JsonLdNode = Organization | WebSite | SoftwareApplication | FaqPage | Product | BreadcrumbList | ItemList | LocalBusiness;
+export interface Article extends Node { "@type": "Article"; "@id": string; headline: string; description: string; url: string; mainEntityOfPage: string; image: string; inLanguage: string; dateModified: string; author: { "@id": string }; publisher: { "@id": string } }
+export type JsonLdNode = Organization | WebSite | SoftwareApplication | FaqPage | Product | BreadcrumbList | ItemList | LocalBusiness | Article;
 
 const ORG_ID = `${SITE_URL}/#organization`;
 const SITE_ID = `${SITE_URL}/#website`;
@@ -100,6 +101,16 @@ export function breadcrumbs(name: string, path: string): BreadcrumbList {
       { "@type": "ListItem", position: 1, name: "Home", item: `${SITE_URL}/` },
       { "@type": "ListItem", position: 2, name, item: `${SITE_URL}${path}` },
     ],
+  };
+}
+
+/** Block 8: a guide as an article by the company, with the date its copy last changed (the sitemap's lastModified for
+ *  the same page), so a search result can show when it was updated. No datePublished: the guides keep one date. */
+export function article(g: { slug: string; title: string; short: string; updated: string }): Article {
+  const url = `${SITE_URL}/${g.slug}`;
+  return {
+    "@context": CONTEXT, "@type": "Article", "@id": `${url}#article`, headline: g.title, description: g.short, url, mainEntityOfPage: url,
+    image: `${SITE_URL}${OG_IMAGE_PATH}`, inLanguage: "en", dateModified: g.updated, author: { "@id": ORG_ID }, publisher: { "@id": ORG_ID },
   };
 }
 

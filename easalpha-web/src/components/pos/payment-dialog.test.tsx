@@ -7,6 +7,7 @@ import type { CartLine } from "@/lib/pricing";
 const h = vi.hoisted(() => ({ state: {} as Record<string, unknown>, api: vi.fn() }));
 vi.mock("@/store/catalog", () => ({ useCatalogStore: Object.assign((sel: (s: Record<string, unknown>) => unknown) => sel(h.state), { getState: () => h.state }) }));
 vi.mock("@/lib/api", async () => ({ ...(await vi.importActual<typeof import("@/lib/api")>("@/lib/api")), api: (...a: unknown[]) => h.api(...a) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }) }));
 
 import { PaymentDialog } from "./payment-dialog";
 import { useSyncStore } from "@/store/sync";
@@ -237,5 +238,26 @@ describe("PaymentDialog extras (Settings, Point of Sale, Payment Screen)", () =>
     settings({ "charges.service_charge.value": 5, "pos.payment.service_charge_editable": "false" });
     render(<PaymentDialog open cart={order({ order_type: "dine_in" })} {...props} />);
     expect(extras()).toEqual(["Split the bill", "Discount", "Tip"]);
+  });
+});
+
+describe("the simple payment page and the keyboard (review of 22 Dec 2026)", () => {
+  it("takes the focus from the menu search behind it, so Escape goes back to the order, and gives it back", () => {
+    const onClose = vi.fn();
+    const Host = ({ open }: { open: boolean }) => (
+      <>
+        <input aria-label="Menu search" />
+        {open ? <PaymentDialog open simple onClose={onClose} cart={order()} onPay={vi.fn()} busy={false} /> : null}
+      </>
+    );
+    const view = render(<Host open={false} />);
+    const search = screen.getByLabelText("Menu search");
+    search.focus();
+    view.rerender(<Host open />);
+    expect(document.activeElement).not.toBe(search);
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    view.rerender(<Host open={false} />);
+    expect(document.activeElement).toBe(search);
   });
 });

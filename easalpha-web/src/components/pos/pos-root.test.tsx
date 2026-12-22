@@ -21,6 +21,8 @@ vi.mock("@/store/catalog", () => {
   return { useCatalogStore: Object.assign((sel: (s: ReturnType<typeof state>) => unknown) => sel(state()), { getState: state }), clearTillData: async () => {} };
 });
 vi.mock("@/store/customers", () => ({ useCustomerStore: { getState: () => ({ load: async () => {}, downloadIfStale: h.downloadIfStale }) } }));
+// The waiter list too: left real, it asked the API on localhost, and a 401 there signed the test session out mid-test.
+vi.mock("@/store/staff", () => ({ useStaffStore: { getState: () => ({ load: async () => {}, refresh: async () => {} }) } }));
 
 import { PosRoot } from "./pos-root";
 import { useDeviceStore } from "@/store/device";

@@ -25,7 +25,9 @@ import { formatMoney } from "@/lib/money";
 import { lineAmount } from "@/lib/pricing";
 import { formatDateTime, formatTime } from "@/lib/dates";
 import { cn, titleCase, uuid } from "@/lib/utils";
-import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, type SlipItem, toastPrintFailed } from "@/lib/print";
+import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, toastPrintFailed } from "@/lib/print";
+import { reprintSlip } from "@/lib/order-slip";
+import { clearUnprinted, unprintedFor } from "@/lib/held-slips";
 import { PosShell } from "@/components/pos/shell";
 import { SimpleHeader, SimplePill, statusBadge, typeBadgeClass, typeLabel } from "@/components/pos/simple-chrome";
 import { settingBool } from "@/lib/pos-rules";
@@ -263,15 +265,25 @@ function OrdersScreen() {
   /** The first kitchen batch's time: every line sent noticeably later is an add-on (the orange rows and badge). */
   const firstSentAt = (o: LocalOrder) => activeLines(o).map((l) => l.sent_at).filter((x): x is string => !!x).sort()[0] ?? null;
   const isAddon = (o: LocalOrder, l: (typeof o.lines)[number]) => { const f = firstSentAt(o); return !!(f && l.sent_at && new Date(l.sent_at).getTime() - new Date(f).getTime() > 60_000); };
-  const toSlipItems = (lines: LocalOrder["lines"]): SlipItem[] => lines.map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: l.modifiers }));
   /** Print slip again: the add-on slip when the order has add-ons (the latest round), else the whole order slip. */
   const printSlipFor = async (o: LocalOrder) => {
     const lines = activeLines(o);
     const addons = lines.filter((l) => isAddon(o, l));
     const head = { label: o.label && o.label !== "draft" ? o.label : null, order_type: o.order_type, table_code: o.table_code, waiter_name: o.waiter_name, cashier_name: o.cashier_name, guest_name: o.guest_name, customer_name: o.customer_name };
     const items = addons.length ? addons : lines;
-    const r = await printJob({ role: "kitchen", lines: orderSlipLines(head, toSlipItems(items), { settings, businessName, addon: addons.length > 0, totalItems: lines.reduce((s2, l) => s2 + l.quantity, 0) }) }, { settings });
-    if (!r.ok) toastPrintFailed("Could not print the slip", r);
+    // What saves sent to the kitchen with no slip (held-slips) is on this slip too, and the till's next slip of the
+    // order leaves it out: printed here and again at Pay, the kitchen made it twice. A line that replaced one the
+    // kitchen has on paper says so, as the slip that failed would have (review of 22 Dec 2026).
+    const slip = reprintSlip(lines, unprintedFor(o.id), items);
+    if (!slip.length) {
+      clearUnprinted(o.id);
+      toast.info("Nothing new for the kitchen", "The kitchen has these items on paper already.");
+      return;
+    }
+    const changed = slip.some((it) => it.instead?.length);
+    const r = await printJob({ role: "kitchen", lines: orderSlipLines(head, slip, { settings, businessName, addon: addons.length > 0 || changed, totalItems: lines.reduce((s2, l) => s2 + l.quantity, 0) }) }, { settings });
+    if (r.ok) clearUnprinted(o.id);
+    else toastPrintFailed("Could not print the slip", r);
   };
   /** The Order history cards: placed with its first items, then each add-on round, from the lines' own times. */
   const history = (o: LocalOrder): { at: string; text: string; addon: boolean }[] => {
@@ -394,7 +406,7 @@ function OrdersScreen() {
                       <tbody>
                         {selLines.map((l, i) => {
                           const addon = isAddon(sel, l);
-                          const cell = cn("border-b border-border/60 px-2 py-3", addon && "bg-orange-50");
+                          const cell = cn("border-b border-border/60 px-2 py-3", addon && "bg-cta-soft");
                           return (
                             <tr key={i}>
                               <td className={cn(cell, "text-[15px] font-semibold")}>{l.name}{l.modifiers.length ? <span className="block text-xs font-normal text-fg-secondary">{l.modifiers.map((m) => m.name).join(", ")}</span> : null}{l.notes ? <span className="block text-xs font-normal italic text-fg-secondary">{l.notes}</span> : null}</td>
@@ -417,12 +429,12 @@ function OrdersScreen() {
                 <h3 className="text-[17px] font-bold">Order history</h3>
                 <div className="flex flex-wrap gap-2.5">
                   {history(sel).map((e, i) => (
-                    <div key={i} className={cn("flex min-w-60 flex-1 flex-col gap-0.5 rounded-[14px] px-3.5 py-3", e.addon ? "bg-orange-50" : "bg-page")}>
-                      <span className={cn("text-[13px] font-bold", e.addon ? "text-orange-800" : "text-primary-ink")}>{e.addon ? e.at : formatTime(e.at)}</span>
+                    <div key={i} className={cn("flex min-w-60 flex-1 flex-col gap-0.5 rounded-[14px] px-3.5 py-3", e.addon ? "bg-cta-soft" : "bg-page")}>
+                      <span className={cn("text-[13px] font-bold", e.addon ? "text-cta-ink" : "text-primary-ink")}>{e.addon ? e.at : formatTime(e.at)}</span>
                       <span className="text-sm leading-relaxed">{e.text}</span>
                     </div>
                   ))}
-                  {sel.void_reason ? <div className="flex min-w-60 flex-1 flex-col gap-0.5 rounded-[14px] bg-red-100 px-3.5 py-3"><span className="text-[13px] font-bold text-red-800">Voided</span><span className="text-sm leading-relaxed">{sel.void_reason}</span></div> : null}
+                  {sel.void_reason ? <div className="flex min-w-60 flex-1 flex-col gap-0.5 rounded-[14px] bg-danger-soft px-3.5 py-3"><span className="text-[13px] font-bold text-danger-ink">Voided</span><span className="text-sm leading-relaxed">{sel.void_reason}</span></div> : null}
                 </div>
               </section>
             </>}

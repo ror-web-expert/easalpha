@@ -48,9 +48,12 @@ export function statusBadge(status: string, paymentStatus?: string | null): { la
   return { label: "Preparing", className: "bg-amber-100 text-amber-800" };
 }
 
-/** Up to two initials of a name ("Ali Raza" is "AR"), for the soft round avatars. */
+/**
+ * Up to two initials of a name ("Ali Raza" is "AR"), for the soft round avatars: the first letter or digit of each
+ * word, so a word that is only an emoji is skipped rather than split into half a character ("😀 Bilal" is "B").
+ */
 export function initials(name: string): string {
-  return name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w.charAt(0)).join("").toUpperCase() || "?";
+  return name.trim().split(/\s+/).map((w) => w.match(/[\p{L}\p{N}]/u)?.[0]).filter(Boolean).slice(0, 2).join("").toUpperCase() || "?";
 }
 
 const AVATAR_TINTS = ["bg-blue-100 text-blue-800", "bg-amber-100 text-amber-800", "bg-rose-100 text-rose-800", "bg-green-100 text-green-800", "bg-teal-100 text-teal-800", "bg-violet-100 text-violet-800", "bg-orange-100 text-orange-800", "bg-sky-100 text-sky-800"];
@@ -110,7 +113,7 @@ export function SimpleHomeHeader() {
 }
 
 /** Every other simple screen's bar: back on the left, the title, then the screen's own actions on the right. */
-export function SimpleHeader({ back, backLabel, title, subtitle, right }: { back: string | (() => void); backLabel: string; title: string; subtitle?: React.ReactNode; right?: React.ReactNode }) {
+export function SimpleHeader({ back, backLabel, title, subtitle, right, titleId }: { back: string | (() => void); backLabel: string; title: string; subtitle?: React.ReactNode; right?: React.ReactNode; /** Names the full page this header tops (aria-labelledby). */ titleId?: string }) {
   const router = useRouter();
   return (
     <header className="no-print flex min-h-16 flex-wrap items-center gap-3 bg-pos-bar px-4 py-2 text-white">
@@ -119,7 +122,7 @@ export function SimpleHeader({ back, backLabel, title, subtitle, right }: { back
         <ChevronLeft className="h-5 w-5" /> {backLabel}
       </button>
       <div className="min-w-0">
-        <h1 className="truncate text-[17px] font-bold leading-tight text-white">{title}</h1>
+        <h1 id={titleId} className="truncate text-[17px] font-bold leading-tight text-white">{title}</h1>
         {subtitle ? <div className="truncate text-[13px] text-white/70">{subtitle}</div> : null}
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">{right}</div>

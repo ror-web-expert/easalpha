@@ -250,7 +250,8 @@ function PageSearch({ groups, open, onClose }: { groups: NavGroup[]; open: boole
               if (e.key === "ArrowDown") { e.preventDefault(); setIdx((i) => Math.min(i + 1, items.length - 1)); }
               else if (e.key === "ArrowUp") { e.preventDefault(); setIdx((i) => Math.max(i - 1, 0)); }
               else if (e.key === "Enter" && items[idx]) go(items[idx].href);
-              else if (e.key === "Escape") onClose();
+              // Handled here, so the page under the search does not take the same Escape as well (review of 22 Dec 2026).
+              else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); onClose(); }
             }}
             placeholder="Search pages, e.g. recipes, shifts, suppliers"
             className="h-14 flex-1 bg-transparent text-base outline-none placeholder:text-fg-secondary"

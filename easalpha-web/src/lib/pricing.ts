@@ -22,6 +22,13 @@ export interface CartLine {
   sent?: boolean;
   /** When the kitchen got the line (the server's sent_at): the Added column of the simple Orders screen. */
   sent_at?: string | null;
+  /** How much of the line the kitchen has (its quantity when it was sent): a raised quantity's add-on slip prints only the extra. */
+  sent_quantity?: number | null;
+  /**
+   * The line this one replaced when the cashier gave it another size, deal or extras (sameServerItem): set back to that
+   * item, it takes that line's place again, rather than the server cancelling it and the kitchen making it twice.
+   */
+  replaced?: Omit<CartLine, "replaced"> | null;
   /** SPEC: the discount set on the product itself (% or Rs), snapshotted onto the line so offline totals match the server. */
   discount_value?: number | string | null;
   discount_type?: DiscountType | null;
@@ -254,19 +261,69 @@ export function repriceLines(lines: CartLine[], orderType: string, catalog: Cata
   });
 }
 
-/** Payload line for POST /orders. */
+const LINE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Payload line for POST /orders. A line the server has goes by its id; a new one by the till's own id for it (its key),
+ * which the server keeps beside its own (client_line_id): an order made offline and edited once it has synced then
+ * names its lines as the server knows them, and the server does not cancel them and add them again, sending the
+ * kitchen the whole order twice (review 3.5, 22 Dec 2026).
+ */
 export function toLineInput(l: CartLine) {
   return {
-    id: l.id,
+    id: l.id ?? (LINE_ID.test(l.key) ? l.key : undefined),
     product_id: l.product_id,
     variant_id: l.variant_id ?? undefined,
     deal_id: l.deal_id,
     quantity: l.quantity,
-    notes: l.notes ?? undefined,
+    // Always sent: null clears a line's notes on the server, which keeps them when the key is left out (the cashier
+    // emptied the note, the server kept it, and the line's kind for the kitchen slip no longer matched; 22 Dec 2026).
+    notes: l.notes || null,
     modifiers: l.modifiers.length ? l.modifiers.map((m) => ({ modifier_id: m.modifier_id, quantity: m.quantity })) : undefined,
     open_item: l.open_item,
     price_override_minor: l.price_override_minor ?? undefined,
     // Always sent: null tells the server that a line it holds as a scale label is now priced by weight.
     label_price_minor: labelPrice(l),
+  };
+}
+
+/**
+ * Whether an edited line is still the item the server has under its id. The server changes only the quantity, notes,
+ * price and scale label of a line it has (Orders::Builder#update_existing!), so a line given another product, size,
+ * deal, open item or extras must go to it as a new line, or the order keeps the old item and its price.
+ */
+export function sameServerItem(a: Omit<CartLine, "key">, b: Omit<CartLine, "key">): boolean {
+  const extras = (l: Omit<CartLine, "key">) => JSON.stringify((l.modifiers ?? []).map((m) => `${m.modifier_id}x${m.quantity}`).sort());
+  const open = (l: Omit<CartLine, "key">) => (l.open_item ? `${l.open_item.name}|${l.open_item.price_minor}` : null);
+  return (a.product_id ?? null) === (b.product_id ?? null) && (a.variant_id ?? null) === (b.variant_id ?? null)
+    && (a.deal_id ?? null) === (b.deal_id ?? null) && open(a) === open(b) && extras(a) === extras(b);
+}
+
+/**
+ * A line the item sheet made another item of, priced as the server prices a new line (Orders::Builder#build_item): from
+ * the menu for this order type and branch, with the product's tax and the extras' menu prices. The sheet keeps a line's
+ * own size and extras when they were not touched, with the prices the order has, so a menu price changed while the
+ * order was open put a total on the till that the server did not charge (review of 22 Dec 2026). The line as it is when
+ * the menu no longer has its product, size or deal.
+ */
+export function menuPriced<T extends Omit<CartLine, "key">>(line: T, catalog: Catalog | null | undefined, orderType: string): T {
+  if (!catalog || line.open_item) return line;
+  if (line.deal_id) {
+    const d = catalog.deals?.find((x) => x.id === line.deal_id);
+    const tax = taxFor(null, catalog);
+    return d ? { ...line, name: d.name, unit_price_minor: d.price_minor, tax_rate: tax.rate, tax_inclusive: tax.inclusive } : line;
+  }
+  const p = line.product_id ? catalog.products.find((x) => x.id === line.product_id) : null;
+  const v = line.variant_id ? p?.variants?.find((x) => x.id === line.variant_id) ?? null : null;
+  if (!p || (line.variant_id && !v)) return line;
+  const tax = taxFor(p, catalog);
+  const menu = (catalog.modifier_groups ?? []).flatMap((g) => g.modifiers);
+  return {
+    ...line,
+    name: v ? `${p.name} (${v.name})` : p.name,
+    unit_price_minor: priceFor(p, orderType, v, catalog.branch?.id),
+    tax_rate: tax.rate,
+    tax_inclusive: tax.inclusive,
+    modifiers: line.modifiers.map((m) => { const x = menu.find((y) => y.id === m.modifier_id); return x ? { ...m, name: x.name, price_minor: x.price_minor } : m; }),
   };
 }

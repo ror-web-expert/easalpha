@@ -8,15 +8,17 @@ import { useDeviceStore, usePosCan } from "@/store/device";
 import { ApiError, errorMessage } from "@/lib/api";
 import type { Deal, DiningTable, Order, PaymentInput, Product, QuickAddItem, Receipt, Variant } from "@/lib/types";
 import type { BarcodeMatch } from "@/lib/barcode";
-import { attachDiscounts, displaySettings, priceFor, productDiscountFields, repriceLines, taxFor, withLabel, type CartLine } from "@/lib/pricing";
+import { attachDiscounts, displaySettings, menuPriced, priceFor, productDiscountFields, repriceLines, sameServerItem, taxFor, withLabel, type CartLine } from "@/lib/pricing";
 import { holdOrder, payOrder, payStep, saveOrder, loadOrderForEdit, completeUnpaid, applyTaxChoice, applyServerDiscount, syncForPayment, TotalChangedError, regularPricing } from "@/lib/pos-actions";
 import { useSyncStore } from "@/store/sync";
 import { useCustomerStore } from "@/store/customers";
 import { settingBool, allowedOrderTypes, confirmationPopup, customerRequired, directUnpaidAllowed, ORDER_TYPE_LABELS, orderTakerOptions, orderTakerRequired } from "@/lib/pos-rules";
 import { useStaffStore } from "@/store/staff";
 import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, type SlipItem, type SlipOrder, toastPrintFailed } from "@/lib/print";
+import { slipState, type SlipState } from "@/lib/order-slip";
+import { dropUnprinted, moveUnprinted, unprintedFor } from "@/lib/held-slips";
 import { formatMoney } from "@/lib/money";
-import { titleCase } from "@/lib/utils";
+import { titleCase, uuid } from "@/lib/utils";
 import { customerDetails, rememberRecentCustomer, toCartCustomer } from "@/lib/pos-customers";
 import { approvalWhat } from "@/lib/pos-approval";
 import { useApproval } from "@/components/approval";
@@ -66,6 +68,8 @@ function SellScreen() {
   const [quickQty, setQuickQty] = useState<number | null>(null);
   // A scanned price label that still needs a size or an option: the line it makes charges this price (withLabel).
   const [quickLabel, setQuickLabel] = useState<number | null>(null);
+  // A scanned code opened the size page: the scanner's late Enter, just after, is not the cashier's choice.
+  const [scanOpened, setScanOpened] = useState(false);
   const [editing, setEditing] = useState<CartLine | null>(null);
   const [customerOpen, setCustomerOpen] = useState(false);
   const [tableOpen, setTableOpen] = useState(false);
@@ -178,10 +182,10 @@ function SellScreen() {
     addLine({ product_id: p.id, variant_id: null, name: p.name, unit_price_minor: price, quantity: 1, modifiers: [], tax_rate: tax.rate, tax_inclusive: tax.inclusive, station_id: p.station_id, ...productDiscountFields(p) });
   };
   /** Adds a product (and size) straight to the cart; only a required modifier group opens the sheet first. */
-  const addPicked = (p: Product, variant: Variant | null, quantity = 1, labelPriceMinor: number | null = null) => {
+  const addPicked = (p: Product, variant: Variant | null, quantity = 1, labelPriceMinor: number | null = null, fromScan = false) => {
     if (!catalog) return;
     const needsChoice = (p.modifier_group_ids ?? []).some((id) => { const g = catalog.modifier_groups.find((x) => x.id === id); return !!g && (g.required || g.min_select > 0); });
-    if (needsChoice) { setEditing(null); setQuickVariant(variant?.id ?? null); setQuickQty(quantity !== 1 ? quantity : null); setQuickLabel(labelPriceMinor); setProduct(p); return; }
+    if (needsChoice) { setEditing(null); setQuickVariant(variant?.id ?? null); setQuickQty(quantity !== 1 ? quantity : null); setQuickLabel(labelPriceMinor); setScanOpened(fromScan); setProduct(p); return; }
     const tax = taxFor(p, catalog);
     const line = { product_id: p.id, variant_id: variant?.id ?? null, name: variant ? `${p.name} (${variant.name})` : p.name, unit_price_minor: priceFor(p, cart.order_type, variant, catalog.branch?.id), quantity, modifiers: [], tax_rate: tax.rate, tax_inclusive: tax.inclusive, station_id: p.station_id, ...productDiscountFields(p) };
     addLine(labelPriceMinor ? withLabel(line, labelPriceMinor) : line);
@@ -197,8 +201,8 @@ function SellScreen() {
   const addScanned = (m: BarcodeMatch): boolean => {
     const p = m.product;
     if (!p.active || p.archived_at) { toast.error("Not on sale", `${p.name} is switched off on the menu.`); return false; }
-    if (!m.variant && p.variants?.length) { setEditing(null); setQuickVariant(null); setQuickQty(m.quantity !== 1 ? m.quantity : null); setQuickLabel(m.labelPriceMinor); setProduct(p); return true; }
-    addPicked(p, m.variant, m.quantity, m.labelPriceMinor);
+    if (!m.variant && p.variants?.length) { setEditing(null); setQuickVariant(null); setQuickQty(m.quantity !== 1 ? m.quantity : null); setQuickLabel(m.labelPriceMinor); setScanOpened(true); setProduct(p); return true; }
+    addPicked(p, m.variant, m.quantity, m.labelPriceMinor, true);
     return true;
   };
   const editLine = (l: CartLine) => {
@@ -208,8 +212,37 @@ function SellScreen() {
     else { setNotes(l.notes ?? ""); setEditing(l); setNotesOpen(true); }
   };
   const onSheetAdd = (line: Omit<CartLine, "key">) => {
-    // A scanned price label charges its price on whichever size was picked; the weight follows that size's price.
-    if (editing) { updateLine(editing.key, line); setEditing(null); } else addLine(quickLabel && line.product_id ? withLabel(line, quickLabel) : line);
+    // A line given another size, deal or extras is a new line: the server changes only the quantity, notes and price of
+    // a line it has, so it kept the old size and charged it while the slip printed the new one. As a new line the old
+    // one is taken off the order (with the edit-after-send check) and the new one goes to the kitchen, priced from the
+    // menu as the server prices it; its slip says what it replaces. Set back to the item it replaced, the old line comes
+    // back as the order has it, at the price of the order's type now (the server prices it so on the save), and nothing
+    // is cancelled or sent again. A line that stays the same item keeps its name, price, tax and extras as the order has
+    // them: the server changes none of them (review of 22 Dec 2026).
+    if (editing) {
+      const origin = editing.replaced ?? null;
+      const others = cart.lines.filter((l) => l.key !== editing.key);
+      if (origin && sameServerItem(origin, line)) {
+        const back: CartLine = repriceLines([{ ...origin, quantity: line.quantity, notes: line.notes, replaced: null }], cart.order_type, catalog, catalog?.branch?.id)[0];
+        moveUnprinted(cart.id, [...others, origin], origin, back);
+        updateLine(editing.key, back);
+      } else if (sameServerItem(editing, line)) {
+        const same = { ...line, name: editing.name, unit_price_minor: editing.unit_price_minor, tax_rate: editing.tax_rate, tax_inclusive: editing.tax_inclusive, modifiers: editing.modifiers };
+        moveUnprinted(cart.id, cart.lines, editing, { ...editing, ...same });
+        updateLine(editing.key, same);
+      } else {
+        const was: CartLine = { ...editing };
+        delete was.replaced;
+        updateLine(editing.key, { ...menuPriced(line, catalog, cart.order_type), key: uuid(), id: undefined, status: undefined, sent: false, sent_at: null, sent_quantity: null, replaced: origin ?? was });
+      }
+      setEditing(null);
+    } else addLine(quickLabel && line.product_id ? withLabel(line, quickLabel) : line); // a scanned label's price on the size picked
+  };
+  /** A line's notes, edited from its Notes button: what a save sent of it with no slip moves to it under its new notes. */
+  const saveLineNotes = (line: CartLine, notes: string | null) => {
+    const cur = cart.lines.find((l) => l.key === line.key) ?? line;
+    moveUnprinted(cart.id, cart.lines, cur, { ...cur, notes });
+    updateLine(line.key, { notes });
   };
   // A new type takes the charge defaults of that type again (SPEC Charges: the service charge is per order type).
   const changeType = (t: typeof cart.order_type) => {
@@ -309,9 +342,9 @@ function SellScreen() {
     }
     setBusy(true);
     try {
-      const slip = slipState();
+      const slip = slipNow();
       const r = await run((pin) => saveOrder(cart, { place: true, approver_pin: pin }), what("Send to kitchen"));
-      printOrderSlip(r.cart.label, slip.fresh, slip.addon);
+      printOrderSlip(cart.id, r.cart.label, slip.fresh, slip.addon, slip.totalItems);
       toast.success(r.offline ? `Saved on till as ${r.cart.label}; sends when online` : `${r.cart.label} sent to kitchen`);
       if (cart.order_type === "dine_in" && cart.table_id) { refreshTables(); reset(); } else reset();
     } catch (e) { if (!startOverIfClosed(e)) toast.error("Could not send", errorMessage(e)); }
@@ -376,6 +409,17 @@ function SellScreen() {
    * once, so the kitchen, the Orders screen and the report agree with the till; a cancelled PIN or a refusal puts the
    * cart back as it was.
    */
+  /**
+   * The cart's lines after a save that leaves the order open on the till (a waiter, a charge): as the till holds them
+   * now, so the lines the save sent to the kitchen count as sent. Left as they were, the next save noted them as sent
+   * again, and once a slip from Orders had printed them, the till's next slip printed them again (review of 22 Dec 2026).
+   */
+  const linesAfterSave = (r: Awaited<ReturnType<typeof saveOrder>>, saved: Cart): Pick<Cart, "lines"> | null => {
+    // Items added or edited while the save ran stay as they are (the next save sends them); another order is left alone.
+    const now = useCartStore.getState().cart;
+    if (now.id !== saved.id || now.lines !== saved.lines) return null;
+    return { lines: attachDiscounts(r.offline ? r.local.lines.filter((l) => l.status !== "cancelled") : r.cart.lines, catalog) };
+  };
   const setWaiter = async (w: { id: string; name: string } | null) => {
     const before = { waiter_id: cart.waiter_id ?? null, waiter_name: cart.waiter_name ?? null };
     const next: Cart = { ...cart, waiter_id: w?.id ?? null, waiter_name: w?.name ?? null };
@@ -386,7 +430,8 @@ function SellScreen() {
     try {
       const r = await withOrderPin((o) => saveOrder(next, o), w ? `Waiter: ${w.name}` : "No waiter on this order");
       if (!r) { patch(before); return; }
-      patch({ waiter_id: r.cart.waiter_id ?? null, waiter_name: r.cart.waiter_name ?? null });
+      if (useCartStore.getState().cart.id !== next.id) return;
+      patch({ waiter_id: r.cart.waiter_id ?? null, waiter_name: r.cart.waiter_name ?? null, ...linesAfterSave(r, next) });
     } catch (e) {
       patch(before);
       if (startOverIfClosed(e)) return;
@@ -402,12 +447,16 @@ function SellScreen() {
    * add-on slip, with only the new items and the same token, when items are added to a running order. Gated by the
    * kitchen_ticket_print setting and a reachable printer, like the receipt; a failed print never blocks the order.
    */
-  const printOrderSlip = (label: string | null, items: SlipItem[], addon: boolean): boolean => {
-    if (!items.length || !settingBool(settings ?? {}, "kitchen_ticket_print", true) || !hasPrinter(settings)) return false;
+  const printOrderSlip = (orderId: string, label: string | null, items: SlipItem[], addon: boolean, totalItems?: number): boolean => {
+    // What saves sent with no slip (held-slips) is on this slip: its note goes once the slip has printed, or now when
+    // there is nothing to print or no printer for slips. A failed print keeps it for the order's next slip (review of
+    // 22 Dec 2026: cleared before the print's answer, a failed slip lost those items for good).
+    const printed = unprintedFor(orderId);
+    if (!items.length || !settingBool(settings ?? {}, "kitchen_ticket_print", true) || !hasPrinter(settings)) { dropUnprinted(orderId, printed); return false; }
     const o = { label, order_type: cart.order_type, table_code: cart.table_code, waiter_name: cart.waiter_name, guest_name: cart.guest_name || null, customer_name: cart.customer?.name ?? null, cashier_name: session?.user?.name ?? null };
-    void printJob({ role: "kitchen", lines: orderSlipLines(o, items, { settings, businessName: catalog?.business.name, addon }) }, { settings })
+    void printJob({ role: "kitchen", lines: orderSlipLines(o, items, { settings, businessName: catalog?.business.name, addon, totalItems }) }, { settings })
       .then((res) => {
-        if (res.ok) return;
+        if (res.ok) { dropUnprinted(orderId, printed); return; }
         toastPrintFailed("Could not print the order slip", res);
         // The confirmation page on screen for this order says the slip did not print, not "sent to the printer".
         setConfirmed((c) => (c && c.label === label ? { ...c, slipFailed: true } : c));
@@ -419,12 +468,15 @@ function SellScreen() {
     o: { label, order_type: cart.order_type, table_code: cart.table_code, waiter_name: cart.waiter_name, guest_name: cart.guest_name || null, customer_name: cart.customer?.name ?? null, cashier_name: session?.user?.name ?? null },
     items: cart.lines.filter((l) => l.status !== "cancelled").map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: l.modifiers })),
   });
-  /** The lines not yet sent to the kitchen, as slip items, and whether this order already has sent ones. */
-  const slipState = () => {
-    const active = cart.lines.filter((l) => l.status !== "cancelled");
-    const fresh = active.filter((l) => !l.sent).map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: l.modifiers }));
-    return { fresh, addon: active.some((l) => l.sent) && fresh.length > 0 };
-  };
+  /**
+   * The next kitchen slip of the order on the till (lib/order-slip): each line never sent, the extra on a sent line whose
+   * quantity went up, and what a save sent to the kitchen with no slip yet (lib/held-slips) as the order has it now; an
+   * ADD-ON SLIP once the order has gone to the kitchen, with the order's whole item count.
+   */
+  const slipNow = (): SlipState => slipState(cart.lines, unprintedFor(cart.id));
+  /** "Print slip again" on the confirmation page prints what was printed: the add-on slip for items added, else the whole order. */
+  const againSlip = (whole: { o: SlipOrder; items: SlipItem[] }, slip: SlipState): ConfirmedInfo["slip"] =>
+    (slip.addon ? { o: whole.o, items: slip.fresh, addon: true, totalItems: slip.totalItems } : whole);
   /**
    * SPEC Charges: the cashier changed or removed the service / delivery charge on the payment page. The cart takes the
    * values at once (the total updates locally); a saved order is PATCHed too, or queued while offline.
@@ -436,7 +488,7 @@ function SellScreen() {
     setBusy(true);
     try {
       const r = await withOrderPin((o) => saveOrder(next, o), "Update charges");
-      if (r) patch({ service_charge_percent: r.cart.service_charge_percent, service_charge_fixed_minor: r.cart.service_charge_fixed_minor, delivery_charge_percent: r.cart.delivery_charge_percent, delivery_charge_minor: r.cart.delivery_charge_minor, label: r.cart.label });
+      if (r && useCartStore.getState().cart.id === next.id) patch({ service_charge_percent: r.cart.service_charge_percent, service_charge_fixed_minor: r.cart.service_charge_fixed_minor, delivery_charge_percent: r.cart.delivery_charge_percent, delivery_charge_minor: r.cart.delivery_charge_minor, label: r.cart.label, ...linesAfterSave(r, next) });
     } catch (e) { if (!startOverIfClosed(e)) toast.error("Could not update the charge", errorMessage(e)); }
     finally { setBusy(false); }
   };
@@ -451,7 +503,7 @@ function SellScreen() {
   };
   const pay = async (payments: PaymentInput[], tip: number, shownDue: number) => {
     setBusy(true);
-    const slip = slipState(); // the items not yet sent: a quick walk-in sale still prints its order slip
+    const slip = slipNow(); // the items not yet sent: a quick walk-in sale still prints its order slip
     try {
       const seen = seenDue.current?.id === cart.id ? seenDue.current.due : undefined;
       // A role without payments.take (a waiter) pays with a manager's PIN, asked before anything is saved: the dialog
@@ -464,7 +516,7 @@ function SellScreen() {
       if (!r) return;
       seenDue.current = null;
       setPayOpen(false);
-      printOrderSlip(r.local.label, slip.fresh, slip.addon);
+      printOrderSlip(cart.id, r.local.label, slip.fresh, slip.addon, slip.totalItems);
       const slipPrinted = slip.fresh.length > 0 && settingBool(settings ?? {}, "kitchen_ticket_print", true) && hasPrinter(settings);
       const fullyPaid = ["paid", "closed"].includes(r.local.status) || r.local.paid_minor >= r.local.total_minor;
       if (!fullyPaid) {
@@ -482,7 +534,7 @@ function SellScreen() {
         orderId: r.receipt.order.id, label: r.receipt.order.label, totalMinor: r.receipt.totals.total_minor, orderType: r.receipt.order.order_type,
         waiterName: r.receipt.order.waiter, payment: { label: "Paid", className: "bg-green-100 text-green-800" },
         changeMinor: r.change_minor, offline: r.offline, receipt: r.receipt,
-        slip: { o: { label: r.receipt.order.label, order_type: r.receipt.order.order_type, table_code: r.receipt.order.table, waiter_name: r.receipt.order.waiter, cashier_name: r.receipt.order.cashier, guest_name: r.receipt.order.guest_name, customer_name: r.receipt.order.customer?.name ?? null }, items: r.receipt.lines.map((l) => ({ quantity: Number(l.quantity) || 0, name: l.name, notes: l.notes, modifiers: l.modifiers })) },
+        slip: againSlip({ o: { label: r.receipt.order.label, order_type: r.receipt.order.order_type, table_code: r.receipt.order.table, waiter_name: r.receipt.order.waiter, cashier_name: r.receipt.order.cashier, guest_name: r.receipt.order.guest_name, customer_name: r.receipt.order.customer?.name ?? null }, items: r.receipt.lines.map((l) => ({ quantity: Number(l.quantity) || 0, name: l.name, notes: l.notes, modifiers: l.modifiers })) }, slip),
         slipPrinted,
       };
       // The paid order leaves the cart now, not when the receipt closes: a reload or an auto-lock with the receipt on
@@ -518,18 +570,18 @@ function SellScreen() {
     if (!ensureCustomer() || !ensureOrderTaker()) return;
     setBusy(true);
     try {
-      const slip = slipState();
+      const slip = slipNow();
       // Simple mode: unpaid PLACES the order and keeps it open, a fresh order and items added to one already placed
       // alike ("Unpaid keeps the order open", 04-payment.html); Take payment and Complete live on the Orders screen.
       // Completing an order with nothing paid is the classic till's SPEC "Direct Unpaid Orders" only.
       if (simple) {
         const r2 = await run((pin) => saveOrder(cart, { place: true, approver_pin: pin }), what("Place unpaid"));
-        const slipPrinted2 = printOrderSlip(r2.local.label, slip.fresh, slip.addon);
+        const slipPrinted2 = printOrderSlip(cart.id, r2.local.label, slip.fresh, slip.addon, slip.totalItems);
         if (cart.table_id) refreshTables();
         const info2: ConfirmedInfo = {
           orderId: r2.local.id, label: r2.local.label, totalMinor: r2.local.total_minor, orderType: cart.order_type, waiterName: cart.waiter_name,
           payment: { label: "Unpaid, pay later", className: "bg-amber-100 text-amber-800" }, offline: r2.offline,
-          slip: wholeSlip(r2.local.label), slipPrinted: slipPrinted2,
+          slip: againSlip(wholeSlip(r2.local.label), slip), slipPrinted: slipPrinted2,
         };
         newOrder();
         setConfirmed(info2);
@@ -537,12 +589,12 @@ function SellScreen() {
       }
       const r = await run((pin) => completeUnpaid(cart, pin), what(unpaidLabel));
       // Simple mode phase 3: the order slip prints on an unpaid order too - it was placed, the kitchen makes it.
-      const slipPrinted = printOrderSlip(r.order.label, slip.fresh, slip.addon);
+      const slipPrinted = printOrderSlip(cart.id, r.order.label, slip.fresh, slip.addon, slip.totalItems);
       if (cart.table_id) refreshTables();
       const info: ConfirmedInfo | null = !simple ? null : {
         orderId: r.order.id, label: r.order.label, totalMinor: r.local.total_minor, orderType: cart.order_type, waiterName: cart.waiter_name,
         payment: { label: "Unpaid, pay later", className: "bg-amber-100 text-amber-800" }, offline: false,
-        slip: wholeSlip(r.order.label), slipPrinted,
+        slip: againSlip(wholeSlip(r.order.label), slip), slipPrinted,
       };
       newOrder();
       if (info) setConfirmed(info);
@@ -590,7 +642,7 @@ function SellScreen() {
   // Every dialog both layouts share: the sheets are full pages of their own in simple mode (simple / cart above).
   const overlays = (
     <>
-      <ModifierSheet product={product} deal={deal} catalog={catalog} orderType={cart.order_type} editing={editing} initialVariantId={quickVariant} initialQuantity={quickQty} onClose={() => { setProduct(null); setDeal(null); setEditing(null); setQuickVariant(null); setQuickQty(null); setQuickLabel(null); }} onAdd={onSheetAdd} simple={simple} cart={shownCart} />
+      <ModifierSheet product={product} deal={deal} catalog={catalog} orderType={cart.order_type} editing={editing} initialVariantId={quickVariant} initialQuantity={quickQty} onClose={() => { setProduct(null); setDeal(null); setEditing(null); setQuickVariant(null); setQuickQty(null); setQuickLabel(null); setScanOpened(false); }} onAdd={onSheetAdd} simple={simple} cart={shownCart} openedByScan={scanOpened} />
       <CustomerDialog open={customerOpen} onClose={() => setCustomerOpen(false)} onPick={pickCustomer} onRepeat={repeatOrder} orderType={cart.order_type} />
       {deliveryAddress.dialog}
       <TablePicker open={tableOpen} onClose={() => setTableOpen(false)} tables={tables} current={cart.table_id} onPick={pickTable} onRefresh={refreshTables} />
@@ -598,7 +650,7 @@ function SellScreen() {
       <OpenItemDialog open={openItem} onClose={() => setOpenItem(false)} onAdd={(name, price) => { const tax = taxFor(null, catalog); addLine({ name, unit_price_minor: price, quantity: 1, modifiers: [], open_item: { name, price_minor: price }, tax_rate: tax.rate, tax_inclusive: tax.inclusive }); }} />
       <PriceOverrideDialog open={!!override} onClose={() => setOverride(null)} current={override?.price_override_minor ?? override?.unit_price_minor ?? 0} onSet={(p) => override && updateLine(override.key, { price_override_minor: p })} />
       <StaffMealDialog open={staffOpen} onClose={() => setStaffOpen(false)} onConfirm={(reason) => void setStaffMeal(true, reason)} />
-      <Dialog open={notesOpen} onClose={() => setNotesOpen(false)} title={editing ? `Notes for ${editing.name}` : "Order notes"} size="sm" footer={<><Button variant="secondary" onClick={() => setNotesOpen(false)}>Cancel</Button><Button onClick={() => { if (editing) updateLine(editing.key, { notes: notes || null }); else patch({ notes }); setNotesOpen(false); setEditing(null); }}>Save</Button></>}>
+      <Dialog open={notesOpen} onClose={() => setNotesOpen(false)} title={editing ? `Notes for ${editing.name}` : "Order notes"} size="sm" footer={<><Button variant="secondary" onClick={() => setNotesOpen(false)}>Cancel</Button><Button onClick={() => { if (editing) saveLineNotes(editing, notes || null); else patch({ notes }); setNotesOpen(false); setEditing(null); }}>Save</Button></>}>
         <Field label="Notes"><Textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="text-base" autoFocus /></Field>
       </Dialog>
       <BillPreviewDialog open={billOpen} onClose={() => setBillOpen(false)} cart={shownCart} />
@@ -624,7 +676,7 @@ function SellScreen() {
           onNotes={() => { setEditing(null); setNotes(cart.notes); setNotesOpen(true); }}
           onWaiter={() => setWaiterOpen(true)} waiterRequired={waiterRequired}
           onTable={() => setTableOpen(true)} onAddress={deliveryAddress.show}
-          onPay={openPay} onHold={hold} busy={busy}>
+          onPay={openPay} onHold={hold} busy={busy} covered={!!product || !!deal || payOpen || !!confirmed}>
           {overlays}
         </SimpleSell>
         {confirmed ? <SimpleConfirmed info={confirmed} onNew={() => setConfirmed(null)} /> : null}

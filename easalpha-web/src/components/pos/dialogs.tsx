@@ -78,7 +78,7 @@ export function CustomerDialog({ open, onClose, onPick, onRepeat, orderType }: {
       <div className="space-y-4 pb-4">
         {adding ? (
           <form onSubmit={(e) => { e.preventDefault(); void create(); }} className="space-y-3">
-            <div className="flex items-center gap-3 rounded-2xl bg-green-50 p-3">
+            <div className="flex items-center gap-3 rounded-2xl bg-success-soft p-3">
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-green-100 text-green-800"><UserPlus className="h-5.5 w-5.5" /></span>
               <span className="min-w-0">
                 <span className="block text-base font-bold">New customer</span>
@@ -171,7 +171,7 @@ export function WaiterPicker({ open, onClose, options, current, allowNone, onPic
     <Dialog open={open} onClose={onClose} title="Choose the waiter" description="Who took this order? The kitchen slip, the bill and the day's report carry the name." size="lg"
       tone="navy" icon={<Users className="h-6 w-6" />}
       footer={allowNone ? (
-        <button type="button" onClick={() => choose(null)} className={cn("flex min-h-12 items-center gap-2 rounded-xl border px-4 text-sm font-bold transition", current === null ? "border-2 border-cta bg-orange-50 text-fg" : "border-border-strong bg-high text-fg hover:bg-muted")}>
+        <button type="button" onClick={() => choose(null)} className={cn("flex min-h-12 items-center gap-2 rounded-xl border px-4 text-sm font-bold transition", current === null ? "border-2 border-cta bg-cta-soft text-fg" : "border-border-strong bg-high text-fg hover:bg-muted")}>
           <UserX className="h-4.5 w-4.5" /> No waiter
         </button>
       ) : (
@@ -188,7 +188,7 @@ export function WaiterPicker({ open, onClose, options, current, allowNone, onPic
           const on = current === w.id;
           return (
             <button key={w.id} type="button" aria-pressed={on} onClick={() => choose(w)}
-              className={cn("relative flex min-h-[76px] items-center gap-3 rounded-2xl p-3 text-left transition hover:-translate-y-0.5 hover:shadow-sm", on ? "border-2 border-cta bg-orange-50" : "border border-border bg-high hover:border-primary/40")}>
+              className={cn("relative flex min-h-[76px] items-center gap-3 rounded-2xl p-3 text-left transition hover:-translate-y-0.5 hover:shadow-sm", on ? "border-2 border-cta bg-cta-soft" : "border border-border bg-high hover:border-primary/40")}>
               <span className={cn("grid h-12 w-12 shrink-0 place-items-center rounded-full text-base font-bold", avatarTint(w.id))}>{initials(w.name)}</span>
               <span className="min-w-0 flex-1">
                 <span className="line-clamp-2 break-words text-base font-bold leading-tight">{w.name}</span>

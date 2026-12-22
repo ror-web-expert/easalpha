@@ -231,9 +231,12 @@ module Orders
     # A line by its id here, or by the till's own id for it: an order made offline gets the server's ids when its
     # record lands, so the till's next update (queued, or made while that push was out) still names its lines by
     # the ids the till gave them. Matched by id alone, every line came back as new and the old ones were cancelled,
-    # the kitchen sent both (final round, web-till#3).
+    # the kitchen sent both (final round, web-till#3). Never a cancelled line: a till that sets a line back to the
+    # size it had sends that line's old id after a save took it off. Matched by that id, a new line was added on every
+    # later save and the one before it cancelled, the kitchen getting both each time (review of 22 Dec 2026). The first
+    # save adds the line once with the old id as its till id, and later saves find it by that.
     def find_line(id)
-      order.items.find { |i| i.id == id } || order.items.find { |i| i.client_line_id == id && !i.cancelled? }
+      order.items.find { |i| i.id == id && !i.cancelled? } || order.items.find { |i| i.client_line_id == id && !i.cancelled? }
     end
 
     def validate_customer!

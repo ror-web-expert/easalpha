@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { breadcrumbs, faqPage, itemList, localBusiness, organization, pricingProduct, serializeJsonLd, softwareApplication, webSite } from "./schema";
+import { article, breadcrumbs, faqPage, itemList, localBusiness, organization, pricingProduct, serializeJsonLd, softwareApplication, webSite } from "./schema";
 import { HOME_FAQ } from "@/components/site/faq";
 import { CONTACT, OFFICE, PLANS } from "@/components/site/site-helpers";
 
@@ -54,6 +54,16 @@ describe("schema", () => {
     const l = itemList("Screens", [{ name: "Till", url: "/pos" }, { name: "Docs", url: "https://example.com/docs" }]);
     expect(l.itemListElement[0].item).toMatch(/\/pos$/);
     expect(l.itemListElement[1].item).toBe("https://example.com/docs");
+  });
+
+  it("a guide's article names the page, the company and the date its copy last changed", () => {
+    const a = article({ slug: "cafe-pos-system", title: "Cafe POS system", short: "Fast counter service.", updated: "2026-12-05" });
+    expect(a.url).toBe("https://easalpha.com/cafe-pos-system");
+    expect(a.mainEntityOfPage).toBe(a.url);
+    expect(a.headline).toBe("Cafe POS system");
+    expect(a.dateModified).toBe("2026-12-05");
+    expect(a.author["@id"]).toBe(organization()["@id"]);
+    expect(a.publisher["@id"]).toBe(organization()["@id"]);
   });
 
   it("serialises to parseable JSON with < escaped", () => {

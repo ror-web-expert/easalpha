@@ -17,6 +17,20 @@ describe("the simple till's order views (22 Dec 2026)", () => {
     expect(isPreparing(o("ready", 0, 100))).toBe(false);
     expect(isPreparing(o("preparing", 0, 100, { sync_status: "rejected" }))).toBe(false);
   });
+  it("Preparing also holds an order paid at once while the kitchen still makes it, which is under Paid as well", () => {
+    const paidCooking = o("paid", 100, 100, { cooking: true });
+    expect(isPreparing(paidCooking)).toBe(true);
+    expect(isPaidUp(paidCooking)).toBe(true);
+    expect(inView(paidCooking, "preparing")).toBe(true);
+    expect(isPreparing(o("served", 0, 100, { cooking: true }))).toBe(true);
+    expect(isPreparing(o("paid", 100, 100, { cooking: false }))).toBe(false);
+    expect(isPreparing(o("paid", 100, 100))).toBe(false);
+    expect(isPreparing(o("voided", 0, 100, { cooking: true }))).toBe(false);
+  });
+  it("Preparing holds a ready order with items added since, while the kitchen makes them (review of 22 Dec 2026)", () => {
+    expect(isPreparing(o("ready", 0, 100, { cooking: true }))).toBe(true);
+    expect(isPreparing(o("ready", 0, 100, { cooking: false }))).toBe(false);
+  });
   it("Unpaid: an open order kept for later and one completed unpaid both owe money; a draft, a void or a free order does not", () => {
     expect(owesMoney(o("preparing", 0, 1000))).toBe(true);
     expect(owesMoney(o("closed", 0, 1000))).toBe(true);

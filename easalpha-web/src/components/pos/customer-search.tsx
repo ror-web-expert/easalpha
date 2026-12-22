@@ -72,7 +72,7 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
   const row = (c: Customer | RecentCustomer | CachedCustomer, i: number) => (
     <li key={c.id}>
       <button type="button" role="option" aria-selected={i === active} onClick={() => pick(c)} onMouseEnter={() => setActive(i)}
-        className={cn("flex min-h-16 w-full items-center gap-3 rounded-2xl border px-3.5 py-2 text-left transition-colors", i === active ? "border-pos-bar bg-blue-50" : "border-border bg-high hover:bg-page")}>
+        className={cn("flex min-h-16 w-full items-center gap-3 rounded-2xl border px-3.5 py-2 text-left transition-colors", i === active ? "border-primary bg-primary-soft" : "border-border bg-high hover:bg-page")}>
         <span className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-full text-sm font-bold", avatarTint(c.id))}>{initials(c.name)}</span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-base font-bold">{c.name}</span>
@@ -89,12 +89,11 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
   );
   const AVATARS = ["bg-blue-100 text-blue-800", "bg-violet-100 text-violet-800", "bg-teal-100 text-teal-800", "bg-amber-100 text-amber-800", "bg-rose-100 text-rose-800"];
   const simpleRow = (c: Customer | RecentCustomer | CachedCustomer, i: number) => {
-    const initials = c.name.trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join("").toUpperCase() || "?";
     return (
       <li key={c.id}>
         <button type="button" role="option" aria-selected={i === active} onClick={() => pick(c)} onMouseEnter={() => setActive(i)}
-          className={cn("flex w-full items-center gap-2.5 rounded-[14px] border p-2.5 text-left transition-colors", i === active ? "border-2 border-pos-bar bg-blue-50" : "border-border bg-high hover:bg-muted")}>
-          <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold", AVATARS[i % AVATARS.length])}>{initials}</span>
+          className={cn("flex w-full items-center gap-2.5 rounded-[14px] border p-2.5 text-left transition-colors", i === active ? "border-2 border-primary bg-primary-soft" : "border-border bg-high hover:bg-muted")}>
+          <span className={cn("grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold", AVATARS[i % AVATARS.length])}>{initials(c.name)}</span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] font-bold">{c.name}</span>
             <span className="block truncate text-[13px] text-fg-muted">{customerDetails(c as Customer) || "No phone"}</span>
@@ -167,7 +166,7 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
         // A dashed tile with a green chip: one tap to a new customer; orange when nothing matched what was typed.
         <button type="button" onClick={() => onAddNew(q.trim())}
           className={cn("flex min-h-14 w-full items-center justify-center gap-2.5 rounded-2xl border-2 border-dashed px-4 text-[15px] font-bold transition",
-            noMatch ? "border-cta bg-orange-50 text-orange-900 hover:bg-orange-100" : "border-border-strong bg-high text-fg hover:border-pos-bar hover:bg-page")}>
+            noMatch ? "border-cta bg-cta-soft text-cta-ink hover:brightness-95" : "border-border-strong bg-high text-fg hover:border-pos-bar hover:bg-page")}>
           <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-green-100 text-green-800"><UserPlus className="h-4.5 w-4.5" /></span>
           {q.trim() ? `Add “${q.trim()}” as a new customer` : "New customer"}
         </button>

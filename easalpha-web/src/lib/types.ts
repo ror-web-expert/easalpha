@@ -265,6 +265,8 @@ export interface OrderSummary {
   /** rounding_minor: all the rounding in total_minor (whole rupees plus cash); cash_rounding_minor: the cash part (absent before 17 Oct 2026). */
   subtotal_minor: number; discount_minor: number; service_charge_minor: number; tax_minor: number; rounding_minor: number; cash_rounding_minor?: number; tip_minor: number;
   delivery_charge_minor: number; total_minor: number; paid_minor: number; due_minor: number; item_count: number;
+  /** A line still sent or being made: still on the kitchen's display, even once paid (absent before 22 Dec 2026). */
+  cooking?: boolean;
   placed_at: string | null; ready_at: string | null; served_at: string | null; paid_at: string | null; closed_at: string | null; voided_at: string | null;
   void_reason: string | null; notes: string | null; payment_method_summary: string | null; receipt_number: string | null;
   taken_by_membership_id: ID | null; device_id: ID | null; client_created_at: string | null; created_at: string; updated_at: string;

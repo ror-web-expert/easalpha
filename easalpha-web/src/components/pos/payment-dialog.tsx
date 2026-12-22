@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Banknote, ChevronDown, Clock3, CreditCard, Landmark, NotebookText, Percent, QrCode, Smartphone, Tag, Trash2, Users } from "lucide-react";
 import type { Customer, PaymentInput, PaymentMethod } from "@/lib/types";
 import { api } from "@/lib/api";
@@ -23,6 +23,7 @@ import { useSyncStore } from "@/store/sync";
 import { Button, Dialog, Field, Input, MoneyInput, Tabs } from "@/components/ui";
 import { cn, titleCase } from "@/lib/utils";
 import { SimpleHeader, SimplePill, typeBadgeClass, typeLabel } from "./simple-chrome";
+import { useModalFocus } from "@/components/ui/modal-focus";
 
 export type TaxChoiceInput = { none: true } | { tax_rate_id: string };
 
@@ -489,6 +490,12 @@ interface SimplePayPageProps {
 /** Simple mode's Complete payment page (04-payment.html): a full screen, no popup. */
 function SimplePayPage(p: SimplePayPageProps) {
   const [openRow, setOpenRow] = useState<string | null>(null);
+  // The page takes the keyboard when it opens and gives it back when it closes (modal-focus.ts). Left in the menu search
+  // behind it, Escape did not go back to the order, and typing and Enter there could add an item behind the payment
+  // page (review of 22 Dec 2026).
+  const page = useRef<HTMLDivElement>(null);
+  useModalFocus(true, page);
+  const titleId = useId();
   const items = p.cart.lines.filter((l) => l.status !== "cancelled");
   const count = items.reduce((s, l) => s + l.quantity, 0);
   const toggleRow = (id: string) => setOpenRow((cur) => (cur === id ? null : id));
@@ -498,8 +505,8 @@ function SimplePayPage(p: SimplePayPageProps) {
     return () => window.removeEventListener("keydown", onKey);
   });
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-page">
-      <SimpleHeader back={p.onClose} backLabel="Back to order" title={p.cart.reopened ? "Complete payment · reopened order" : "Complete payment"} subtitle={`${count} item${count === 1 ? "" : "s"} · ${formatMoney(p.total, p.currency)}`}
+    <div ref={page} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="fixed inset-0 z-50 flex flex-col bg-page outline-none">
+      <SimpleHeader titleId={titleId} back={p.onClose} backLabel="Back to order" title={p.cart.reopened ? "Complete payment · reopened order" : "Complete payment"} subtitle={`${count} item${count === 1 ? "" : "s"} · ${formatMoney(p.total, p.currency)}`}
         right={<SimplePill className={cn("px-4 py-2 text-sm", typeBadgeClass(p.cart.order_type))}>{typeLabel(p.cart.order_type)}</SimplePill>} />
       <div className="flex min-h-0 flex-1 flex-wrap items-start gap-4 overflow-y-auto p-5">
         <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-3.5">

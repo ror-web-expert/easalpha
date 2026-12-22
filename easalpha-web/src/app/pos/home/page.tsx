@@ -63,15 +63,19 @@ export default function PosHomePage() {
   const router = useRouter();
   const branch = useDeviceStore((s) => s.branch);
   const settings = useCatalogStore((s) => s.catalog?.business.settings);
+  const currency = useCatalogStore((s) => s.catalog?.business.currency);
   const can = usePosCan();
   // The whole business day: the active orders for the table, and every order for the Preparing / Unpaid / Paid counts.
   const [all, setAll] = useState<LocalOrder[]>([]);
   const day = businessDayFor(branch?.day_end_time);
   const simple = settingBool((settings ?? {}) as never, "pos.simple_mode", false);
 
+  // The till's own copy first, so the list and counts never read empty while the server is asked (a slow link can
+  // take 20 seconds), then again with what the server sent (review, 22 Dec 2026). The local list cannot be read where
+  // IndexedDB is unavailable (some private windows): it stays as it was.
   const load = useCallback(async () => {
+    try { setAll(await listLocalOrders(day)); } catch {}
     await refreshOrdersFromServer(day).catch(() => {});
-    // The local list cannot be read where IndexedDB is unavailable (some private windows): it stays as it was.
     try { setAll(await listLocalOrders(day)); } catch {}
   }, [day]);
   const orders = all.filter((o) => OPEN.includes(o.status) && o.sync_status !== "rejected");
@@ -80,7 +84,7 @@ export default function PosHomePage() {
   // The order states a cashier checks all day, each opening the Orders screen on that state (lib/order-views).
   const STATES: { label: string; sub: string; count: number; href: string; icon: LucideIcon; tint: string; testid: string }[] = [
     { label: "Preparing", sub: "In the kitchen", count: all.filter(isPreparing).length, href: "/pos/orders?show=preparing", icon: ChefHat, tint: "bg-amber-100 text-amber-800", testid: "state-preparing" },
-    { label: "Unpaid", sub: due > 0 ? `${formatMoney(due)} due` : "Nothing due", count: all.filter(owesMoney).length, href: "/pos/orders?show=unpaid", icon: HandCoins, tint: "bg-rose-100 text-rose-800", testid: "state-unpaid" },
+    { label: "Unpaid", sub: due > 0 ? `${formatMoney(due, currency)} due` : "Nothing due", count: all.filter(owesMoney).length, href: "/pos/orders?show=unpaid", icon: HandCoins, tint: "bg-rose-100 text-rose-800", testid: "state-unpaid" },
     { label: "Paid", sub: "Completed today", count: all.filter(isPaidUp).length, href: "/pos/orders?show=paid", icon: CircleCheck, tint: "bg-green-100 text-green-800", testid: "state-paid" },
     { label: "Waiters", sub: waitersBusy === 1 ? "1 with open orders" : `${waitersBusy} with open orders`, count: waitersBusy, href: "/pos/waiters", icon: Users, tint: "bg-sky-100 text-sky-800", testid: "state-waiters" },
   ];
@@ -129,7 +133,7 @@ export default function PosHomePage() {
                           <td className={TD}><SimplePill className={typeBadgeClass(o.order_type)}>{typeLabel(o.order_type)}</SimplePill></td>
                           <td className={cn(TD, "text-sm")}><div className="truncate font-semibold text-fg">{cell.title}</div><div className="truncate text-[13px] text-fg-muted">{cell.context}</div></td>
                           <td className={cn(TD, "whitespace-nowrap text-sm text-fg-muted")}>{ago(o.created_at)}</td>
-                          <td className={cn(TD, "whitespace-nowrap text-right text-[15px] font-bold tabular text-fg")}>{formatMoney(o.total_minor)}</td>
+                          <td className={cn(TD, "whitespace-nowrap text-right text-[15px] font-bold tabular text-fg")}>{formatMoney(o.total_minor, currency)}</td>
                           <td className={TD}><SimplePill className={st.className}>{st.label}</SimplePill></td>
                         </tr>
                       );

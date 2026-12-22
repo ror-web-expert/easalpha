@@ -33,7 +33,21 @@ describe("explainPrintError", () => {
   it("sends a print server failure to the computer with the printer, with no desktop button", () => {
     const r = explainPrintError({ via: "server", error: "Print server unreachable: Failed to fetch" });
     expect(r.openPrinters).toBe(false);
-    expect(r.text).toBe("The print server did not take the job (Print server unreachable: Failed to fetch). Check the computer with the printer is switched on and the EasAlpha app is open on it, then print again.");
+    expect(r.text).toBe("The print server did not take the job (Print server unreachable: Failed to fetch). Check the computer with the printer is switched on and the EasAlpha app is open on it. If it is, open the till from its usual web address, then print again.");
+  });
+  // Review of 22 Dec 2026: the print server answers 422 with its printer's own reason once it has taken the job, so the
+  // advice is the printer's; a reason that merely mentions a "Token Printer" is not a wrong token.
+  it("tells a tablet to check the printer, not the computer, when the computer that prints took the job and its printer failed", () => {
+    const r = explainPrintError({ via: "server", status: 422, error: "Timed out after 5 s talking to the printer at 192.168.1.50:9100. Is it on and on the same network?" });
+    expect(r.openPrinters).toBe(false);
+    expect(r.text).toMatch(/^The printer did not print \(Timed out after 5 s talking to the printer/);
+    expect(r.text).toMatch(/Check it is switched on, has paper and its cable or Wi-Fi is connected, then print again\.$/);
+    expect(explainPrintError({ via: "server", status: 422, error: "Raw print to Token Printer failed: Cannot open printer 'Token Printer' (Windows error 1801)" }).text).toMatch(/^The printer did not print/);
+  });
+  it("reads the print server's status: 401 is the token, anything else the server itself", () => {
+    expect(explainPrintError({ via: "server", status: 401, error: "Unauthorized" }).text).toMatch(/^The print server refused this till \(Unauthorized\)\. Copy the token/);
+    expect(explainPrintError({ via: "server", status: 500, error: "boom" }).text).toBe("The print server did not take the job (boom). Check the computer with the printer is switched on and the EasAlpha app is open on it, then print again.");
+    expect(explainPrintError({ via: "server", status: 422, error: "No printer has been added on this computer yet, so nothing printed." }).text).toMatch(/^The computer that prints for this till has no printer added/);
   });
   it("points a browser that cannot print at the desktop app or a print server", () => {
     expect(explainPrintError({ via: "browser", error: "No printer available" }).text).toBe("This browser could not print (No printer available). Print from the EasAlpha desktop app, or set a print server under Settings, Printers.");

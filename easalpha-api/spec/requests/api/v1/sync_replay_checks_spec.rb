@@ -236,5 +236,26 @@ RSpec.describe "Sync replay: shift checks, clock, shared PIN, split tips, till l
         expect(items.find { |i| i.name_snapshot == "Zinger Burger" }.notes).to eq("No mayo")
       end
     end
+
+    # Review of 22 Dec 2026: a till set a line back to the size it had after a save had taken that line off, and kept
+    # sending the old line's id. Each later save added the item again and cancelled the copy before.
+    it "adds a line once when the till names one the server took off, and finds it by that id afterwards" do
+      api_post "/api/v1/orders", { order_type: "takeaway", lines: [ chai(1) ], place: true }, headers: admin
+      o = json
+      small = o[:items].first[:id]
+      large = SecureRandom.uuid
+      api_patch "/api/v1/orders/#{o[:id]}", { lines: [ { id: large, product_id: m[:burger].id, quantity: 1 } ] }, headers: admin
+      expect(response).to have_http_status(:ok), response.body
+      3.times do
+        api_patch "/api/v1/orders/#{o[:id]}", { lines: [ chai(1, id: small) ] }, headers: admin
+        expect(response).to have_http_status(:ok), response.body
+      end
+      within(biz) do
+        items = Order.find(o[:id]).items
+        expect(items.reject(&:cancelled?).map { |i| [ i.name_snapshot, i.client_line_id ] }).to eq([ [ "Chai", small ] ])
+        expect(items.count(&:cancelled?)).to eq(2) # the first Chai and the burger, nothing more
+        expect(KitchenTicket.where(order_id: o[:id], kind: "cancelled").count).to eq(2)
+      end
+    end
   end
 end

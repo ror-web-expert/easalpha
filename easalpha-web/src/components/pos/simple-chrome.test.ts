@@ -26,6 +26,11 @@ describe("avatars", () => {
     expect(initials("Ali Raza Khan")).toBe("AR");
     expect(initials("  usman ")).toBe("U");
     expect(initials("")).toBe("?");
+    // Review of 22 Dec 2026: an emoji used to split into half a character in the avatar.
+    expect(initials("Ali 😀")).toBe("A");
+    expect(initials("😀 Bilal")).toBe("B");
+    expect(initials("😀")).toBe("?");
+    expect(initials("عمر فاروق")).toBe("عف");
   });
   it("gives a person the same soft colour every time", () => {
     expect(avatarTint("w-1")).toBe(avatarTint("w-1"));

@@ -16,7 +16,7 @@ import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui";
-import { SimpleHeader, SimplePill } from "./simple-chrome";
+import { initials, SimpleHeader, SimplePill } from "./simple-chrome";
 import { CustomerSearch } from "./customer-search";
 import { modalOpen } from "./scanner";
 
@@ -78,10 +78,16 @@ export interface SimpleSellProps {
   onNotes: () => void; onWaiter?: () => void; waiterRequired?: boolean;
   onTable: () => void; onAddress?: () => void;
   onPay: () => void; onHold: () => void; busy?: boolean;
+  /**
+   * A full page (size, payment, order confirmed) is open over the menu: the menu is inert until it closes, so Tab, F2
+   * or a scanner cannot reach the order behind it (review of 22 Dec 2026: Shift+Tab from the payment page reached Hold
+   * order and held the order being paid).
+   */
+  covered?: boolean;
 }
 
 export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { children?: React.ReactNode }>(function SimpleSell(props, searchRef) {
-  const { catalog, settings, currency, showPrices, cart, allowedTypes, onChangeType, onProduct, onDeal, onOpenItem, onCode, searchAction, onQty, onEditLine, onPickCustomer, onClearCustomer, onAddCustomer, onNotes, onWaiter, waiterRequired, onTable, onAddress, onPay, onHold, busy, children } = props;
+  const { catalog, settings, currency, showPrices, cart, allowedTypes, onChangeType, onProduct, onDeal, onOpenItem, onCode, searchAction, onQty, onEditLine, onPickCustomer, onClearCustomer, onAddCustomer, onNotes, onWaiter, waiterRequired, onTable, onAddress, onPay, onHold, busy, covered, children } = props;
   const [q, setQ] = useState("");
   const branchId = catalog.branch?.id;
   const sections = useMemo(() => simpleSections(catalog), [catalog]);
@@ -120,10 +126,10 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
   const empty = cart.lines.length === 0;
   const reopened = !!cart.reopened;
   const rows = billRows({ ...t, is_staff_meal: cart.is_staff_meal, discounts: discountRows(cart.discounts, t.discount_minor), service_charge_label: `Service charge ${chargeDisplay(resolveServiceCharge(cart, settings as Record<string, unknown> | undefined), currency)}`.trim(), delivery_label: cart.zone_name && cart.address_id ? `Delivery (${cart.zone_name})` : "Delivery" }, currency);
-  const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w.charAt(0)).join("").toUpperCase() || "?";
 
   return (
     <div className="flex h-dvh flex-col bg-page">
+      <div className="contents" inert={covered || undefined}>
       <SimpleHeader back="/pos/home" backLabel="Home" title={reopened && cart.label ? `Order ${cart.label}` : "New order"} subtitle={`${catalog.business.name} · ${itemCount} items`}
         right={<>
           <div className="flex flex-wrap gap-1 rounded-[14px] bg-white/15 p-1">
@@ -269,6 +275,7 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
           </button>
           {!reopened ? <button type="button" onClick={onHold} disabled={empty || busy} className="min-h-11 rounded-[14px] border border-pos-bar bg-high text-sm font-semibold text-primary-ink hover:bg-primary-soft disabled:opacity-50">Hold order (F4)</button> : null}
         </aside>
+      </div>
       </div>
       {children}
     </div>

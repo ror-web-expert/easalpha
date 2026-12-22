@@ -14,12 +14,16 @@ export const ORDER_VIEWS: readonly OrderView[] = ["open", "preparing", "unpaid",
 /** The view a ?show= value names; anything else is Open, the screen's usual start. */
 export const orderView = (v: string | null | undefined): OrderView => (ORDER_VIEWS.includes(v as OrderView) ? (v as OrderView) : "open");
 
-type Row = Pick<LocalOrder, "status" | "sync_status" | "total_minor" | "paid_minor">;
+type Row = Pick<LocalOrder, "status" | "sync_status" | "total_minor" | "paid_minor" | "cooking">;
 /** A sale the server refused is no money of the business: it is counted nowhere but All. */
 const refused = (o: Row) => o.sync_status === "rejected";
 
-/** In the kitchen: placed and not ready yet. */
-export const isPreparing = (o: Row) => !refused(o) && ["placed", "preparing"].includes(o.status);
+/**
+ * In the kitchen: placed and not ready yet, or with a line still being made in any later status, such as a walk-in
+ * paid at once or items added to an order the kitchen had made (the server's Order.in_kitchen; review of 22 Dec 2026).
+ * A paid one is also under Paid. The server says cooking only where a kitchen screen bumps orders.
+ */
+export const isPreparing = (o: Row) => !refused(o) && (["placed", "preparing"].includes(o.status) || (!!o.cooking && ["ready", "served", "dispatched", "paid", "closed"].includes(o.status)));
 /**
  * Money still due: an order sent to the kitchen or completed that was not paid in full, whether it is still open
  * ("Unpaid, pay later") or was completed unpaid. A draft or held order is not a sale yet; a voided or refunded one owes nothing.

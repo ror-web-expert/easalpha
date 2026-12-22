@@ -273,13 +273,18 @@ export function useTillScanner({ catalog, orderType, paused, onMatch, onReceipt,
 
   useBarcodeScanner({ config, enabled: config.enabled && !paused && !unknown && !cameraOpen, onScan: (code) => { void resolve(code); } });
 
-  /** Enter in the item search: an exact code in the local catalog adds that item (true when it did). */
+  /**
+   * Enter in the item search: an exact code in the local catalog adds that item (true when it did). Nothing while the
+   * scanner is paused (a page or dialog is over the menu): a scanner typing into a search left focused behind the
+   * order confirmed page added items to the next order unseen (review of 22 Dec 2026).
+   */
   const lookupTyped = useCallback((code: string) => {
+    if (paused) return false;
     const m = find(code);
     if (!m) return false;
     add(m);
     return true;
-  }, [find, add]);
+  }, [find, add, paused]);
 
   const cameraButton = config.enabled && config.camera && hasCamera ? (
     <Button variant="soft" size="lg" className="shrink-0" onClick={() => setCameraOpen(true)} aria-label="Scan a barcode with the camera"><ScanLine className="h-5 w-5" /> Scan</Button>

@@ -1,6 +1,68 @@
 module OrderSerializers
   module_function
 
+  # A kitchen screen bumps a branch's orders when at least half of its last KITCHEN_SAMPLE orders that reached the
+  # kitchen in the past KITCHEN_IN_USE_DAYS business days were bumped. Orders placed (or, for a pre-order, due) in the
+  # last hour are left out, as they may still be cooking.
+  KITCHEN_SAMPLE = 30
+  KITCHEN_IN_USE_DAYS = 7
+  # Orders made only of lines with no station, bumped on an "All stations" screen, before a branch with stations
+  # counts such lines as cooking.
+  KITCHEN_ALL_SCREEN_LEAST = 3
+
+  # What the cooking flag needs to know about an order's branch. It is asked once per branch in a request, unscoped,
+  # as a broadcast serializes with no business set. Review of 22 Dec 2026.
+  # - in_use: whether a kitchen screen bumps its orders. With none, nothing is ever bumped: the lines stay "sent" for
+  #   good, and every walk-in paid at once would count as cooking on the till for ever. Only a kitchen bump sets
+  #   ready_at, so a branch whose recent orders were mostly bumped has a screen, and one stray bump from a till with no
+  #   kitchen does not count. Only orders that reached the kitchen (a kitchen ticket) are weighed: khata charges and
+  #   canteen meals never do. Where the branch has stations, the orders a station's screen shows are weighed (those
+  #   with a station's line), or else those an "All stations" screen bumps.
+  # - every_line: whether a line with no station counts. With no stations, one screen shows every line. With some, a
+  #   station's screen shows only its own lines, so a line with none (a bottled drink) shows on none of them, unless
+  #   the branch's orders of such lines alone were mostly bumped, on an "All stations" screen.
+  # - today: its business day, for the display's window.
+  def kitchen_for(o)
+    seen = (Current.kitchen_facts ||= {})
+    seen[o.branch_id] ||= read_kitchen(o.business_id, o.branch_id)
+  end
+
+  def read_kitchen(business_id, branch_id)
+    today = Branch.unscoped.find_by(id: branch_id)&.business_day_for(Time.current) || Date.current
+    stations = Station.unscoped.where(business_id: business_id, branch_id: branch_id, archived_at: nil).exists?
+    rows = Order.unscoped.where(business_id: business_id, branch_id: branch_id, business_day: (today - KITCHEN_IN_USE_DAYS)..today)
+                .where.not(status: %w[voided refunded]).where.not(source: "kiosk")
+                .where("COALESCE(orders.scheduled_for, orders.placed_at) <= ?", 1.hour.ago)
+                .where("EXISTS (SELECT 1 FROM kitchen_tickets kt WHERE kt.order_id = orders.id)")
+                .order(placed_at: :desc).limit(KITCHEN_SAMPLE)
+                .pluck(:ready_at, Arel.sql("EXISTS (SELECT 1 FROM kitchen_tickets kt WHERE kt.order_id = orders.id AND kt.station_id IS NOT NULL)"))
+    return { today: today, in_use: mostly_bumped?(rows), every_line: true } unless stations
+    all_screen = mostly_bumped?(rows.reject { |r| r[1] }, least: KITCHEN_ALL_SCREEN_LEAST)
+    { today: today, in_use: all_screen || mostly_bumped?(rows.select { |r| r[1] }), every_line: all_screen }
+  end
+
+  # rows: [ready_at, ...]. At least half bumped, and at least one.
+  def mostly_bumped?(rows, least: 1)
+    bumped = rows.count { |r| r[0].present? }
+    rows.size >= least && bumped.positive? && bumped * 2 >= rows.size
+  end
+
+  # Still waiting for a kitchen screen's bump: a line sent or being made, where a kitchen screen bumps orders, on an
+  # order the display lists. The display lists orders from yesterday on and pre-orders, a pre-order only from two hours
+  # before it is due (KitchenController#display_scope). Where the branch has stations, a line with one (any: the menu
+  # is the business's, so a line may carry another branch's station or an archived one, and its order still waits on
+  # it, Orders::Transitions#ready_when_stations_done!), unless an "All stations" screen bumps the rest (kitchen_for).
+  def cooking?(o)
+    return false unless o.status.in?(Order::KITCHEN_STATUSES + Order::AFTER_KITCHEN_STATUSES)
+    lines = o.items.select { |i| %w[sent preparing].include?(i.status) }
+    return false if lines.empty?
+    k = kitchen_for(o)
+    return false unless k[:in_use]
+    return false unless o.scheduled_for.present? || o.business_day.nil? || o.business_day >= k[:today] - 1
+    return false if o.scheduled_for.present? && o.scheduled_for > 2.hours.from_now
+    k[:every_line] || lines.any? { |i| i.station_id.present? || Array(i.deal_components).any? { |c| c["station_id"].present? } }
+  end
+
   def summary(o)
     { id: o.id, serial: o.serial, label: o.label, till_serial: o.till_serial, business_day: o.business_day, order_type: o.order_type, source: o.source,
       status: o.status, payment_status: o.payment_status, spec_status: o.spec_status, spec_payment_status: o.spec_payment_status,
@@ -9,6 +71,9 @@ module OrderSerializers
       subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor, tax_minor: o.tax_minor,
       rounding_minor: o.rounding_minor, cash_rounding_minor: o.cash_rounding_minor, tip_minor: o.tip_minor, delivery_charge_minor: o.delivery_charge_minor, total_minor: o.total_minor,
       paid_minor: o.paid_minor, due_minor: o.due_minor, item_count: o.items.count { |i| !i.cancelled? },
+      # Still on the kitchen's display: a line sent or being made. A walk-in paid at once is "paid" but still cooking
+      # (Order.in_kitchen); the till's Preparing count reads this (simple till, 22 Dec 2026). See cooking?.
+      cooking: cooking?(o),
       placed_at: o.placed_at, ready_at: o.ready_at, served_at: o.served_at, paid_at: o.paid_at, closed_at: o.closed_at, voided_at: o.voided_at,
       void_reason: o.void_reason, notes: o.notes, payment_method_summary: o.payment_method_summary, receipt_number: o.receipt_number, taken_by_membership_id: o.taken_by_membership_id, device_id: o.device_id,
       # The waiter (Order Taker) the till picked, with the name: the Orders screen groups and searches by it offline.

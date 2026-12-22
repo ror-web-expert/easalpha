@@ -7,6 +7,8 @@ import { allocatedLineTotals, labelPrice, lineTotals, taxEnabled, toLineInput, t
 import { isCashCode, payableTotals, reconcilePayments, roundsCash, serverDueForPayment } from "@/lib/pos-rules";
 import { deliveryChargeFields, resolveDeliveryCharge, resolveServiceCharge, serviceChargeFields, totalsWithCharges } from "@/lib/pos-charges";
 import { businessDayFor } from "@/lib/business-day";
+import { kitchenLines, sentBySave } from "@/lib/order-slip";
+import { noteUnprinted, unprintedFor } from "@/lib/held-slips";
 import { uuid } from "@/lib/utils";
 import { useCartStore, type Cart } from "@/store/cart";
 import { useCatalogStore } from "@/store/catalog";
@@ -100,13 +102,29 @@ async function nextTillSerial(): Promise<string> {
  * offline or the order is still waiting in the queue: otherwise a khata sale would be put on account at the full price
  * and the server would refuse it as more than the amount due.
  */
-export function regularPricing(cart: Cart): Cart {
+export function regularPricing(input: Cart): Cart {
+  const cart = withoutLeftDiscounts(input);
   const { settings, catalog } = ctx();
   const offline = !isOnline() || useSyncStore.getState().status === "offline";
   const saved = cart.customer ? useCustomerStore.getState().byId.get(cart.customer.id) : undefined;
   const customer = cart.customer ? { id: cart.customer.id, is_walk_in: saved?.is_walk_in ?? cart.customer.is_walk_in ?? false, last_order_at: saved?.last_order_at ?? cart.customer.last_order_at ?? null } : null;
   const categories = new Map((catalog?.products ?? []).map((p) => [p.id, p.category_id]));
   return withRegularDiscount(cart, { apply: offline || cart.local_only, customer, tiers: catalog?.regular_discount_tiers, settings, at: saleTime(cart), categoryOf: (id) => categories.get(id) });
+}
+
+/**
+ * The cart without the discounts of lines no longer on the order. The server leaves a line's discount out of the total
+ * once that line is off the order (Orders::Pricing), as when it is given another size, which makes it a new line: still
+ * taken off here, the till showed and charged less than the server's total, and stopped the payment (review of 22 Dec
+ * 2026). Set back to the line it was, the discount counts again, as on the server.
+ */
+export function withoutLeftDiscounts(cart: Cart): Cart {
+  const rows = cart.discounts ?? [];
+  const ids = new Set(cart.lines.filter((l) => l.status !== "cancelled").map((l) => l.id).filter(Boolean));
+  const left = rows.filter((d) => d.order_item_id && !ids.has(d.order_item_id));
+  if (!left.length) return cart;
+  const gone = left.reduce((s, d) => s + (d.amount_minor || 0), 0);
+  return { ...cart, discounts: rows.filter((d) => !left.includes(d)), discount_minor: Math.max(0, (cart.discount_minor ?? 0) - gone) || undefined };
 }
 
 export function cartToLocal(input: Cart, status: string, extra: Partial<LocalOrder> = {}): LocalOrder {
@@ -117,7 +135,7 @@ export function cartToLocal(input: Cart, status: string, extra: Partial<LocalOrd
   return {
     id: cart.id, serial: null, till_serial: null, label: cart.label ?? "draft", status, payment_status: "unpaid", order_type: cart.order_type, table_id: cart.table_id, table_code: cart.table_code,
     guest_name: cart.guest_name || null, covers: cart.covers, customer_id: cart.customer?.id ?? null, customer_name: cart.customer?.name ?? null, customer_phone: cart.customer?.phone ?? null,
-    notes: cart.notes || null, is_staff_meal: cart.is_staff_meal, staff_meal_reason: cart.staff_meal_reason || null, lines: cart.lines,
+    notes: cart.notes || null, is_staff_meal: cart.is_staff_meal, staff_meal_reason: cart.staff_meal_reason || null, lines: kitchenLines(cart.lines, status, now),
     subtotal_minor: t.subtotal_minor, discount_minor: t.discount_minor, service_charge_minor: t.service_charge_minor, tax_minor: t.tax_minor, rounding_minor: t.rounding_minor, cash_rounding_minor: t.cash_rounding_minor ?? 0, tip_minor: t.tip_minor, total_minor: t.total_minor,
     paid_minor: 0, payments: [], receipt_number: null, void_reason: null, membership_id: membershipId, cashier_name: cashier, business_day: businessDayFor(branch?.day_end_time),
     client_created_at: cart.client_created_at, created_at: now, updated_at: now, local_only: true, open: OPEN_STATUSES.includes(status as never) ? 1 : 0,
@@ -148,6 +166,8 @@ export function serverToLocal(o: Order, prev?: LocalOrder | null): LocalOrder {
     notes: i.notes, modifiers: (i.modifiers ?? []).map((m) => ({ modifier_id: m.modifier_id ?? "", name: m.name, price_minor: m.price_minor, quantity: Number(m.quantity) })),
     open_item: i.open_item ? { name: i.name, price_minor: i.unit_price_minor } : undefined, price_override_minor: i.price_overridden ? i.unit_price_minor : null,
     tax_rate: i.tax_rate, tax_inclusive: i.tax_inclusive, station_id: i.station_id, status: i.status, sent: !!i.sent_at, sent_at: i.sent_at, label_price_minor: i.label_price_minor ?? null,
+    // The server's quantity on a sent line is what the kitchen has (a raise there sent the kitchen the change).
+    sent_quantity: i.sent_at ? Number(i.quantity) : null,
   })) : prev?.lines ?? [];
   return {
     id: o.id, serial: o.serial, till_serial: o.till_serial, label: o.label, status: o.status, payment_status: o.payment_status, order_type: o.order_type, table_id: o.table_id, table_code: o.table_code,
@@ -166,6 +186,8 @@ export function serverToLocal(o: Order, prev?: LocalOrder | null): LocalOrder {
     order_discounts: o.discounts ? o.discounts.map((d) => ({ id: d.id, kind: d.kind, value: Number(d.value), amount_minor: d.amount_minor, reason: d.reason, order_item_id: d.order_item_id })) : prev?.order_discounts,
     // The Orders cards read "? items" for every order known only from a summary row (roles QA, 6 Nov 2026).
     item_count: o.item_count ?? (full ? lines.filter((l) => l.status !== "cancelled").length : prev?.item_count) ?? null,
+    // Still in the kitchen (simple till's Preparing): the server says so; else the full order's lines; else as it was.
+    cooking: typeof o.cooking === "boolean" ? o.cooking : full ? lines.some((l) => l.status === "sent" || l.status === "preparing") : prev?.cooking ?? null,
     reopened_at: o.reopened_at ?? null, reopen_count: o.reopen_count ?? 0,
     // Only the full order says it; a summary row keeps what the till knew (L3, item 9).
     regular_discount_removed_at: (full ? o.regular_discount_removed_at : prev?.regular_discount_removed_at) ?? null,
@@ -312,11 +334,26 @@ export function reopenFields(o: Order): Pick<Cart, "reopened" | "reopen_count" |
   return { reopened: !!o.reopened_at && OPEN_STATUSES.includes(o.status), reopen_count: o.reopen_count ?? 0, paid_minor: o.paid_minor ?? 0, payment_method_summary: o.payment_method_summary ?? null };
 }
 
+type SaveOpts = { place?: boolean; approver_pin?: string; pin?: string; timeoutMs?: number };
+
 /**
  * Save the current cart: create or update on the server when online, else keep it local and queue it.
  * `pin` is the user's own order-update PIN (SPEC REQUIRE_PIN_FOR_ORDER_UPDATE) for a reopened order; `approver_pin` is a manager's.
+ *
+ * What the save made the kitchen's is noted for the order's next slip on this till (held-slips.ts). The server sends a
+ * placed order's new lines to the kitchen on any save (a waiter or charge change, the payment page's discount check, a
+ * hold), and an offline save stores them as the kitchen's, with no slip printed for them; the order opened again then
+ * printed none (review of 22 Dec 2026). The till's next slip prints them and, once it has printed, clears the note; a
+ * save that prints its own slip (Send, Unpaid, Pay) works the slip out before it.
  */
-export async function saveOrder(cart: Cart, opts: { place?: boolean; approver_pin?: string; pin?: string; timeoutMs?: number } = {}, retried = false): Promise<{ cart: Cart; local: LocalOrder; offline: boolean }> {
+export async function saveOrder(cart: Cart, opts: SaveOpts = {}): Promise<{ cart: Cart; local: LocalOrder; offline: boolean }> {
+  const noted = unprintedFor(cart.id);
+  const r = await storeOrder(cart, opts);
+  if (r.local.id === cart.id) noteUnprinted(cart.id, sentBySave(cart.lines, r.local.lines, noted));
+  return r;
+}
+
+async function storeOrder(cart: Cart, opts: SaveOpts, retried = false): Promise<{ cart: Cart; local: LocalOrder; offline: boolean }> {
   const place = !!opts.place;
   const { membershipId } = ctx();
   // Already queued locally and not yet accepted: just update the queued record.
@@ -331,7 +368,7 @@ export async function saveOrder(cart: Cart, opts: { place?: boolean; approver_pi
     // Refused: the record is being pushed (or has just left the queue). Reporting success here dropped the lines the
     // cart added (web-till#3): once that push is over the cart is saved again, onto the record or the server's order.
     if (retried || !(await pushSettled(cart.id, PUSH_WAIT_MS))) throw new ApiError("sync.sending", "This order is being sent to the server right now. Press again in a moment: nothing was charged and nothing is lost.", 409);
-    return saveOrder({ ...cart, local_only: !(await reachedServer(cart.id)) }, opts, true);
+    return storeOrder({ ...cart, local_only: !(await reachedServer(cart.id)) }, opts, true);
   }
   // A queued order whose push was accepted since the cart was loaded is updated, never created again: POST /orders
   // answers an id it already has with that order unchanged, which dropped what the cart added.
@@ -345,7 +382,10 @@ export async function saveOrder(cart: Cart, opts: { place?: boolean; approver_pi
         // (a saved staff meal used to spring back to Rs 0 after every save: first client report, 30 Oct 2026).
         order = await api<Order>(`/orders/${cart.id}`, { method: "PATCH", auth: "pos", body: { ...input, place: undefined, id: undefined, ...staffMealFields(cart), pin: opts.pin }, timeoutMs: opts.timeoutMs });
         await dropSupersededUpdate(cart.id);
-        if (place && ["draft", "held"].includes(order.status)) order = await api<Order>(`/orders/${cart.id}/place`, { method: "POST", auth: "pos", timeoutMs: opts.timeoutMs });
+        // Placed on this till while the server still has it as a draft or held: an offline Send queued an update asking
+        // the server to place it, and this save has just replaced that update (dropSupersededUpdate). The kitchen has
+        // the order on paper; left alone, it stayed a draft on the server (review of 22 Dec 2026).
+        if ((place || cart.status === "placed") && ["draft", "held"].includes(order.status)) order = await api<Order>(`/orders/${cart.id}/place`, { method: "POST", auth: "pos", timeoutMs: opts.timeoutMs });
       } else {
         order = await api<Order>("/orders", { method: "POST", auth: "pos", body: orderInput(cart, place, opts.approver_pin), timeoutMs: opts.timeoutMs });
       }
@@ -358,10 +398,14 @@ export async function saveOrder(cart: Cart, opts: { place?: boolean; approver_pi
   // Offline path
   await refuseUnapprovedStaffMeal(onServer ? { ...cart, local_only: false } : { ...cart, local_only: true });
   if (onServer) {
-    // Exists on the server: queue an update; status changes wait for the connection.
-    const local = editedCopy(cart, place ? "placed" : cart.status, await db.orders.get(cart.id), false);
+    // Exists on the server: queue an update; status changes wait for the connection. Placing places a draft or a held
+    // order only: an order the kitchen has (ready, served, dispatched) keeps its status, as the server keeps it (review 3.7).
+    const local = editedCopy(cart, place && ["draft", "held"].includes(cart.status) ? "placed" : cart.status, await db.orders.get(cart.id), false);
     await saveLocal(local);
-    await enqueue({ type: "order_update", id: cart.id, membership_id: membershipId ?? undefined, payload: { order_type: cart.order_type, table_id: cart.table_id, guest_name: cart.guest_name || null, covers: cart.covers, customer_id: cart.customer?.id ?? null, notes: cart.notes || null, lines: cart.lines.map(toLineInput), client_seq: Date.now(), address_id: cart.order_type === "delivery" ? cart.address_id ?? null : null, waiter_membership_id: cart.waiter_id ?? null, ...chargeFields(cart), ...staffMealFields(cart) } });
+    // An order the till holds as placed says so in its update: the server places a draft or a held order by it when
+    // the update lands (Sync::Push), as it does an order record. Left out, a server draft placed offline stayed a
+    // draft there, and the kitchen never got it (review of 22 Dec 2026).
+    await enqueue({ type: "order_update", id: cart.id, membership_id: membershipId ?? undefined, payload: { order_type: cart.order_type, table_id: cart.table_id, guest_name: cart.guest_name || null, covers: cart.covers, customer_id: cart.customer?.id ?? null, notes: cart.notes || null, lines: cart.lines.map(toLineInput), client_seq: Date.now(), address_id: cart.order_type === "delivery" ? cart.address_id ?? null : null, waiter_membership_id: cart.waiter_id ?? null, ...chargeFields(cart), ...staffMealFields(cart), ...(local.status === "placed" ? { status: "placed" } : {}) } });
     return { cart: { ...cart, saved: true, local_only: false, status: local.status }, local, offline: true };
   }
   const till_serial = await nextTillSerial();
@@ -485,7 +529,9 @@ export async function payOrder(cart: Cart, payments: PaymentInput[], tip_minor =
   }
   const paid = prev.paid_minor + newPayments.reduce((s, p) => s + p.amount_minor, 0);
   const status = paid >= totals.total_minor ? "paid" : prev.status === "draft" || prev.status === "held" ? "placed" : prev.status;
-  const local = await saveLocal({ ...prev, ...totals, cash_rounding_minor: totals.cash_rounding_minor ?? 0, paid_minor: paid, payments: [...prev.payments, ...newPayments], status, payment_status: paid >= totals.total_minor ? "paid" : paid > 0 ? "partial" : "unpaid", receipt_number: prev.receipt_number ?? (paid >= totals.total_minor ? `${prev.till_serial ?? prev.label}` : null) });
+  // Its lines are the kitchen's once it is placed (its slip printed with this payment): stored unsent, the order opened
+  // again from Orders printed them all once more as a new ORDER SLIP (review of 22 Dec 2026).
+  const local = await saveLocal({ ...prev, lines: kitchenLines(prev.lines, status, now), ...totals, cash_rounding_minor: totals.cash_rounding_minor ?? 0, paid_minor: paid, payments: [...prev.payments, ...newPayments], status, payment_status: paid >= totals.total_minor ? "paid" : paid > 0 ? "partial" : "unpaid", receipt_number: prev.receipt_number ?? (paid >= totals.total_minor ? `${prev.till_serial ?? prev.label}` : null) });
   // Payments ride along only with an order still queued as new; a queued order_update (same id) does not carry them.
   const merged = await patchQueued(current.id, (p) => ({ ...p, status: "placed", payments: [...((p.payments as unknown[]) ?? []), ...newPayments.map((np) => ({ id: np.id, method_code: np.method_code, amount_minor: np.amount_minor, tendered_minor: np.tendered_minor, reference: np.reference, client_created_at: np.client_created_at, customer_id: np.customer_id }))], tip_minor: ((p.tip_minor as number) ?? 0) + tip_minor, ...(staffMeal ? { complete: true } : {}) }), "order");
   if (!merged) {
@@ -501,8 +547,9 @@ export async function payOrder(cart: Cart, payments: PaymentInput[], tip_minor =
   for (const p of newPayments) { const id = p.customer_id ?? local.customer_id; if (id) byPayer.set(id, [...(byPayer.get(id) ?? []), p]); }
   if (local.customer_id && !byPayer.has(local.customer_id)) byPayer.set(local.customer_id, []);
   for (const [id, list] of byPayer) await noteOfflineSale(id, list, id === local.customer_id && local.payment_status === "paid", now);
-  // The cart keeps everything the cashier set (customer, discount lines, reopen state); only the payment moved on.
-  const next: Cart = { ...current, saved: true, local_only: local.local_only, status: local.status, label: local.label, paid_minor: local.paid_minor, rounding_minor: (local.cash_rounding_minor ?? local.rounding_minor) || undefined, tip_minor: local.tip_minor || undefined };
+  // The cart keeps everything the cashier set (customer, discount lines, reopen state); only the payment moved on. Its
+  // lines are the kitchen's now (the slip printed with this payment), so a part payment's next one prints none again.
+  const next: Cart = { ...current, lines: kitchenLines(current.lines, local.status, now), saved: true, local_only: local.local_only, status: local.status, label: local.label, paid_minor: local.paid_minor, rounding_minor: (local.cash_rounding_minor ?? local.rounding_minor) || undefined, tip_minor: local.tip_minor || undefined };
   return { receipt: buildLocalReceipt(local), change_minor: change, offline: true, local, cart: next };
 }
 
@@ -601,19 +648,19 @@ export async function resumeOrder(id: string): Promise<Cart> {
 
 /**
  * SPEC Tax: the cashier's No Tax / linked-rate choice. The server re-prices the order (POST /orders/:id/tax_choice),
- * so this is online only and never queued; an order not yet on the server is saved as a draft first.
+ * so this is online only and never queued. The cart is saved first, as for a discount: the order the server sends back
+ * replaces the cart's lines, and items added since the order was opened were lost when only a new order was saved
+ * (review of 22 Dec 2026). An order not yet on the server is saved as a draft.
  */
 export async function applyTaxChoice(cart: Cart, choice: { none: true } | { tax_rate_id: string }, opts: { approver_pin?: string; pin?: string } = {}): Promise<Cart> {
   if (!isOnline()) throw new ApiError("offline", "The tax choice needs the internet", 0);
-  let current = cart;
-  if (!current.saved || current.local_only) {
-    const saved = await saveOrder(current, opts);
-    if (saved.offline) throw new ApiError("offline", "The tax choice needs the internet", 0);
-    current = saved.cart;
-  }
+  const saved = await saveOrder(cart, opts);
+  if (saved.offline) throw new ApiError("offline", "The tax choice needs the internet", 0);
+  const current = saved.cart;
   const order = await api<Order>(`/orders/${current.id}/tax_choice`, { method: "POST", auth: "pos", body: { ...choice, pin: opts.pin, approver_pin: opts.approver_pin } });
   const local = await storeServerOrder(order);
-  return { ...localToCart(local), customer: current.customer, address_text: current.address_text, zone_name: current.zone_name, lines: local.lines.filter((l) => l.status !== "cancelled"), ...reopenFields(order) };
+  // The customer as the till picked them (balance, last order) and the zone it quoted: the stored copy keeps less.
+  return { ...localToCart(local), customer: cart.customer, address_text: cart.address_text, zone_name: cart.zone_name, lines: local.lines.filter((l) => l.status !== "cancelled"), ...reopenFields(order) };
 }
 
 /**
@@ -682,13 +729,17 @@ export async function reopenOrder(id: string, approver_pin?: string): Promise<Ca
 export async function completeUnpaid(cart: Cart, approver_pin?: string): Promise<{ order: Order; local: LocalOrder }> {
   if (!isOnline()) throw new ApiError("offline", "Placing an unpaid order needs the internet", 0);
   if (cart.reopened) throw new ApiError("order.unpaid", "A reopened order must go through the payment screen", 409);
+  // An order made offline goes to the server first.
+  if (cart.local_only) { await processQueue(); const o = await db.orders.get(cart.id); if (o?.local_only) throw new ApiError("offline", "This order is still waiting to sync", 0); }
   let order: Order;
-  if (cart.saved && !cart.local_only) {
-    const saved = await saveOrder(cart, { place: true, approver_pin });
+  // An order the server has, one just sent there above included, is saved with the cart's lines and then completed.
+  // POST /orders answers an id it already has with that order unchanged, so the items added to an order made offline
+  // were dropped when it was completed unpaid (review 3.5, 22 Dec 2026).
+  if (cart.saved && (!cart.local_only || (await reachedServer(cart.id)))) {
+    const saved = await saveOrder({ ...cart, local_only: false }, { place: true, approver_pin });
     if (saved.offline) throw new ApiError("offline", "Placing an unpaid order needs the internet", 0);
     order = await api<Order>(`/orders/${cart.id}/complete`, { method: "POST", auth: "pos" });
   } else {
-    if (cart.local_only) { await processQueue(); const o = await db.orders.get(cart.id); if (o?.local_only) throw new ApiError("offline", "This order is still waiting to sync", 0); }
     order = await api<Order>("/orders", { method: "POST", auth: "pos", body: { ...orderInput(cart, true, approver_pin), complete: true } });
   }
   const local = await storeServerOrder(order);

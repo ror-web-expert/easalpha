@@ -34,6 +34,8 @@ const h = vi.hoisted(() => ({
   /** db.kv, and the tail of the read-write transactions on it (IndexedDB runs them one after another). */
   kv: new Map<string, unknown>(),
   tx: Promise.resolve() as Promise<unknown>,
+  /** What processQueue does: a test sets it to land a queued order on the server. */
+  push: null as null | (() => void),
 }));
 
 // Every IndexedDB request answers in a later task, so two saves started together interleave as they do in a browser.
@@ -67,7 +69,7 @@ vi.mock("@/lib/sync", () => ({
   noteNetworkFailure: () => {},
   noteReachable: () => {},
   isQueued: async (id: string) => h.queued.some((r) => r.id === id),
-  processQueue: async () => undefined,
+  processQueue: async () => { h.push?.(); },
   refreshCounts: async () => undefined,
   patchQueued: async (id: string, patch: (p: Record<string, unknown>) => Record<string, unknown>, type?: string) => {
     const r = h.queued.find((q) => q.id === id);
@@ -89,7 +91,10 @@ vi.mock("@/lib/api", async () => {
 });
 
 import { ApiError } from "@/lib/api";
-import { applyServerDiscount, buildLocalReceipt, cartToLocal, completeOrder, findLocalOrder, loadOrderForEdit, localToCart, payOrder, payStep, refundOrder, regularPricing, reopenFields, reopenOrder, saveOrder, serverToLocal, storeServerOrder, TotalChangedError } from "./pos-actions";
+import { slipState } from "./order-slip";
+import { unprintedFor } from "./held-slips";
+import { toLineInput } from "./pricing";
+import { applyServerDiscount, applyTaxChoice, buildLocalReceipt, cartToLocal, completeOrder, completeUnpaid, findLocalOrder, loadOrderForEdit, localToCart, payOrder, payStep, refundOrder, regularPricing, reopenFields, reopenOrder, saveOrder, serverToLocal, storeServerOrder, TotalChangedError, withoutLeftDiscounts } from "./pos-actions";
 import { useCustomerStore } from "@/store/customers";
 import { toCachedCustomer } from "./offline-customers";
 import { defaultPaymentMethod, payableTotals, roundsCash } from "./pos-rules";
@@ -172,6 +177,8 @@ const screenDue = (cart: Cart, codes: string[], tip = 0) => Math.max(0, payableT
 beforeEach(() => {
   h.rows.clear();
   h.kv.clear();
+  localStorage.removeItem("easalpha.till.unprinted");
+  h.push = null;
   h.queued.length = 0;
   h.patchWhileSending = false;
   h.attention.clear();
@@ -202,6 +209,31 @@ beforeEach(() => {
     }
     throw new Error(`unexpected ${opts.method ?? "GET"} ${path}`);
   };
+});
+
+// Review of 22 Dec 2026 (prices-2): a line given another size is a new line, and the server leaves the old line's
+// discount out of its total (Orders::Pricing); the till still took it off, showed less and stopped the payment.
+describe("a line's discount once the line is off the order", () => {
+  const birthday: Discount = { id: "d-1", kind: "percent", value: 10, amount_minor: 9000, reason: "Birthday", order_item_id: "item-1" };
+  const wide: Discount = { id: "d-2", kind: "fixed", value: 500, amount_minor: 500, reason: null, order_item_id: null };
+
+  it("is left out of the till's total and the discounts shown, as the server leaves it out; the order's own stays", () => {
+    server = fresh([["Pizza (Small)", 90000], ["Tea", 10000]], { discounts: [birthday, wide] });
+    const cart = opened();
+    expect(cart.discount_minor).toBe(9500);
+    const changed = { ...cart, lines: [openLine("Pizza (Large)", 150000), cart.lines[1]] };
+    expect(withoutLeftDiscounts(changed)).toMatchObject({ discount_minor: 500, discounts: [expect.objectContaining({ id: "d-2" })] });
+    expect(regularPricing(changed).discount_minor).toBe(500);
+    expect(cartToLocal(changed, "placed").total_minor).toBe(150000 + 10000 - 500);
+  });
+
+  it("counts while its line is on the order, so a line set back gets it again; a cancelled line is off", () => {
+    server = fresh([["Pizza (Small)", 90000]], { discounts: [birthday] });
+    const cart = opened();
+    expect(withoutLeftDiscounts(cart)).toBe(cart);
+    expect(regularPricing(cart).discount_minor).toBe(9000);
+    expect(withoutLeftDiscounts({ ...cart, lines: cart.lines.map((l) => ({ ...l, status: "cancelled" })) })).toMatchObject({ discount_minor: undefined, discounts: [] });
+  });
 });
 
 describe("payOrder with Rs 10 cash rounding", () => {
@@ -1058,5 +1090,192 @@ describe("offline labels (review R29)", () => {
     h.online = false;
     h.kv.set("till_serial_seq", 41);
     expect((await saveOrder(takeaway("new-c"))).local.label).toBe("T1-042");
+  });
+});
+
+describe("the kitchen's share of an order the till keeps (review 3.0, 3.4, 3.5, 3.7; 22 Dec 2026)", () => {
+  const takeaway = (id: string, lines: CartLine[]): Cart => ({
+    id, saved: false, local_only: false, status: "draft", order_type: "takeaway", lines, customer: null, table_id: null, table_code: null,
+    guest_name: "", covers: null, notes: "", is_staff_meal: false, staff_meal_reason: "", label: null, client_created_at: new Date().toISOString(),
+  });
+
+  it("stores an order placed offline with its lines as the kitchen's, so items added later print as an add-on (3.0)", async () => {
+    h.online = false;
+    const placed = await saveOrder(takeaway("off-1", [openLine("Chai", 15000)]), { place: true });
+    expect(placed.local.lines[0]).toMatchObject({ sent: true, sent_quantity: 1 });
+    expect(placed.local.lines[0].sent_at).toBeTruthy();
+    // Opened again for a naan: the slip has the naan only, as an add-on to a 2-item order.
+    const recalled = { ...localToCart(placed.local), lines: [...localToCart(placed.local).lines, openLine("Naan", 5000)] };
+    expect(slipState(recalled.lines)).toMatchObject({ fresh: [{ name: "Naan", quantity: 1 }], addon: true, totalItems: 2 });
+    // Unpaid on the simple till saves it again: the naan is the kitchen's too from then on.
+    const again = await saveOrder(recalled, { place: true });
+    expect(slipState(again.local.lines).fresh).toEqual([]);
+  });
+
+  it("keeps a draft saved offline as not sent", async () => {
+    h.online = false;
+    const r = await saveOrder(takeaway("off-2", [openLine("Chai", 15000)]));
+    expect(r.local.lines[0].sent).toBeFalsy();
+  });
+
+  it("reads what the kitchen has of a sent line from the server (3.4)", () => {
+    const o = asOrder(fresh([["Karahi", 100000]]));
+    Object.assign(o.items[0], { sent_at: "2026-10-13T10:01:00Z", quantity: "2" });
+    expect(serverToLocal(o).lines[0]).toMatchObject({ sent: true, sent_quantity: 2 });
+    expect(serverToLocal(asOrder(fresh([["Karahi", 100000]]))).lines[0].sent_quantity).toBeNull();
+  });
+
+  it("keeps an order the kitchen has in its status when it is saved offline as placed (3.7)", async () => {
+    server = fresh([["Karahi", 100000]], { status: "ready" });
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    h.online = false;
+    const r = await saveOrder({ ...opened(), lines: [...opened().lines, openLine("Naan", 20000)] }, { place: true });
+    expect(r.local.status).toBe("ready");
+    expect(r.cart.status).toBe("ready");
+  });
+
+  it("still places a draft the server has when it is saved offline as placed", async () => {
+    server = fresh([["Karahi", 100000]], { status: "draft" });
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    h.online = false;
+    expect((await saveOrder(opened(), { place: true })).local.status).toBe("placed");
+  });
+
+  it("gives back the lines of a part payment taken offline as the kitchen's, so the next payment prints none again", async () => {
+    server = fresh([["Karahi", 100000]]);
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    h.online = false;
+    const r = await payOrder({ ...opened(), lines: [...opened().lines, openLine("Naan", 20000)] }, [cash(50000)], 0);
+    expect(r.local.payment_status).toBe("partial");
+    expect(slipState(r.cart.lines).fresh).toEqual([]);
+  });
+
+  it("completes unpaid an order made offline that has just synced, with the items added since (3.5)", async () => {
+    h.online = false;
+    const first = await saveOrder(takeaway("o-1", [openLine("Chai", 15000)]), { place: true });
+    h.online = true;
+    // The queued order lands when the queue runs: the server has it with the chai.
+    server = fresh([["Chai", 15000]]);
+    h.push = () => { h.queued.length = 0; h.rows.set("o-1", serverToLocal(asOrder(server))); };
+    const cart = { ...localToCart(first.local), lines: [...localToCart(first.local).lines, openLine("Naan", 5000)] };
+    await completeUnpaid(cart);
+    // Saved onto the server's order and completed there; POST /orders would have answered the order without the naan.
+    expect(h.calls).toEqual(["save", "complete"]);
+    expect(server.items.map((i) => i.name)).toEqual(["Chai", "Naan"]);
+    expect(server.status).toBe("paid");
+  });
+
+  it("still refuses an order made offline that has not reached the server", async () => {
+    h.online = false;
+    const first = await saveOrder(takeaway("o-2", [openLine("Chai", 15000)]), { place: true });
+    h.online = true;
+    await expect(completeUnpaid(localToCart(first.local))).rejects.toMatchObject({ code: "offline" });
+    expect(h.calls).toEqual([]);
+  });
+
+  it("queues a server draft placed offline as placed, so the server places it when the update lands", async () => {
+    server = fresh([["Karahi", 100000]], { status: "draft" });
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    h.online = false;
+    await saveOrder(opened(), { place: true });
+    expect(h.queued).toEqual([expect.objectContaining({ type: "order_update", payload: expect.objectContaining({ status: "placed" }) })]);
+  });
+
+  it("queues no status for an order the kitchen has, nor for a draft saved as a draft", async () => {
+    server = fresh([["Karahi", 100000]], { status: "ready" });
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    h.online = false;
+    await saveOrder(opened(), { place: true });
+    expect(h.queued[0].payload.status).toBeUndefined();
+    server = fresh([["Karahi", 100000]], { status: "draft" });
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    await saveOrder(opened());
+    expect(h.queued[0].payload.status).toBeUndefined();
+  });
+
+  it("stores the lines of an order paid offline as the kitchen's, so opened again it prints no new order slip", async () => {
+    server = fresh([["Karahi", 100000]], { status: "draft" });
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    h.online = false;
+    const r = await payOrder({ ...opened(), lines: [...opened().lines, openLine("Naan", 20000)] }, [cash(120000)], 0);
+    expect(r.local.status).toBe("paid");
+    const stored = h.rows.get(server.id) as LocalOrder;
+    expect(stored.lines.map((l) => l.sent)).toEqual([true, true]);
+    expect(slipState(localToCart(stored).lines).fresh).toEqual([]);
+  });
+
+  it("saves the order before a tax choice, so items added since it was opened stay on it", async () => {
+    server = fresh([["Karahi", 100000]]);
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    const base = h.handler!;
+    h.handler = (path, opts) => (path === `/orders/${server.id}/tax_choice` ? (h.calls.push("tax"), asOrder(server)) : base(path, opts));
+    const r = await applyTaxChoice({ ...opened(), lines: [...opened().lines, openLine("Naan", 20000)] }, { none: true });
+    expect(h.calls).toEqual(["save", "tax"]);
+    expect(r.lines.map((l) => l.name)).toEqual(["Karahi", "Naan"]);
+  });
+
+  // Review of 22 Dec 2026 (second pass): a save that prints no slip (a waiter or charge change, a hold, the payment
+  // page's discount check) made new lines the kitchen's, and the order opened again printed none of them.
+  const printedKarahi = (): Cart => { const c = opened(); return { ...c, lines: c.lines.map((l) => ({ ...l, sent: true, sent_at: "2026-10-13T10:01:00Z", sent_quantity: l.quantity })) }; };
+
+  it("notes what an offline save of a placed order made the kitchen's, so the order opened again prints it", async () => {
+    server = fresh([["Karahi", 100000]]);
+    h.rows.set(server.id, cartToLocal(printedKarahi(), "placed", { local_only: false }));
+    h.online = false;
+    await saveOrder({ ...printedKarahi(), lines: [...printedKarahi().lines, { ...openLine("Naan", 20000), quantity: 2 }], waiter_id: "w-1", waiter_name: "Usman" });
+    const stored = h.rows.get(server.id) as LocalOrder;
+    expect(stored.lines.map((l) => l.sent)).toEqual([true, true]);
+    expect(slipState(localToCart(stored).lines, unprintedFor(server.id)).fresh).toMatchObject([{ name: "Naan", quantity: 2 }]);
+  });
+
+  it("notes what an online save sent to the kitchen with no slip", async () => {
+    server = fresh([["Karahi", 100000]]);
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    const base = h.handler!;
+    // The server sends a placed order's new lines to the kitchen on any save (Transitions.after_edit!).
+    h.handler = (path, opts) => { const r = base(path, opts) as Order; if (opts.method === "PATCH") for (const i of r.items) Object.assign(i, { sent_at: "2026-10-13T10:05:00Z", status: "sent" }); return r; };
+    const r = await saveOrder({ ...printedKarahi(), lines: [...printedKarahi().lines, openLine("Naan", 20000)] });
+    expect(slipState(r.cart.lines).fresh).toEqual([]); // the server's copy: every line sent
+    expect(slipState(r.cart.lines, unprintedFor(server.id))).toMatchObject({ fresh: [{ name: "Naan", quantity: 1 }], addon: true, totalItems: 2 });
+  });
+
+  it("notes nothing for a save that sends nothing to the kitchen", async () => {
+    server = fresh([["Karahi", 100000]], { status: "draft" });
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    await saveOrder({ ...opened(), lines: [...opened().lines, openLine("Naan", 20000)] });
+    h.online = false;
+    await saveOrder({ ...opened(), lines: [...opened().lines, openLine("Rice", 20000)] });
+    expect(unprintedFor(server.id)).toBeNull();
+  });
+
+  it("places a server draft the till placed offline when an online save replaces its queued update", async () => {
+    server = fresh([["Karahi", 100000]], { status: "draft" });
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    h.online = false;
+    const sent = await saveOrder(opened(), { place: true }); // Send while offline: the slip printed
+    expect(h.queued[0].payload.status).toBe("placed");
+    h.online = true;
+    await saveOrder({ ...sent.cart, waiter_id: "w-1", waiter_name: "Usman" }); // then a waiter change, online
+    expect(h.calls).toEqual(["save", "place"]);
+    expect(server.status).toBe("placed");
+    expect(h.queued).toEqual([]);
+  });
+
+  it("keeps the customer and the zone the till picked after a tax choice", async () => {
+    server = fresh([["Karahi", 100000]]);
+    h.rows.set(server.id, serverToLocal(asOrder(server)));
+    const base = h.handler!;
+    h.handler = (path, opts) => (path === `/orders/${server.id}/tax_choice` ? asOrder(server) : base(path, opts));
+    const customer = { id: "c-1", name: "Ali Raza", phone: "03001234567", balance_minor: 50000, last_order_at: "2026-12-01T10:00:00Z" } as unknown as Cart["customer"];
+    const r = await applyTaxChoice({ ...opened(), customer, zone_name: "DHA", address_text: "House 1, Street 2" }, { none: true });
+    expect(r.customer).toEqual(customer);
+    expect(r).toMatchObject({ zone_name: "DHA", address_text: "House 1, Street 2" });
+  });
+
+  it("names a new line by the till's own id, so an update after a sync finds it (3.5)", () => {
+    const key = "0b6c3f9e-3a4d-4f7e-9b1a-2c5d8e7f6a10";
+    expect(toLineInput({ ...openLine("Chai", 15000), key }).id).toBe(key);
+    expect(toLineInput({ ...openLine("Chai", 15000), key, id: "item-4" }).id).toBe("item-4");
+    expect(toLineInput(openLine("Chai", 15000)).id).toBeUndefined(); // a key that is no id is not sent
   });
 });

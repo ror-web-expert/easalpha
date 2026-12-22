@@ -4,14 +4,14 @@ import { CARD, Section, SectionHeading } from "./sections";
 import { Reveal } from "./reveal";
 import { otherGuides, type Guide } from "./guides";
 import { JsonLd } from "./json-ld";
-import { breadcrumbs, faqPage } from "@/lib/schema";
+import { article, breadcrumbs, faqPage } from "@/lib/schema";
 
 /** Inline link inside guide copy: navy, orange underline, padded for a 44px tap height without moving the line. */
 export const GUIDE_LINK = "py-3 font-semibold text-[#0B1F3A] underline decoration-[#FF7A1A] decoration-2 underline-offset-4 hover:text-[#C2410C]";
 
-/** Breadcrumb and the page's own FAQ as JSON-LD. */
+/** Breadcrumb, the guide as an article (with its updated date) and the page's own FAQ as JSON-LD. */
 export function GuideSchema({ guide, faq }: { guide: Guide; faq: { q: string; a: string }[] }) {
-  return <JsonLd data={[breadcrumbs(guide.title, `/${guide.slug}`), faqPage(faq)]} />;
+  return <JsonLd data={[breadcrumbs(guide.title, `/${guide.slug}`), article(guide), faqPage(faq)]} />;
 }
 
 /** The reading column: paragraphs, lists and sub-headings in the site's body type. */

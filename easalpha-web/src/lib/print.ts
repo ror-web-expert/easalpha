@@ -45,7 +45,11 @@ declare global {
 
 export type PrintVia = "desktop" | "server" | "browser";
 /** hint: set when the job went through the browser's print dialog, which cannot cut the paper (shown once per session). */
-export interface PrintResult { ok: boolean; via: PrintVia; error?: string; hint?: string }
+export interface PrintResult {
+  ok: boolean; via: PrintVia; error?: string; hint?: string;
+  /** The print server's HTTP status when it answered: 401 token, 422 its printer failed. None when it did not answer. */
+  status?: number;
+}
 
 export const BROWSER_PRINT_HINT = "The browser's print dialog cannot cut the paper or open the drawer. For automatic cutting install the EasAlpha desktop app on this computer, or point this till at a print server under Settings, Printers.";
 
@@ -153,7 +157,11 @@ function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string 
 }
 
 // ---- Order slip (Simple mode phase 3, docs/simple-mode/screens/07-slips.html) ----
-export interface SlipItem { quantity: number; name: string; notes?: string | null; modifiers: { name: string; price_minor?: number | null }[] }
+export interface SlipItem {
+  quantity: number; name: string; notes?: string | null; modifiers: { name: string; price_minor?: number | null }[];
+  /** What this line replaces that the kitchen has on paper ("1 Pizza (Small)"): a size or extras changed after it was sent. */
+  instead?: string[];
+}
 export interface SlipOrder { label?: string | null; order_type: string; table_code?: string | null; waiter_name?: string | null; cashier_name?: string | null; guest_name?: string | null; customer_name?: string | null }
 
 /** "#126" between dashed rules with the order type under it, as every slip in docs/simple-mode/screens/07-slips.html carries. */
@@ -202,10 +210,15 @@ export function orderSlipLines(o: SlipOrder, items: SlipItem[], opts: { settings
     lines.push(text(prefix + name[0], { bold: true }), ...name.slice(1).map((t) => text(indent + t, { bold: true })));
     for (const mo of it.modifiers ?? []) lines.push(...wrap(`+ ${mo.name}`, width - indent.length).map((t) => text(indent + t)));
     if (it.notes) lines.push(...wrap(`* ${it.notes}`, width - indent.length).map((t) => text(indent + t)));
+    // Make this one instead of the old one, not as well (review of 22 Dec 2026).
+    for (const was of it.instead ?? []) lines.push(...wrap(`Instead of: ${was}`, width - indent.length).map((t) => text(indent + t, { bold: true })));
   }
   lines.push({ divider: true });
   const count = items.reduce((s2, it) => s2 + it.quantity, 0);
-  lines.push(text(opts.addon ? `Added: ${formatQty(count)}. Order now has ${formatQty(opts.totalItems ?? count)} items.` : `Items: ${formatQty(count)}`, { bold: true }));
+  const changed = items.reduce((s2, it) => s2 + (it.instead?.length ? it.quantity : 0), 0);
+  const added = count - changed;
+  const addon = [added > 0 ? `Added: ${formatQty(added)}.` : null, changed > 0 ? `Changed: ${formatQty(changed)}.` : null, `Order now has ${formatQty(opts.totalItems ?? count)} items.`].filter(Boolean).join(" ");
+  lines.push(text(opts.addon ? addon : `Items: ${formatQty(count)}`, { bold: true }));
   lines.push({ feed: 1 }, { cut: true });
   return lines;
 }
@@ -583,7 +596,7 @@ const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
  * the one thing to do next; the technical reason, when there is one, stays at the end for whoever helps. openPrinters:
  * the desktop app's Printers window is the fix, and the toast offers it as a button.
  */
-export function explainPrintError(res: Pick<PrintResult, "via" | "error">): { text: string; openPrinters: boolean } {
+export function explainPrintError(res: Pick<PrintResult, "via" | "error" | "status">): { text: string; openPrinters: boolean } {
   const raw = (res.error ?? "").trim().replace(/\.$/, "");
   const why = raw ? ` (${raw.length > 120 ? `${raw.slice(0, 117)}...` : raw})` : "";
   // Desktop 0.6.0 and older: "No printers are set up..."; 0.6.1 on: "No printer has been added on this computer yet...".
@@ -596,14 +609,20 @@ export function explainPrintError(res: Pick<PrintResult, "via" | "error">): { te
   }
   if (res.via === "server") {
     if (noPrinter || unmatched) return { text: "The computer that prints for this till has no printer added for this yet, so nothing printed. On that computer, open the EasAlpha menu, choose Printers and add the printer, then print again.", openPrinters: false };
-    if (/token/i.test(raw)) return { text: `The print server refused this till${why}. Copy the token shown under Printers on the computer that prints into Admin, Settings, Print Server, then print again.`, openPrinters: false };
+    if (res.status === 401 || /print server token/i.test(raw)) return { text: `The print server refused this till${why}. Copy the token shown under Printers on the computer that prints into Admin, Settings, Print Server, then print again.`, openPrinters: false };
+    // 422: the computer that prints took the job and its printer failed; the reason is the printer's own (switched
+    // off, no paper, cable out), so the advice is the printer's, not "is the computer on" (review of 22 Dec 2026).
+    if (res.status === 422) return { text: `The printer did not print${why}. Check it is switched on, has paper and its cable or Wi-Fi is connected, then print again.`, openPrinters: false };
+    // No answer: the computer is off or the app is closed, or the app refused this web address, which a browser sees
+    // only as no answer (the refusal carries no CORS headers). Both causes, most likely first (review of 22 Dec 2026).
+    if (res.status === undefined) return { text: `The print server did not take the job${why}. Check the computer with the printer is switched on and the EasAlpha app is open on it. If it is, open the till from its usual web address, then print again.`, openPrinters: false };
     return { text: `The print server did not take the job${why}. Check the computer with the printer is switched on and the EasAlpha app is open on it, then print again.`, openPrinters: false };
   }
   return { text: `This browser could not print${why}. Print from the EasAlpha desktop app, or set a print server under Settings, Printers.`, openPrinters: false };
 }
 
 /** Tells the cashier a print failed and why, for 10 seconds; on the desktop app the message has an Open Printers button. */
-export function toastPrintFailed(title: string, res: Pick<PrintResult, "via" | "error">): void {
+export function toastPrintFailed(title: string, res: Pick<PrintResult, "via" | "error" | "status">): void {
   const { text, openPrinters } = explainPrintError(res);
   const desktop = desktopApp();
   const fix = openPrinters && typeof desktop?.openPrinterSettings === "function" ? { label: "Open Printers", onClick: () => desktop.openPrinterSettings() } : undefined;
@@ -629,7 +648,7 @@ export async function printJob(input: PrintJob, opts: { settings?: BusinessSetti
       if (res.ok) return { ok: true, via: "server" };
       // The desktop's print server says why in its JSON reply (no printer added, token wrong, printer offline).
       const reason = await res.json().then((b: { error?: unknown }) => (typeof b?.error === "string" ? b.error : null)).catch(() => null);
-      return { ok: false, via: "server", error: reason ?? `Print server replied ${res.status}` };
+      return { ok: false, via: "server", status: res.status, error: reason ?? `Print server replied ${res.status}` };
     } catch (e) { return { ok: false, via: "server", error: `Print server unreachable: ${errText(e)}` }; }
   }
   return printInBrowser(job, opts.settings);
