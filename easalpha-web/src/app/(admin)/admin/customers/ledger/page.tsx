@@ -25,7 +25,8 @@ import { OrderDrawer } from "@/components/admin/order-drawer";
 // SPEC Customer Ledger: every charge put on account, every payment and refund, opening balances, adjustments and
 // their reversals, with a running balance and how old the open amount is. A period shows the balance brought forward,
 // the entries inside it and the closing balance; the bill for that period can be downloaded or sent from here.
-// Rows are the API's ledger entries (Customers::Ledger), oldest first so the balance reads down.
+// Rows are the API's ledger entries (Customers::Ledger) newest first (ledgerRows), each with the balance after it;
+// the bill PDF keeps the statement order, oldest first.
 
 const columns = [
   { header: "Date", key: "date" }, { header: "Entered", key: "at" }, { header: "Business day", key: "business_day" }, { header: "Entry", key: "kind" }, { header: "Order / ref", key: "ref" },
@@ -137,7 +138,7 @@ function LedgerScreen() {
             <TBody>
               {rows.map((r) => r.type !== "entry" ? (
                 <Fragment key={r.type}>
-                {r.type === "closing" && !entries.length ? <EmptyRow colSpan={8}>No account activity in this period.</EmptyRow> : null}
+                {r.type === "brought_forward" && !entries.length ? <EmptyRow colSpan={8}>No account activity in this period.</EmptyRow> : null}
                 <TR className="bg-muted/60 font-medium">
                   <TD className="whitespace-nowrap text-fg-secondary">{formatDate(r.day)}</TD>
                   <TD colSpan={5}>{r.type === "brought_forward" ? "Balance brought forward" : "Closing balance"}</TD>

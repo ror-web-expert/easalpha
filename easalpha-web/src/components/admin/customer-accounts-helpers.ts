@@ -210,16 +210,18 @@ export type LedgerRow =
   | { type: "entry"; entry: LedgerEntry }
   | { type: "closing"; day: string; balance_minor: number };
 
-/** Rows for the ledger table: with a period, a "Balance brought forward" first row and a "Closing balance" last row. */
+/** Rows for the ledger table, newest first: with a period, a "Closing balance" first row and a "Balance brought forward" last row. */
 export function ledgerRows(ledger: { entries: LedgerEntry[]; from?: string; to?: string; brought_forward_minor?: number; closing_balance_minor?: number }, period: Period): LedgerRow[] {
-  const rows: LedgerRow[] = ledger.entries.map((entry) => ({ type: "entry", entry }));
+  // Newest first (owner's request, 22 Dec 2026): the API sends the entries oldest first with the running balance, so
+  // the screen turns them round; for a period the closing balance heads the table and the brought forward ends it.
+  const rows: LedgerRow[] = ledger.entries.map((entry): LedgerRow => ({ type: "entry", entry })).reverse();
   if (isAllTime(period)) return rows;
   const bf = ledger.brought_forward_minor ?? 0;
   const last = ledger.entries[ledger.entries.length - 1];
   return [
-    { type: "brought_forward", day: ledger.from ?? period.from, balance_minor: bf },
-    ...rows,
     { type: "closing", day: ledger.to ?? period.to, balance_minor: ledger.closing_balance_minor ?? last?.balance_minor ?? bf },
+    ...rows,
+    { type: "brought_forward", day: ledger.from ?? period.from, balance_minor: bf },
   ];
 }
 

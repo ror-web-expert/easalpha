@@ -142,15 +142,17 @@ describe("ledger rows", () => {
   });
   it("adds brought forward and closing rows only for a period", () => {
     const entries = [entry({ ref: "a", amount_minor: 1000, balance_minor: 6000 }), entry({ ref: "b", kind: "payment", amount_minor: -2000, balance_minor: 4000 })];
-    expect(ledgerRows({ entries }, ALL_TIME).map((r) => r.type)).toEqual(["entry", "entry"]);
+    const allTime = ledgerRows({ entries }, ALL_TIME);
+    expect(allTime.map((r) => r.type)).toEqual(["entry", "entry"]);
+    expect(allTime.map((r) => r.type === "entry" && r.entry.ref)).toEqual(["b", "a"]); // newest first
     const rows = ledgerRows({ entries, from: "2026-09-01", to: "2026-09-30", brought_forward_minor: 5000, closing_balance_minor: 4000 }, { from: "2026-09-01", to: "2026-09-30" });
-    expect(rows.map((r) => r.type)).toEqual(["brought_forward", "entry", "entry", "closing"]);
-    expect(rows[0]).toEqual({ type: "brought_forward", day: "2026-09-01", balance_minor: 5000 });
-    expect(rows[3]).toEqual({ type: "closing", day: "2026-09-30", balance_minor: 4000 });
+    expect(rows.map((r) => r.type)).toEqual(["closing", "entry", "entry", "brought_forward"]);
+    expect(rows[0]).toEqual({ type: "closing", day: "2026-09-30", balance_minor: 4000 });
+    expect(rows[3]).toEqual({ type: "brought_forward", day: "2026-09-01", balance_minor: 5000 });
   });
   it("closes on the brought forward when a period is empty", () => {
     const rows = ledgerRows({ entries: [], brought_forward_minor: 7000 }, { from: "2026-09-01", to: "2026-09-30" });
-    expect(rows).toEqual([{ type: "brought_forward", day: "2026-09-01", balance_minor: 7000 }, { type: "closing", day: "2026-09-30", balance_minor: 7000 }]);
+    expect(rows).toEqual([{ type: "closing", day: "2026-09-30", balance_minor: 7000 }, { type: "brought_forward", day: "2026-09-01", balance_minor: 7000 }]);
   });
 });
 
