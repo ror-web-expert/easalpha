@@ -16,7 +16,7 @@ interface Area { id: string; name: string; title: string; text: string; bullets:
 const AREAS: Area[] = [
   { id: "sell", name: "Sell", title: "Till, tablet and orders", text: "Everything the counter and the floor need to take money quickly and correctly.",
     bullets: ["Walk-in, takeaway and delivery orders, each with its own permission, and sources for counter, website, QR table, phone and Foodpanda", "Offline till: the menu is cached, orders queue and sync in order, and rejected records land in Needs Attention", "Part payment, direct unpaid orders, complimentary orders, a confirmation popup before completion and pending-order reminders", "Reopen flow with its own permissions and PIN; the order story records every item and money change", "Receipts on 58 or 80 mm paper with logo, both phone numbers, Urdu names, unit prices, change line, PAID stamp and real QR codes"],
-    shots: [SHOTS.till, SHOTS.orders] },
+    shots: [SHOTS.till, SHOTS.tillHome, SHOTS.tillPay, SHOTS.tillOrders] },
   { id: "kitchen", name: "Kitchen", title: "Kitchen display and token screen", text: "Tickets reach the right station the moment the order is placed.",
     bullets: ["Stations per branch, each with a printer or a display device", "Timers per ticket with amber and red thresholds and alerts for modified or cancelled orders", "Bump to clear; the token screen shows guests which orders are ready", "Live updates over a persistent connection; no manual refresh"],
     shots: [SHOTS.kitchen] },
