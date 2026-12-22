@@ -386,11 +386,13 @@ export type Bi = { en: string; ur: string };
 
 export const UI = {
   "hero.badge": { en: "Works offline during load-shedding", ur: "لوڈ شیڈنگ میں بھی آف لائن چلتا ہے" },
-  "hero.title.pre": { en: "Run every counter, kitchen and branch from one system that ", ur: "ہر کاؤنٹر، کچن اور برانچ ایک ایسے سسٹم سے چلائیں جو " },
-  "hero.title.accent": { en: "keeps selling when the internet does not.", ur: "انٹرنیٹ بند ہونے پر بھی بیچتا رہے۔" },
+  // The H1 names what the page is about (restaurant POS software; Search Console review, 22 Dec 2026); the sentence it
+  // replaced is the line under it.
+  "hero.title.pre": { en: "Restaurant POS software that ", ur: "ریسٹورنٹ POS سافٹ ویئر جو " },
+  "hero.title.accent": { en: "keeps selling when the internet does not", ur: "انٹرنیٹ بند ہونے پر بھی بیچتا رہے" },
   "hero.subtitle": {
-    en: "EasAlpha gives restaurant owners an offline till, kitchen screens, stock that deducts itself, supplier and khata ledgers, payroll, riders, WhatsApp receipts and 27 reports, all in one account.",
-    ur: "سرویو ریسٹورنٹ مالکان کو آف لائن ٹِل، کچن اسکرینیں، خود کٹنے والا اسٹاک، سپلائر اور کھاتہ لیجر، پے رول، رائڈرز، واٹس ایپ رسیدیں اور 27 رپورٹیں ایک ہی اکاؤنٹ میں دیتا ہے۔",
+    en: "Run every counter, kitchen and branch from one system that keeps selling when the internet does not. An offline till, kitchen screens, stock that deducts itself, khata, payroll, riders, WhatsApp receipts and 27 reports, all in one account.",
+    ur: "ہر کاؤنٹر، کچن اور برانچ ایک ایسے سسٹم سے چلائیں جو انٹرنیٹ بند ہونے پر بھی بیچتا رہے۔ آف لائن ٹِل، کچن اسکرینیں، خود کٹنے والا اسٹاک، کھاتہ، پے رول، رائڈرز، واٹس ایپ رسیدیں اور 27 رپورٹیں ایک ہی اکاؤنٹ میں۔",
   },
   "cta.start": { en: "Start free", ur: "مفت شروع کریں" },
   "cta.demo": { en: "See it in action", ur: "عملی مظاہرہ دیکھیں" },

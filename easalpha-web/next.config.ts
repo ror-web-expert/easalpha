@@ -116,7 +116,11 @@ const nextConfig: NextConfig = {
       // Translated public pages (the Urdu guide).
       source: "/ur/:path*",
       headers: PUBLIC_HEADERS,
-    }, ...["/admin", "/admin/:path*", "/super", "/super/:path*", "/login"].map((source) => ({ source, headers: APP_HEADERS }))];
+    }, ...["/admin", "/admin/:path*", "/super", "/super/:path*", "/login"].map((source) => ({ source, headers: APP_HEADERS })),
+    // The demo store is for demos, not for search results (it ranked for "demo cafe", 22 Dec 2026): its page says
+    // noindex in its metadata (store/[slug]/layout.tsx), and its app icon and manifest routes say it here. Real
+    // restaurants' stores under /store/ stay indexable.
+    ...["/store/demo-cafe/app-icon/:path*", "/store/demo-cafe/app-manifest"].map((source) => ({ source, headers: [{ key: "X-Robots-Tag", value: "noindex" }] }))];
   },
   // The self-hosted Umami (deploy/docker-compose.yml) answers at /stats: its UI, its tracker script and its collector,
   // all first-party, so no DNS, certificate or Caddy change is needed and ad blockers leave it alone.
@@ -136,6 +140,9 @@ const nextConfig: NextConfig = {
       // The ArfaPOS comparison page was taken down on 17 Oct 2026 at the owner's request; links already shared or
       // indexed land on the plans instead of a 404.
       { source: "/arfapos-alternative", destination: "/pricing", permanent: true },
+      // /downloads (the installer folder, no index page) answered 404 to visitors who typed the plural (Search Console,
+      // 22 Dec 2026); the page is /download. The installers under /downloads/<file> are untouched.
+      { source: "/downloads", destination: "/download", statusCode: 301 },
       // One hostname for search engines: www is a permanent redirect to the apex, path and query kept.
       { source: "/:path*", has: [{ type: "host", value: "www.easalpha.com" }], destination: "https://easalpha.com/:path*", permanent: true },
       // One scheme too: http://easalpha.com answered the page itself (seen 22 Dec 2026), a second copy of every page

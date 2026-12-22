@@ -44,6 +44,10 @@ module EasAlphaApi
     # Skip views, helpers and assets when generating a new resource.
     config.api_only = true
 
+    # The API is never a page to index: Google Search Console showed an uploaded image's URL on api.easalpha.com crawled
+    # (22 Dec 2026). Every response, uploads included, carries the header; the public site lives on easalpha.com.
+    config.action_dispatch.default_headers["X-Robots-Tag"] = "noindex"
+
     config.time_zone = "UTC"
     config.generators do |g|
       g.orm :active_record, primary_key_type: :uuid
