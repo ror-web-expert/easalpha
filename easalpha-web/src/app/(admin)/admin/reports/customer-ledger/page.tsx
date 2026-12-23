@@ -4,29 +4,29 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, X } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
-import type { Customer, CustomerLedgerSummary, Ledger, Page } from "@/lib/types";
+import type { ArfaCustomerLedger, Customer, Ledger } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 import { useDebounced } from "@/lib/hooks";
 import { Cards, SearchInput } from "@/components/admin/page";
-import { ReportShell } from "@/components/admin/report-shell";
+import { ReportShell, useArfa } from "@/components/admin/report-shell";
 import { balanceWords, billLines, entryDay, entryKindLabel, entryKindVariant, entryRef, ledgerTotalsFrom } from "@/components/admin/customer-accounts-helpers";
 import { slugify } from "@/lib/pdf";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyRow, EmptyState, ErrorState, Loading, Stat, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyRow, EmptyState, ErrorState, Loading, Stat, SummaryCard, Table, Tabs, TBody, TD, TH, THead, TR, orderTypeVariant } from "@/components/ui";
 
 
 export default function CustomerLedgerReportPage() {
   const [search, setSearch] = useState("");
   const dq = useDebounced(search.trim());
   const [picked, setPicked] = useState<Customer | null>(null);
-  const summary = useQuery({ queryKey: ["customers", "ledger_summary"], queryFn: () => api<CustomerLedgerSummary>("/customers/ledger_summary") });
-  const candidates = useQuery({
-    queryKey: ["customers_pick", "ledger", dq],
-    queryFn: () => api<Page<Customer>>("/customers", { query: dq ? { q: dq, limit: 15 } : { with_balance: "true", limit: 15 } }),
-    enabled: !picked, select: (r) => r.data.filter((c) => !c.is_walk_in),
-  });
+  const [tab, setTab] = useState<"ledger" | "unpaid">("ledger");
+  const summary = useArfa<ArfaCustomerLedger>("customer_ledger", null, { q: dq || undefined }, !picked);
+  const s = summary.data;
   const ledger = useQuery({ queryKey: ["customer_ledger", picked?.id], queryFn: () => api<Ledger>(`/customers/${picked!.id}/ledger`), enabled: !!picked });
+  // The list row carries only name, phone and khata; the statement's credit limit comes from the customer record.
+  const record = useQuery({ queryKey: ["customer", picked?.id], queryFn: () => api<Customer>(`/customers/${picked!.id}`), enabled: !!picked });
+  const cust = record.data ?? picked;
   const entries = ledger.data?.entries ?? [];
   // Each kind on its own line: opening balances, adjustments and money paid out were counted as charges and refunds and
   // reversals as payments by the sign of the amount, so Charged - Received did not come to the balance.
@@ -34,16 +34,25 @@ export default function CustomerLedgerReportPage() {
   const lines = billLines({ brought_forward_minor: 0, totals, entries }).filter((l) => l.key !== "previous");
   const debits = entries.reduce((a, e) => a + Math.max(0, e.amount_minor), 0);
   const credits = entries.reduce((a, e) => a + Math.max(0, -e.amount_minor), 0);
-  const s = summary.data;
+  const statusTone = (st: ArfaCustomerLedger["rows"][number]["status"]) => (st === "over_limit" ? "danger" : st === "overdue" ? "warning" : "info");
+  const statusLabel = (st: ArfaCustomerLedger["rows"][number]["status"]) => (st === "over_limit" ? "Over limit" : st === "overdue" ? "Overdue" : "Due");
   return (
     <ReportShell icon={BookOpen} title="Customer Ledger" description="Credit account movements: every charge to a customer's account, every payment received against it, and the running balance."
+      onRefresh={() => (picked ? ledger.refetch() : summary.refetch())} refreshing={summary.isFetching || ledger.isFetching}
       filters={picked ? (
         <div className="flex items-center gap-2 text-sm"><span className="text-fg-secondary">Customer</span><Badge variant="primary">{picked.name}{picked.phone ? ` · ${picked.phone}` : ""}</Badge><Button variant="ghost" size="sm" onClick={() => { setPicked(null); setSearch(""); }}><X className="h-4 w-4" /> Change</Button></div>
-      ) : <SearchInput value={search} onChange={setSearch} placeholder="Find a customer by name, phone or khata number" />}
+      ) : <>
+        <Tabs value={tab} onChange={setTab} items={[{ value: "ledger", label: "Customer Ledger", count: s?.rows.length }, { value: "unpaid", label: "Unpaid Orders", count: s?.unpaid.length }]} />
+        <SearchInput value={search} onChange={setSearch} placeholder="Search khata no, name or phone" />
+      </>}
       exportData={{
-        name: picked ? `customer-ledger-${picked.khata_no ?? slugify(picked.name, picked.id.slice(0, 8))}` : "customer-ledger", subtitle: picked ? [picked.name, picked.phone, picked.khata_no ? `Khata ${picked.khata_no}` : null, "All entries"].filter(Boolean).join(" · ") : undefined,
-        columns: [{ header: "When", key: "at" }, { header: "Business day", key: "day" }, { header: "Entry", key: "kind" }, { header: "Reference", key: "ref" }, { header: "Debit", key: "debit", align: "right" }, { header: "Credit", key: "credit", align: "right" }, { header: "Balance", key: "balance", align: "right" }],
-        rows: entries.map((e) => ({ at: formatDateTime(e.at), day: formatDate(entryDay(e)), kind: entryKindLabel(e.kind, e.amount_minor), ref: entryRef(e), debit: e.amount_minor > 0 ? formatMoney(e.amount_minor) : "", credit: e.amount_minor < 0 ? formatMoney(-e.amount_minor) : "", balance: formatMoney(e.balance_minor) })),
+        name: picked ? `customer-ledger-${picked.khata_no ?? slugify(picked.name, picked.id.slice(0, 8))}` : tab === "unpaid" ? "unpaid-orders" : "customer-ledger", subtitle: picked ? [picked.name, picked.phone, picked.khata_no ? `Khata ${picked.khata_no}` : null, "All entries"].filter(Boolean).join(" · ") : undefined,
+        columns: picked ? [{ header: "When", key: "at" }, { header: "Business day", key: "day" }, { header: "Entry", key: "kind" }, { header: "Reference", key: "ref" }, { header: "Debit", key: "debit", align: "right" }, { header: "Credit", key: "credit", align: "right" }, { header: "Balance", key: "balance", align: "right" }]
+          : tab === "unpaid" ? [{ header: "ORDER", key: "order" }, { header: "DATE", key: "date" }, { header: "CUSTOMER", key: "customer" }, { header: "TYPE", key: "type" }, { header: "TOTAL", key: "total", align: "right" }, { header: "PAID", key: "paid", align: "right" }, { header: "DUE", key: "due", align: "right" }, { header: "STATUS", key: "status" }]
+          : [{ header: "CUSTOMER", key: "customer" }, { header: "PHONE", key: "phone" }, { header: "OUTSTANDING", key: "outstanding", align: "right" }, { header: "STATUS", key: "status" }, { header: "LAST PAYMENT", key: "last" }],
+        rows: picked ? entries.map((e) => ({ at: formatDateTime(e.at), day: formatDate(entryDay(e)), kind: entryKindLabel(e.kind, e.amount_minor), ref: entryRef(e), debit: e.amount_minor > 0 ? formatMoney(e.amount_minor) : "", credit: e.amount_minor < 0 ? formatMoney(-e.amount_minor) : "", balance: formatMoney(e.balance_minor) }))
+          : tab === "unpaid" ? (s?.unpaid ?? []).map((u) => ({ order: u.order, date: formatDate(u.date), customer: u.customer ?? "", type: titleCase(u.order_type), total: formatMoney(u.total_minor), paid: formatMoney(u.paid_minor), due: formatMoney(u.due_minor), status: titleCase(u.status) }))
+          : (s?.rows ?? []).map((r) => ({ customer: r.customer ?? "", phone: r.phone ?? "", outstanding: formatMoney(r.outstanding_minor), status: statusLabel(r.status), last: r.last_payment_on ? formatDate(r.last_payment_on) : "Never" })),
         footer: ledger.data ? [
           lines.map((l) => `${l.label} ${formatMoney(l.amount_minor)}`).join(" · "),
           `Debits ${formatMoney(debits)} · Credits ${formatMoney(credits)} · Balance ${balanceWords(ledger.data.balance_minor)}`,
@@ -52,26 +61,42 @@ export default function CustomerLedgerReportPage() {
       }}>
       {!picked ? (
         <>
-          {/* A failed summary (customer accounts switched off, say) shows why, not Rs 0 owed. */}
           {summary.error ? <div className="mb-6"><ErrorState message={errorMessage(summary.error)} onRetry={() => summary.refetch()} /></div> : (
             <Cards>
-              <SummaryCard label="Outstanding" value={formatMoney(s?.total_outstanding_minor)} sub={`${s?.customers_with_due ?? 0} customers owe`} tone="warning" />
-              <SummaryCard label="Credit customers" value={s?.credit_customers ?? 0} sub={`of ${s?.total_customers ?? 0} customers`} tone="info" />
-              <SummaryCard label="Collected this month" value={formatMoney(s?.collected_this_month_minor)} tone="success" />
-              <SummaryCard label="Aging" value={<Link href="/admin/customers/ar-aging" className="text-base text-primary hover:underline">AR Aging report</Link>} sub="Outstanding balances by age" tone="neutral" />
+              <SummaryCard label="Total Outstanding" value={formatMoney(s?.cards.outstanding_minor)} sub="Owed on customer accounts" tone="warning" />
+              <SummaryCard label="Customers with Due" value={s?.cards.customers_with_due ?? 0} tone="danger" />
+              <SummaryCard label="Unpaid Orders" value={s?.cards.unpaid_orders ?? 0} sub="Placed on account, not yet settled" tone="info" />
+              <SummaryCard label="Total Customers" value={s?.cards.customers ?? 0} tone="neutral" />
             </Cards>
           )}
-          <Card>
-            <CardHeader><CardTitle>{dq ? "Matching customers" : "Customers with a balance"}</CardTitle><span className="text-sm text-fg-secondary">Pick one to open their ledger</span></CardHeader>
-            {candidates.isLoading ? <Loading /> : candidates.error ? <div className="p-5"><ErrorState message={errorMessage(candidates.error)} onRetry={() => candidates.refetch()} /></div> : (
+          {summary.isLoading ? <Loading /> : tab === "unpaid" ? (
+            <Card>
+              <CardHeader><CardTitle>Unpaid Orders</CardTitle><span className="text-sm text-fg-secondary">Orders charged to an account that still carry a balance</span></CardHeader>
               <Table>
-                <THead><tr><TH>Customer</TH><TH>Phone</TH><TH>Khata no</TH><TH right>Credit limit</TH><TH right>Balance</TH></tr></THead>
-                <TBody>{candidates.data?.length ? candidates.data.map((c) => (
-                  <TR key={c.id} onClick={() => setPicked(c)}><TD className="font-medium text-primary">{c.name}</TD><TD className="text-fg-secondary">{c.phone ?? "-"}</TD><TD className="font-mono text-fg-secondary">{c.khata_no ?? "-"}</TD><TD right className="text-fg-secondary">{c.credit_limit_minor !== null ? formatMoney(c.credit_limit_minor) : "-"}</TD><TD right className={c.balance_minor > 0 ? "font-medium text-danger" : ""}>{formatMoney(c.balance_minor)}</TD></TR>
-                )) : <EmptyRow colSpan={5}>{dq ? "No customer matches" : "No customer owes anything"}</EmptyRow>}</TBody>
+                <THead><tr><TH>ORDER</TH><TH>DATE</TH><TH>CUSTOMER</TH><TH>TYPE</TH><TH right>TOTAL</TH><TH right>PAID</TH><TH right>DUE</TH><TH>STATUS</TH></tr></THead>
+                <TBody>{s?.unpaid.length ? s.unpaid.map((u) => (
+                  <TR key={u.order_id}><TD className="font-mono">{u.order}</TD><TD className="text-fg-secondary">{formatDate(u.date)}</TD><TD className="font-medium">{u.customer ?? "-"}</TD><TD><Badge variant={orderTypeVariant(u.order_type)}>{titleCase(u.order_type)}</Badge></TD><TD right>{formatMoney(u.total_minor)}</TD><TD right className="text-fg-secondary">{formatMoney(u.paid_minor)}</TD><TD right className="font-medium text-danger">{formatMoney(u.due_minor)}</TD><TD><Badge variant="warning">{titleCase(u.status)}</Badge></TD></TR>
+                )) : <EmptyRow colSpan={8}>{dq ? "No unpaid order matches" : "No unpaid orders on account"}</EmptyRow>}</TBody>
               </Table>
-            )}
-          </Card>
+            </Card>
+          ) : (
+            <Card>
+              <CardHeader><CardTitle>Customer Ledger</CardTitle><span className="text-sm text-fg-secondary">{dq ? "Matching customers" : "Customers with a balance"} · View Ledger opens the statement</span></CardHeader>
+              <Table>
+                <THead><tr><TH>CUSTOMER</TH><TH>PHONE</TH><TH right>OUTSTANDING</TH><TH>STATUS</TH><TH>LAST PAYMENT</TH><TH>ACTION</TH></tr></THead>
+                <TBody>{s?.rows.length ? s.rows.map((r) => (
+                  <TR key={r.customer_id}>
+                    <TD className="font-medium">{r.customer ?? "-"}{r.khata_no ? <span className="ml-2 font-mono text-xs text-fg-muted">Khata {r.khata_no}</span> : null}</TD>
+                    <TD className="text-fg-secondary">{r.phone ?? "-"}</TD>
+                    <TD right className="font-medium">{formatMoney(r.outstanding_minor)}</TD>
+                    <TD><Badge variant={statusTone(r.status)}>{statusLabel(r.status)}</Badge></TD>
+                    <TD className="text-fg-secondary">{r.last_payment_on ? formatDate(r.last_payment_on) : "Never"}</TD>
+                    <TD><Button size="sm" variant="soft" onClick={() => setPicked({ id: r.customer_id, name: r.customer ?? "Customer", phone: r.phone, khata_no: r.khata_no } as Customer)}><BookOpen className="h-4 w-4" /> View Ledger</Button></TD>
+                  </TR>
+                )) : <EmptyRow colSpan={6}>{dq ? "No customer matches" : "No customer owes anything"}</EmptyRow>}</TBody>
+              </Table>
+            </Card>
+          )}
         </>
       ) : ledger.error ? <ErrorState message={errorMessage(ledger.error)} onRetry={() => ledger.refetch()} /> : ledger.isLoading || !ledger.data ? <Loading /> : (
         <>
@@ -79,7 +104,7 @@ export default function CustomerLedgerReportPage() {
             <SummaryCard label="Balance" value={formatMoney(Math.abs(ledger.data.balance_minor))} sub={ledger.data.balance_minor > 0 ? "To receive" : ledger.data.balance_minor < 0 ? "In credit" : "Settled"} tone={ledger.data.balance_minor > 0 ? "danger" : "success"} />
             <SummaryCard label="Charged" value={formatMoney(totals.charges_minor)} sub={`${entries.filter((e) => e.kind === "charge").length} orders on account`} tone="warning" />
             <SummaryCard label="Received" value={formatMoney(totals.payments_minor)} sub={[`${entries.filter((e) => e.kind === "payment").length} payments`, ...lines.slice(2).map((l) => `${l.label} ${formatMoney(l.amount_minor)}`)].join(" · ")} tone="success" />
-            <SummaryCard label="Credit limit" value={picked.credit_limit_minor !== null ? formatMoney(picked.credit_limit_minor) : "None"} sub={picked.khata_no ? `Khata ${picked.khata_no}` : ""} tone="neutral" />
+            <SummaryCard label="Credit limit" value={cust?.credit_limit_minor != null ? formatMoney(cust.credit_limit_minor) : record.isLoading ? "…" : "None"} sub={picked.khata_no ? `Khata ${picked.khata_no}` : ""} tone="neutral" />
           </Cards>
           <div className="grid gap-4 lg:grid-cols-[1fr_300px]">
             {entries.length ? (

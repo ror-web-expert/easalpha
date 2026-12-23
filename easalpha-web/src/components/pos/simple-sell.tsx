@@ -269,7 +269,7 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
           ) : null}
           <ul className="flex flex-col gap-2.5 border-t border-border/80 pt-3">
             {empty ? <li className="py-8 text-center text-sm text-fg-muted">Tap items to add them. F2 searches.</li> : null}
-            {cart.lines.map((l) => (
+            {[...cart.lines].reverse().map((l) => (
               <li key={l.key} className="flex flex-col gap-2 border-b border-border/60 pb-2.5 last:border-b-0 last:pb-0">
                 <button type="button" onClick={() => onEditLine(l)} className="flex items-start justify-between gap-2 text-left">
                   <span className="min-w-0">

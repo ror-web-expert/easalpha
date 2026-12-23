@@ -29,7 +29,7 @@ export default function AuditLogsPage() {
       <PageHeader icon={ScrollText} title="Audit Logs" description="Every create, update and delete, append-only; nothing can be erased." />
       <Tabs value={tab} onChange={setTab} items={[{ value: "log", label: "Log" }, { value: "insights", label: "Search Insights" }]} className="mb-4" />
       <AuditFilterBar value={filters} onChange={setFilters} showRecord={tab === "log"}>
-        {tab === "log" ? <Button variant="secondary" onClick={exportCsv} loading={exporting}><Download className="h-4 w-4" /> Export CSV</Button> : null}
+        {tab === "log" ? <Button variant="success-outline" onClick={exportCsv} loading={exporting}><Download className="h-4 w-4" /> Export CSV</Button> : null}
       </AuditFilterBar>
       {tab === "log" ? <AuditLogTable filters={filters} /> : <AuditInsightsPanel filters={filters} />}
     </>

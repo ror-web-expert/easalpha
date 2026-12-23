@@ -122,16 +122,17 @@ describe("Monthly Bills", () => {
 
 describe("Customer Ledger report", () => {
   it("says why when customer accounts are off, instead of Rs 0 owed or a spinner that never stops", async () => {
+    // The ARFAPOS ledger list (reports/arfapos/customer_ledger) answers while the summary is off; View Ledger then
+    // opens the statement, which is what says why.
     serve({
       "/customers/ledger_summary": offError(),
-      "/customers": { data: [{ ...student, balance_minor: 50_000 }], next_cursor: null },
+      "/reports/arfapos/customer_ledger": { cards: { outstanding_minor: 50_000, customers_with_due: 1, unpaid_orders: 1, customers: 1 }, unpaid: [], rows: [{ customer_id: "c9", customer: "Sana Khan", phone: null, khata_no: 9, outstanding_minor: 50_000, status: "due", last_payment_on: null }] },
+      "/customers/c9": student,
       "/customers/c9/ledger": offError(),
     });
     const user = userEvent.setup();
     withClient(<CustomerLedgerReportPage />);
-    expect(await screen.findByText(/Customer accounts is switched off/)).toBeInTheDocument();
-    expect(screen.queryByText("Outstanding")).toBeNull();
-    await user.click(await screen.findByText("Sana Khan"));
+    await user.click(await screen.findByRole("button", { name: /View Ledger/ }));
     await waitFor(() => expect(screen.getByText(/Customer accounts is switched off/)).toBeInTheDocument());
     expect(screen.queryByText("Loading")).toBeNull();
     expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();

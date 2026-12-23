@@ -39,7 +39,7 @@ function Ledger() {
   if (denied) return denied;
   return (
     <>
-      <PageHeader icon={BookOpen} title="Payroll ledger" description="Payslips across runs, one row per employee per month. Open a row for the full breakdown." actions={<Button variant="secondary" onClick={exportPdf} disabled={!rows.length}><FileText className="h-4 w-4" /> Export PDF</Button>} />
+      <PageHeader icon={BookOpen} title="Payroll ledger" description="Payslips across runs, one row per employee per month. Open a row for the full breakdown." actions={<Button variant="danger-outline" onClick={exportPdf} disabled={!rows.length}><FileText className="h-4 w-4" /> Export PDF</Button>} />
       <FilterBar>
         <EmployeeSelect value={employee} onChange={setEmployee} allLabel="All employees" />
         <span className="text-xs text-fg-muted">From</span><MonthPicker value={from} onChange={(v) => { setFrom(v); if (v > to) setTo(v); }} />

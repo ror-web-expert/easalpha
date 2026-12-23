@@ -30,7 +30,7 @@ export function KindStatementPage({ icon, title, description, path, kindLabel }:
   });
   return (
     <>
-      <PageHeader icon={icon} title={title} description={description} actions={<Button variant="secondary" onClick={exportPdf} disabled={!d}><FileDown className="h-4 w-4" /> Export PDF</Button>} />
+      <PageHeader icon={icon} title={title} description={description} actions={<Button variant="danger-outline" onClick={exportPdf} disabled={!d}><FileDown className="h-4 w-4" /> Export PDF</Button>} />
       <FilterBar><AsOfPicker value={asOf} onChange={setAsOf} /><Link href="/admin/finance/balance-sheet" className="text-sm text-primary hover:underline">Balance sheet</Link></FilterBar>
       {q.isLoading || !d ? <Loading /> : (
         <>

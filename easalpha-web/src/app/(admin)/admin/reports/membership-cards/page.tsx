@@ -41,7 +41,7 @@ export default function MembershipCardsReportPage() {
   return (
     <ReportShell icon={CreditCard} title="Membership Card Report" description="What the cards cost the shop and who uses them: discount given, orders and sales per card and per customer."
       range={range} onRange={setRange} loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()} exportData={exportData}
-      actions={<><Button variant="secondary" onClick={() => q.refetch()} loading={q.isFetching && !q.isLoading}><RefreshCw className="h-4 w-4" /> Refresh</Button><Link href="/admin/settings/membership-cards" className="inline-flex h-10 items-center rounded-full border border-primary px-6 text-sm font-medium text-primary hover:bg-primary-soft">Manage cards</Link></>}
+      actions={<><Button variant="outline" onClick={() => q.refetch()} loading={q.isFetching && !q.isLoading}><RefreshCw className="h-4 w-4" /> Refresh</Button><Link href="/admin/settings/membership-cards" className="inline-flex h-10 items-center rounded-full border border-primary px-6 text-sm font-medium text-primary hover:bg-primary-soft">Manage cards</Link></>}
       filters={<>
         <Select value={typeId} onChange={(e) => setTypeId(e.target.value)} className="w-44"><option value="">All cards</option>{(d?.card_types ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select>
         <SearchInput value={search} onChange={setSearch} placeholder="Search customer, card or order" className="w-64" />
@@ -51,6 +51,8 @@ export default function MembershipCardsReportPage() {
         <SummaryCard label="Orders with a card" value={t?.orders ?? 0} sub={t?.cancelled_orders ? `${t.cancelled_orders} cancelled` : undefined} tone="primary" />
         <SummaryCard label="Holders who used a card" value={t?.holders_used ?? 0} sub={`${d?.holders.length ?? 0} live holders`} tone="info" />
         <SummaryCard label="Avg order with a card" value={formatMoney(t?.avg_order_minor)} tone="success" />
+        <SummaryCard label="Effective discount" value={`${t?.effective_percent ?? 0}%`} sub="Discount over card sales" tone="neutral" />
+        <SummaryCard label="Cancelled card orders" value={t?.cancelled_orders ?? 0} tone={t?.cancelled_orders ? "danger" : "neutral"} />
       </Cards>
       <Tabs value={tab} onChange={setTab} className="mb-4 no-print" items={[{ value: "overview", label: "Overview" }, { value: "by_card", label: "By card" }, { value: "by_customer", label: "By customer" }, { value: "orders", label: "Orders" }, { value: "holders", label: "Card holders" }]} />
       {tab === "overview" ? (

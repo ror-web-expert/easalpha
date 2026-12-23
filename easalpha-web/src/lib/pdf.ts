@@ -6,11 +6,15 @@
 import { useAuthStore } from "@/store/auth";
 import { formatDate, formatDateTime } from "@/lib/dates";
 
+// Table headings in EasAlpha's navy (--primary), not the old Material blue.
+const HEAD_FILL: [number, number, number] = [16, 41, 77];
 export type PdfColumn = { header: string; key: string; align?: "left" | "right" | "center" };
 export type PdfOptions = {
   title: string; subtitle?: string; columns: PdfColumn[]; rows: Record<string, unknown>[]; footer?: string[]; filename?: string; landscape?: boolean;
   /** Label and value pairs printed under the title (Supplier, Status, Expected), two to a line. */
   details?: [string, string][];
+  /** Further tables printed under the first, each with its own heading (the ARFAPOS reports print several). */
+  sections?: { title: string; columns: PdfColumn[]; rows: Record<string, unknown>[] }[];
 };
 
 /** Who the document is from: the business, and the branch's address and phone when the session has them. */
@@ -65,7 +69,7 @@ export function layoutFooter(lines: string[], wrap: (line: string) => string[], 
   return out;
 }
 
-export async function exportTablePdf({ title: rawTitle, subtitle, columns, rows, footer, filename, landscape, details }: PdfOptions): Promise<void> {
+export async function exportTablePdf({ title: rawTitle, subtitle, columns, rows, footer, filename, landscape, details, sections }: PdfOptions): Promise<void> {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const doc = new jsPDF({ orientation: landscape ? "landscape" : "portrait", unit: "pt", format: "a4" });
   const width = doc.internal.pageSize.getWidth();
@@ -109,11 +113,26 @@ export async function exportTablePdf({ title: rawTitle, subtitle, columns, rows,
     head: [columns.map((c) => pdfSafe(c.header))],
     body: rows.map((r) => columns.map((c) => pdfSafe(formatCell(r[c.key])))),
     styles: { fontSize: 8, cellPadding: 3 },
-    headStyles: { fillColor: [25, 118, 210] },
+    headStyles: { fillColor: HEAD_FILL },
     columnStyles: Object.fromEntries(columns.map((c, i) => [i, { halign: c.align || "left" }])),
     // A heading sits over its figures: right-aligned money and quantities get right-aligned headings.
     didParseCell: (d) => { if (d.section === "head") d.cell.styles.halign = columns[d.column.index]?.align || "left"; },
   });
+  for (const sec of sections ?? []) {
+    const at = ((doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 80) + 22;
+    doc.setFontSize(11);
+    doc.setTextColor(0);
+    doc.text(pdfSafe(sec.title), 40, at);
+    autoTable(doc, {
+      startY: at + 8,
+      head: [sec.columns.map((c) => pdfSafe(c.header))],
+      body: sec.rows.map((r) => sec.columns.map((c) => pdfSafe(formatCell(r[c.key])))),
+      styles: { fontSize: 8, cellPadding: 3 },
+      headStyles: { fillColor: HEAD_FILL },
+      columnStyles: Object.fromEntries(sec.columns.map((c, i) => [i, { halign: c.align || "left" }])),
+      didParseCell: (d) => { if (d.section === "head") d.cell.styles.halign = sec.columns[d.column.index]?.align || "left"; },
+    });
+  }
   if (footer?.length) {
     // Totals wrap to the page width and go on to a new page rather than run off the bottom or the right edge.
     const end = (doc as unknown as { lastAutoTable?: { finalY: number } }).lastAutoTable?.finalY ?? 80;

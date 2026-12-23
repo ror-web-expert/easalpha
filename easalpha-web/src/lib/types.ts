@@ -592,6 +592,55 @@ export interface BusinessOverview {
   top_products: ItemRow[]; recent_orders: OrderSummary[]; low_stock: { id: ID; name: string; quantity: string; minimum_qty: string; unit: string | null }[]; pending_payments: OrderSummary[];
 }
 
+/** GET /reports/arfapos/:report (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md, Reports). */
+export interface ArfaSales { from: string; to: string; cards: { revenue_minor: number; orders: number; customers: number; average_order_minor: number; products_sold: number; deals_sold: number }; by_day: ByDayRow[]; by_hour: ByHourRow[]; by_type: Record<string, number>; by_payment_method: Record<string, number>; top: ItemRow[]; products: ItemRow[]; deals: ItemRow[] }
+export interface ArfaGrandDetail {
+  payments_received: { id: ID; date: string; customer: string | null; customer_id: ID | null; method: string | null; note: string | null; amount_minor: number }[];
+  method_codes: string[]; daily: { date: string; methods: Record<string, number>; unpaid_minor: number; total_minor: number }[];
+  order_breakdown: Record<"counted_in_sales" | "still_open" | "complimentary" | "cancelled", { count: number; amount_minor: number }>; by_status: { status: string; orders: number }[];
+}
+export interface ArfaCalendarExtras { open_by_day: Record<string, number>; unpaid_by_day: Record<string, number>; expenses_minor: number; payorders_minor: number; finance_net_minor: number; available_balance_minor: number }
+export interface ArfaCalendarDay {
+  day: string; cards: { total_sales_minor: number; orders: number; avg_order_minor: number; cash_in_hand_minor: number };
+  sales: { cash_minor: number; bank_other_minor: number; on_account_minor: number; total_minor: number; open_orders: number; open_minor: number; discounts_minor: number };
+  finance: { expenses_minor: number; payorders_minor: number; received_minor: number; paid_minor: number; net_minor: number; opening_minor: number; cash_in_hand_minor: number; received_rows: { customer: string | null; amount_minor: number; reference: string | null }[] };
+  methods: { method: string; count: number; amount_minor: number }[];
+}
+export interface ArfaFinancial {
+  from: string; to: string; cards: { sales_minor: number; expenses_minor: number; cogs_minor: number; net_profit_minor: number; net_margin_percent: number | null };
+  pnl: { sales_minor: number; tax_minor: number; net_minor: number; cogs_minor: number; waste_minor: number; gross_profit_minor: number; gross_margin_percent: number | null; expenses_minor: number; operating_minor: number; net_profit_minor: number };
+  daily: { date: string; revenue_minor: number; expenses_minor: number; profit_minor: number }[]; expenses_by_category: { category: string; count: number; amount_minor: number; percent: number }[];
+  by_payment_method: Record<string, number>; aging: Record<string, number>;
+  receivables: { customer_id: ID; customer: string | null; khata_no: number | null; owed_minor: number; over_30_minor: number; over_90_minor: number }[];
+  orders_cogs: { order_id: ID; order: string; date: string; order_type: string; revenue_minor: number; kitchen_minor: number; recipe_minor: number; other_minor: number; cogs_minor: number; profit_minor: number; margin_percent: number | null }[];
+}
+export interface ArfaProductRow { product_id: ID | null; deal_id: ID | null; name: string; kind: "product" | "deal"; category: string | null; quantity: number; orders: number; revenue_minor: number; avg_price_minor: number; percent: number; inventory: { item: string; per_unit: number; unit: string | null; used: number }[] }
+export interface ArfaProducts { from: string; to: string; cards: { products_sold: number; product_revenue_minor: number; deals_sold: number; deal_revenue_minor: number }; by_category: { category: string; revenue_minor: number }[]; products: ArfaProductRow[]; deals: ArfaProductRow[]; order_takers: { id: ID; name: string | null }[]; categories: { id: ID; name: string }[] }
+export interface ArfaCategories { from: string; to: string; cards: { revenue_minor: number; items_sold: number; categories: number; avg_per_category_minor: number }; rows: { category_id: ID | null; category: string; items_sold: number | null; quantities?: Record<string, number>; revenue_minor: number; share_percent: number; products: number }[] }
+export interface ArfaOrderTakerRow { membership_id: ID | null; name: string; completed: number; pending: number; cancelled: number; sales_minor: number; service_charge_minor: number; avg_order_minor: number; status: string; discounted_orders: number; discount_minor: number; gross_minor: number; net_minor: number; discount_percent: number; impact_percent: number; with_service_charge: number; without_service_charge: number; coverage_percent: number }
+export interface ArfaOrderTakers { from: string; to: string; cards: { order_takers: number; active: number; sales_minor: number; orders: number; avg_order_minor: number; service_charge_minor: number; discount_minor: number; no_service_charge: number; discount_rate_percent: number }; by_category: { category: string; revenue_minor: number }[]; by_type: Record<string, number>; rows: ArfaOrderTakerRow[]; categories: { id: ID; name: string }[] }
+export interface ArfaCashiers { from: string; to: string; cards: { staff: number; active: number; sales_minor: number; orders: number; avg_order_minor: number }; efficiency: { name: string; orders_per_hour: number }[]; sessions_by_day: { date: string; sessions: number }[]; rows: { rank: number; membership_id: ID | null; name: string; role: string | null; orders: number; sales_minor: number; avg_order_minor: number; sessions: number; hours: number; orders_per_hour: number | null; status: string }[] }
+export interface ArfaCashierTillExtras { still_unpaid_minor: number; still_unpaid_orders: number; last_settled: Record<string, string> }
+export interface ArfaCustomerLedger { cards: { outstanding_minor: number; customers_with_due: number; unpaid_orders: number; customers: number }; rows: { customer_id: ID; customer: string | null; phone: string | null; khata_no: number | null; outstanding_minor: number; status: "due" | "overdue" | "over_limit"; last_payment_on: string | null }[]; unpaid: { order_id: ID; order: string; date: string; customer: string | null; order_type: string; total_minor: number; paid_minor: number; due_minor: number; status: string }[] }
+export interface ArfaOperations { from: string; to: string; cards: { deliveries: number; tables: number; tables_occupied: number; occupancy_percent: number; cancelled: number; orders: number }; by_status: { status: string; orders: number }[]; riders: { rider_id: ID; name: string; total: number; completed: number; success_percent: number; revenue_minor: number; avg_order_minor: number; status: string }[]; tables: { table_id: ID; table: string; orders: number; revenue_minor: number; status: string }[]; suppliers: { supplier_id: ID; supplier: string; purchases_minor: number; payments_minor: number; balance_minor: number }[] }
+export interface ArfaOrderChanges {
+  from: string; to: string; cards: { cancelled: number; value_lost_minor: number; modified: number; reopened: number; net_impact_minor: number; most_active: { name: string | null; events: number } | null };
+  by_staff: { staff: string; cancelled: number; modified: number; reopened: number; net_impact_minor: number }[]; by_type: { order_type: string; cancelled: number; modified: number; reopened: number; lost_minor: number; total: number }[];
+  events: { id: ID; at: string; order_id: ID; order: string; order_type: string; punched_by: string | null; completed_by: string | null; changed_by: string | null; role: string | null; event: string; kind: string; detail: string; impact_minor: number }[];
+  reasons: { reason: string; count: number }[]; staff: { id: ID; name: string | null }[];
+}
+export interface ArfaRiders { from: string; to: string; cards: { riders: number; active: number; deliveries: number; completed: number; order_value_minor: number; fees_minor: number }; rows: { rank: number; rider_id: ID; rider: string; phone: string | null; total: number; completed: number; pending: number; cancelled: number; order_value_minor: number; fees_minor: number; success_percent: number; status: string; avg_minutes: number | null }[]; riders_list: { id: ID; name: string }[] }
+export interface ArfaVouchers {
+  from: string; to: string; cards: { redemptions: number; discount_minor: number; revenue_minor: number; net_revenue_minor: number; discount_ratio_percent: number; reversed: number };
+  lifecycle: { made: number; sent: number; redeemed: number; cancelled: number; usable: number; expired_unused: number; rate_percent: number };
+  per_day: { date: string; discount_minor: number; redeemed: number }[]; attempts: { redeemed: number; failed: number; reasons: { reason: string; count: number }[] }; by_cashier: { name: string; redemptions: number; discount_minor: number }[];
+  batches: { batch_id: ID; batch: string; offer: string; kind: string; made: number; sent: number; used: number; rate_percent: number; discount_minor: number; revenue_minor: number; avg_basket_minor: number }[];
+  ledger: { id: ID; at: string; code: string | null; batch: string | null; order_id: ID; order: string; customer: string | null; cashier: string | null; discount_minor: number; order_total_minor: number; status: string }[];
+  batch_list: { id: ID; name: string; kind: string }[];
+}
+export interface ArfaLoyalty { from: string; to: string; cards: { issued: number; taken_back: number; net_issued: number; redeemed: number; redemption_rate_percent: number; discount_minor: number; point_worth_minor: number | null; rupees_per_point: number; outstanding: number; liability_minor: number; never_redeemed: number; orders: number; orders_earned: number; attach_rate_percent: number; sales_earned_minor: number; cost_minor: number }; ledger: { id: ID; at: string; customer_id: ID; customer: string | null; kind: string; points: number; balance_after: number; order_id: ID | null; order: string | null; note: string | null; by: string | null }[] }
+export interface ArfaRegularDiscounts { from: string; to: string; cards: { rewards: number; total_reward_minor: number; share_percent: number; cost_minor: number; rewarded_sales_minor: number; came_back: number; customers_rewarded: number; return_gap_days: number | null; rewarded_more_than_once: number; avg_time_away_days: number | null; avg_ticket_minor: number }; by_tier: { tier_id: ID | null; tier: string; within_days: number | null; orders: number; amount_minor: number; share_percent: number }[]; ledger: { id: ID; at: string; customer_id: ID | null; customer: string | null; tier: string | null; order_id: ID; order: string; discount_minor: number; order_total_minor: number }[]; tiers: { id: ID; name: string }[] }
+
 export interface Notification { id: ID; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }
 
 // ---- Stock (Phase 2) ----

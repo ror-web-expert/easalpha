@@ -82,7 +82,7 @@ export default function OrdersPage() {
       <PageHeader icon={ReceiptText} title="Orders" description="Every order with its order status, payment and history. Dates are business days." actions={<>
         <Button variant="ghost" size="icon" onClick={refreshAll} aria-label="Refresh" title="Refresh"><RefreshCw className="h-5 w-5" /></Button>
         <Link href="/admin/orders/pending"><Button variant="secondary"><Clock className="h-4 w-4" /> Pending Orders</Button></Link>
-        {can("settings.manage", "reports.view_all", "billing.manage") ? <Button variant="secondary" onClick={exportCsv} loading={exporting}><Download className="h-4 w-4" /> Export CSV</Button> : null}
+        {can("settings.manage", "reports.view_all", "billing.manage") ? <Button variant="success-outline" onClick={exportCsv} loading={exporting}><Download className="h-4 w-4" /> Export CSV</Button> : null}
         {can("COMPLIMENTARY_ORDER", "orders.staff_meal") ? <Button variant="secondary" onClick={() => sync.mutate()} loading={sync.isPending}>Sync Complimentary</Button> : null}
       </>} />
       <Cards>

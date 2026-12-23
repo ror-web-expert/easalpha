@@ -192,6 +192,7 @@ Rails.application.routes.draw do
       post "whatsapp/send", to: "whatsapp#send_one"
       post "whatsapp/bulk", to: "whatsapp#bulk"
       get "reports/riders", to: "reports#riders"
+      get "reports/arfapos/:report", to: "reports#arfapos"
       resources :shifts, only: %i[index show create] do
         collection { get :current }
         member do

@@ -48,6 +48,15 @@ module Marketing
     end
 
     def redeem!(order, code:, actor:)
+      begin
+        redeem_now!(order, code: code, actor: actor)
+      rescue Api::Errors::ApiError => e
+        VoucherAttempt.create!(business_id: order.business_id, branch_id: order.branch_id, order_id: order.id, code: code.to_s.upcase.strip, reason: e.code, by_membership_id: actor&.id, business_day: order.business_day || Date.current, created_at: Time.current)
+        raise
+      end
+    end
+
+    def redeem_now!(order, code:, actor:)
       raise Api::Errors::Conflict.new("order.not_editable", "This order can no longer be changed") unless order.editable?
       raise Api::Errors::Conflict.new("voucher.already", "A voucher is already applied to this order") if order.discounts.where(kind: "voucher").exists?
       batch, voucher = lookup!(code, order: order)

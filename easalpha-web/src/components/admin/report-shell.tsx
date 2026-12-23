@@ -3,7 +3,7 @@
 // report takes one, and Export CSV and Export PDF built from the rows the screen is showing.
 import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
-import { FileDown, FileSpreadsheet } from "lucide-react";
+import { FileDown, FileSpreadsheet, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
 import { downloadCsv } from "@/lib/csv";
 import { exportTablePdf, rangeLabel, type PdfColumn } from "@/lib/pdf";
@@ -18,6 +18,8 @@ export interface ReportExport {
   /** Lines under the PDF table, typically the totals. */
   footer?: string[];
   landscape?: boolean;
+  /** Further tables under the main one in the PDF (each with its own heading). */
+  sections?: { title: string; columns: PdfColumn[]; rows: Record<string, unknown>[] }[];
   /** Subtitle on the PDF; defaults to the range. */
   subtitle?: string;
 }
@@ -26,12 +28,19 @@ export function useReport<T>(name: string, range: DateRange, query: Record<strin
   return useQuery({ queryKey: ["report", name, range, query], queryFn: () => api<T>(`/reports/${name}`, { query: { from: range.from, to: range.to, ...query } }), enabled });
 }
 
-export function ReportShell({ icon, title, description, range, onRange, filters, actions, exportData, loading, error, onRetry, children }: {
+/** One of the ARFAPOS catalogue reports: GET /reports/arfapos/:name for the range and filters. */
+export function useArfa<T>(name: string, range: DateRange | null, query: Record<string, string | number | boolean | null | undefined> = {}, enabled = true) {
+  return useQuery({ queryKey: ["report", "arfapos", name, range, query], queryFn: () => api<T>(`/reports/arfapos/${name}`, { query: { ...(range ? { from: range.from, to: range.to } : {}), ...query } }), enabled });
+}
+
+export function ReportShell({ icon, title, description, range, onRange, filters, actions, exportData, loading, error, onRetry, onRefresh, refreshing, children }: {
   icon: LucideIcon; title: string; description: string;
   range?: DateRange; onRange?: (r: DateRange) => void;
   filters?: React.ReactNode; actions?: React.ReactNode;
   exportData?: ReportExport;
   loading?: boolean; error?: boolean; onRetry?: () => void;
+  /** The spec's Refresh button: asks for a fresh copy of the report. */
+  onRefresh?: () => void; refreshing?: boolean;
   children: React.ReactNode;
 }) {
   const stamp = exportData?.subtitle ?? (range ? rangeLabel(range.from, range.to) : undefined);
@@ -40,15 +49,16 @@ export function ReportShell({ icon, title, description, range, onRange, filters,
   const exportCsv = () => { if (exportData) downloadCsv(`${stem}.csv`, exportData.columns, exportData.rows); };
   const exportPdf = () => {
     if (!exportData) return;
-    exportTablePdf({ title, subtitle: stamp, columns: exportData.columns, rows: exportData.rows, footer: exportData.footer, filename: `${stem}.pdf`, landscape: exportData.landscape ?? exportData.columns.length > 6 });
+    exportTablePdf({ title, subtitle: stamp, columns: exportData.columns, rows: exportData.rows, footer: exportData.footer, filename: `${stem}.pdf`, landscape: exportData.landscape ?? exportData.columns.length > 6, sections: exportData.sections });
   };
   return (
     <>
       <PageHeader icon={icon} title={title} description={description}
         actions={<>
+          {onRefresh ? <Button variant="outline" onClick={onRefresh} loading={refreshing}><RefreshCw className="h-4 w-4" /> Refresh</Button> : null}
           {actions}
-          {exportData ? <Button variant="secondary" onClick={exportCsv} disabled={!canExport}><FileSpreadsheet className="h-4 w-4" /> Export CSV</Button> : null}
-          {exportData ? <Button variant="secondary" onClick={exportPdf} disabled={!canExport}><FileDown className="h-4 w-4" /> Export PDF</Button> : null}
+          {exportData ? <Button variant="success-outline" onClick={exportCsv} disabled={!canExport}><FileSpreadsheet className="h-4 w-4" /> Export CSV</Button> : null}
+          {exportData ? <Button variant="danger-outline" onClick={exportPdf} disabled={!canExport}><FileDown className="h-4 w-4" /> Export PDF</Button> : null}
         </>} />
       {range && onRange || filters ? (
         <FilterBar className="no-print">

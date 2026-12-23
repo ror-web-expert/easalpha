@@ -115,7 +115,8 @@ export function OrderPanel({ cart, currency, settings, onQty, onEditLine, onOver
       <ul className="flex-1 overflow-y-auto">
         {empty ? <li className="px-4 py-12 text-center text-fg-muted">Tap items to add them. F2 searches.</li> : null}
         {reopened && (!canRemove || !canDecrease) ? <li className="px-3 py-2 text-xs text-fg-secondary">Reopened order: {!canRemove && !canDecrease ? "lines cannot be removed or reduced" : !canRemove ? "lines cannot be removed" : "quantities cannot be reduced"} with your permissions.</li> : null}
-        {cart.lines.map((l) => {
+        {/* Newest line first, so the item just tapped sits at the top; the cart keeps entry order for receipts and kitchen slips. */}
+        {[...cart.lines].reverse().map((l) => {
           const lt = lineTotals(l);
           return (
             <li key={l.key} className="border-b px-3 py-2">

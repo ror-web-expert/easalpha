@@ -39,7 +39,7 @@ function Reports() {
   if (denied) return denied;
   return (
     <>
-      <PageHeader icon={BarChart3} title="Payroll reports" description="What payroll cost by month and by department across the generated and paid runs. Cancelled runs are left out." actions={<Button variant="secondary" onClick={exportPdf} disabled={!r?.by_month.length}><FileText className="h-4 w-4" /> Export PDF</Button>} />
+      <PageHeader icon={BarChart3} title="Payroll reports" description="What payroll cost by month and by department across the generated and paid runs. Cancelled runs are left out." actions={<Button variant="danger-outline" onClick={exportPdf} disabled={!r?.by_month.length}><FileText className="h-4 w-4" /> Export PDF</Button>} />
       <FilterBar>
         <span className="text-xs text-fg-muted">From</span><MonthPicker value={from} onChange={(v) => { setFrom(v); if (v > to) setTo(v); }} />
         <span className="text-xs text-fg-muted">to</span><MonthPicker value={to} onChange={(v) => { setTo(v); if (v < from) setFrom(v); }} />

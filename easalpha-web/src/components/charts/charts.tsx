@@ -59,10 +59,10 @@ export function BarsChart({ data, x, series, money, height = 220, className, emp
  * (navy, orange, teal, amber, ...). With colorBy="status" rows are toned by state instead: completed/paid/ready green,
  * pending/preparing/open orange, dispatched teal, cancelled/voided/refunded red, complimentary/unpaid amber.
  */
-export function Breakdown({ data, money = true, className, labelFor, colorBy = "palette" }: { data: Record<string, number> | { label: string; value: number }[] | undefined; money?: boolean; className?: string; labelFor?: (k: string) => string; colorBy?: "palette" | "status" }) {
+export function Breakdown({ data, money = true, className, labelFor, colorBy = "palette", empty = "No sales in this range yet" }: { data: Record<string, number> | { label: string; value: number }[] | undefined; money?: boolean; className?: string; labelFor?: (k: string) => string; colorBy?: "palette" | "status"; empty?: string }) {
   const rows = Array.isArray(data) ? data : Object.entries(data ?? {}).map(([k, v]) => ({ label: labelFor ? labelFor(k) : k, value: Number(v) }));
   const max = Math.max(1, ...rows.map((r) => Math.abs(r.value)));
-  if (!rows.length) return <div className={cn("flex flex-col items-center gap-1.5 py-6 text-center text-sm text-fg-secondary", className)}><BarChart3 className="h-5 w-5 text-fg-muted" aria-hidden />No sales in this range yet</div>;
+  if (!rows.length) return <div className={cn("flex flex-col items-center gap-1.5 py-6 text-center text-sm text-fg-secondary", className)}><BarChart3 className="h-5 w-5 text-fg-muted" aria-hidden />{empty}</div>;
   return (
     <ul className={cn("space-y-2", className)}>
       {rows.sort((a, b) => b.value - a.value).map((r, i) => {

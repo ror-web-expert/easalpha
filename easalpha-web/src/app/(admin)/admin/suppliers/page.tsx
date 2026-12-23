@@ -28,7 +28,7 @@ export default function SuppliersPage() {
   return (
     <>
       <PageHeader icon={Truck} title="Suppliers" description="Who you buy from, what you owe them (To Pay) or they owe you (To Receive), how many items they supply and how often." actions={<>
-        <Button variant="secondary" onClick={exportCsv} disabled={!list.rows.length}><Download className="h-4 w-4" /> Export CSV</Button>
+        <Button variant="success-outline" onClick={exportCsv} disabled={!list.rows.length}><Download className="h-4 w-4" /> Export CSV</Button>
         {canManage ? <Link href="/admin/suppliers/import"><Button variant="secondary"><Upload className="h-4 w-4" /> Import CSV</Button></Link> : null}
         {canManage || can(...PO_PERMS.addSupplier) ? <Button onClick={() => setDialog("new")}><Plus className="h-4 w-4" /> New supplier</Button> : null}
       </>} />

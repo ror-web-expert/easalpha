@@ -74,6 +74,20 @@ module Api
       end
       def riders = render(json: Reports::Riders.run(branch: current_branch, from: @from, to: @to))
 
+      # ARFAPOS report catalogue (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): GET /reports/arfapos/:report
+      ARFAPOS = %w[sales grand_detail financial products categories order_takers cashiers cashier_till_extras customer_ledger operations order_changes riders vouchers loyalty regular_discounts].freeze
+      def arfapos
+        name = params[:report].to_s
+        raise Api::Errors::NotFound.new("report.unknown", "No such report") unless ARFAPOS.include?(name) || %w[calendar_extras calendar_day].include?(name)
+        args = { branch: current_branch }
+        args.merge!(from: @from, to: @to) unless %w[customer_ledger calendar_extras calendar_day].include?(name)
+        args[:month] = params[:month].present? ? Date.parse("#{params[:month]}-01") : current_branch.business_day_for(Time.current).beginning_of_month if name == "calendar_extras"
+        args[:day] = params[:day].present? ? Date.parse(params[:day].to_s) : current_branch.business_day_for(Time.current) if name == "calendar_day"
+        p = params.permit(:order_taker, :cashier, :category, :q, :staff, :order_type, :event, :rider_id, :status, :kind, :batch_id, :movement, :tier_id).to_h.symbolize_keys
+        allowed = Reports::Arfapos.method(name).parameters.filter_map { |kind, key| key if kind == :key }
+        render json: Reports::Arfapos.public_send(name, **args, **p.slice(*allowed))
+      end
+
       # One payload for the printed daily or monthly report.
       def grand
         r = report

@@ -15,6 +15,11 @@ const button = cva(
       variant: {
         primary: "bg-cta font-semibold text-cta-fg hover:bg-cta-hover hover:shadow-[var(--elev-1)] active:shadow-none focus-visible:outline-cta",
         secondary: "border border-primary text-primary hover:bg-primary-soft active:bg-primary/15",
+        // Report-header actions (Refresh, Export CSV, Export PDF): a 12 px corner, a 2 px tinted border and a soft fill, so the
+        // three read as a set and the two exports tell apart at a glance; hovering fills the button with its colour.
+        outline: "rounded-xl border-2 border-primary/60 bg-surface font-semibold text-primary hover:border-primary hover:bg-primary hover:text-primary-fg hover:shadow-[var(--elev-1)] active:shadow-none",
+        "success-outline": "rounded-xl border-2 border-success/50 bg-success-soft font-semibold text-success-ink hover:border-success hover:bg-success hover:text-success-fg hover:shadow-[var(--elev-1)] active:shadow-none",
+        "danger-outline": "rounded-xl border-2 border-danger/45 bg-danger-soft font-semibold text-danger-ink hover:border-danger hover:bg-danger hover:text-danger-fg hover:shadow-[var(--elev-1)] active:shadow-none",
         ghost: "text-fg-secondary hover:bg-fg/8 active:bg-fg/10",
         destructive: "bg-danger text-danger-fg hover:shadow-[var(--elev-1)] hover:brightness-110",
         soft: "bg-primary-soft text-primary-ink hover:shadow-[var(--elev-1)] active:shadow-none",

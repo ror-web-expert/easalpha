@@ -55,7 +55,7 @@ export default function BusinessOverviewPage() {
   const ov = o.data;
   return (
     <ReportShell icon={Activity} title="Business Overview" description={`Live business metrics and key indicators${d ? ` for ${formatDate(d.business_day)}` : ""}. Today against yesterday, this week and month against the last.`}
-      actions={<Button variant="secondary" onClick={() => qc.invalidateQueries({ queryKey: ["business_overview"] })} loading={q.isFetching}><RefreshCw className="h-4 w-4" /> Refresh</Button>}>
+      actions={<Button variant="outline" onClick={() => qc.invalidateQueries({ queryKey: ["business_overview"] })} loading={q.isFetching}><RefreshCw className="h-4 w-4" /> Refresh</Button>}>
       {q.isError ? <ErrorState message="Could not load the overview" onRetry={() => q.refetch()} /> : null}
       {/* Cards counts its children for the column rule, so each card is a direct child. */}
       <Cards>

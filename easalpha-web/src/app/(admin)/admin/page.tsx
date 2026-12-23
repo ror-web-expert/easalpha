@@ -87,7 +87,7 @@ function DashboardBoard() {
       <PageHeader icon={LayoutDashboard} title="Dashboard Overview" description={`Welcome back. Here is what is happening at ${business?.name ?? "your business"}: ${rangeLabel}${x?.day_locked ? " · day locked" : ""}.`}
         actions={<>
           {d?.pills.low_stock_items ? <Link href="/admin/inventory/stock" className="inline-flex h-10 items-center gap-1.5 rounded-full border border-warning/40 bg-warning-soft px-4 text-sm font-medium text-warning-ink"><PackageMinus className="h-4 w-4" /> {d.pills.low_stock_items} low stock</Link> : null}
-          <Button variant="secondary" onClick={refresh} loading={all.isFetching}><RefreshCw className="h-4 w-4" /> Refresh</Button>
+          <Button variant="outline" onClick={refresh} loading={all.isFetching}><RefreshCw className="h-4 w-4" /> Refresh</Button>
         </>} />
       <FilterBar>
         <CalendarDays className="h-4 w-4 text-fg-muted" aria-hidden />

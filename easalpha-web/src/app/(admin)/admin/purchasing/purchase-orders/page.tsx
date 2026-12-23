@@ -54,7 +54,7 @@ export default function PurchaseOrdersPage() {
   return (
     <>
       <PageHeader icon={ShoppingCart} title="Purchase Orders" description="Create an order, receive the stock against it (which writes a GRN stock action), then pay. Each step has its own permission." actions={<>
-        <Button variant="secondary" onClick={exportPdf} loading={exporting} disabled={!list.rows.length}><FileDown className="h-4 w-4" /> Export PDF</Button>
+        <Button variant="danger-outline" onClick={exportPdf} loading={exporting} disabled={!list.rows.length}><FileDown className="h-4 w-4" /> Export PDF</Button>
         {can(...PO_PERMS.create) ? <Link href="/admin/purchasing/purchase-orders/new"><Button><Plus className="h-4 w-4" /> New order</Button></Link> : null}
       </>} />
       <Cards>

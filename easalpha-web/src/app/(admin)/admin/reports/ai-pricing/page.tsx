@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { Sparkles } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { AiInsight, AiPricingPayload } from "@/lib/types";
 import { formatMoney, formatPercent } from "@/lib/money";
@@ -29,7 +29,7 @@ export default function AiPricingPage() {
   return (
     <ReportShell icon={Sparkles} title="AI Pricing Analysis" description="AI Pricing Analysis reads a period's sales and suggests underpriced items and revenue opportunities. Advisory only; nothing changes until you edit the price."
       loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
-      actions={<Button variant="soft" onClick={refresh} loading={refreshing}><RefreshCw className="h-4 w-4" /> Refresh analysis</Button>}
+      actions={<Button variant="soft" onClick={refresh} loading={refreshing}><Sparkles className="h-4 w-4" /> Analyze Pricing</Button>}
       exportData={{
         name: "ai-pricing", landscape: true, subtitle: p ? `Sales ${formatDate(p.from)} to ${formatDate(p.to)}` : undefined,
         columns: [{ header: "Item", key: "name" }, { header: "Sold", key: "quantity", align: "right" }, { header: "Revenue", key: "revenue", align: "right" }, { header: "Share", key: "share", align: "right" }, { header: "Price", key: "price", align: "right" }, { header: "Cost", key: "cost", align: "right" }, { header: "Margin", key: "margin", align: "right" }, { header: "Discounted", key: "discount", align: "right" }, { header: "Suggestion", key: "suggestion" }, { header: "Suggested price", key: "suggested", align: "right" }, { header: "Reason", key: "reason" }],

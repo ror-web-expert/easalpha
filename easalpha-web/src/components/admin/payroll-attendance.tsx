@@ -329,7 +329,7 @@ export function AttendanceReportsTab() {
     <>
       <FilterBar>
         <MonthPicker value={month} onChange={setMonth} />
-        <Button variant="secondary" className="ml-auto" onClick={exportPdf} disabled={!r?.rows.length}><FileText className="h-4 w-4" /> Export PDF</Button>
+        <Button variant="danger-outline" className="ml-auto" onClick={exportPdf} disabled={!r?.rows.length}><FileText className="h-4 w-4" /> Export PDF</Button>
       </FilterBar>
       {q.isLoading || !r ? <Loading /> : (
         <Table>

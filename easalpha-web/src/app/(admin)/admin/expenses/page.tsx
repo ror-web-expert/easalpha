@@ -117,8 +117,8 @@ export default function ExpensesPage() {
             <SearchInput value={q} onChange={setQ} placeholder="Note or paid to" />
             <Checkbox label="Include voided" checked={voided} onChange={(e) => setVoided(e.target.checked)} />
             <div className="ml-auto flex gap-2">
-              <Button variant="secondary" onClick={exportCsv} loading={exporting}><Download className="h-4 w-4" /> Export CSV</Button>
-              <Button variant="secondary" onClick={exportPdf} disabled={!list.rows.length}><FileText className="h-4 w-4" /> Export PDF</Button>
+              <Button variant="success-outline" onClick={exportCsv} loading={exporting}><Download className="h-4 w-4" /> Export CSV</Button>
+              <Button variant="danger-outline" onClick={exportPdf} disabled={!list.rows.length}><FileText className="h-4 w-4" /> Export PDF</Button>
             </div>
           </FilterBar>
           {list.isLoading ? <Loading /> : (

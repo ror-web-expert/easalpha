@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_24_100000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -1271,7 +1271,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
     t.datetime "created_at", null: false
     t.datetime "updated_at", null: false
     t.index ["business_id"], name: "index_membership_card_types_on_business_id"
-    t.check_constraint "kind::text = ANY (ARRAY['percent'::character varying, 'fixed'::character varying]::text[])", name: "membership_card_types_kind_check"
+    t.check_constraint "kind::text = ANY (ARRAY['percent'::character varying::text, 'fixed'::character varying::text])", name: "membership_card_types_kind_check"
   end
 
   create_table "membership_cards", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -1288,7 +1288,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
     t.index ["business_id", "customer_id"], name: "index_membership_cards_on_business_id_and_customer_id"
     t.index ["business_id", "number"], name: "index_membership_cards_on_business_id_and_number", unique: true
     t.index ["card_type_id"], name: "index_membership_cards_on_card_type_id"
-    t.check_constraint "status::text = ANY (ARRAY['live'::character varying, 'suspended'::character varying, 'cancelled'::character varying]::text[])", name: "membership_cards_status_check"
+    t.check_constraint "status::text = ANY (ARRAY['live'::character varying::text, 'suspended'::character varying::text, 'cancelled'::character varying::text])", name: "membership_cards_status_check"
   end
 
   create_table "memberships", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
@@ -3090,6 +3090,18 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_23_100000) do
     t.datetime "updated_at", null: false
     t.index ["business_id"], name: "index_voids_on_business_id"
     t.index ["order_id"], name: "index_voids_on_order_id"
+  end
+
+  create_table "voucher_attempts", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
+    t.uuid "business_id", null: false
+    t.uuid "branch_id"
+    t.uuid "order_id"
+    t.string "code", null: false
+    t.string "reason", null: false
+    t.uuid "by_membership_id"
+    t.date "business_day", null: false
+    t.datetime "created_at", null: false
+    t.index ["business_id", "business_day"], name: "index_voucher_attempts_on_business_id_and_business_day"
   end
 
   create_table "voucher_batches", id: :uuid, default: -> { "gen_random_uuid()" }, force: :cascade do |t|
