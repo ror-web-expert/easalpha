@@ -1,6 +1,16 @@
 module MarketingSerializers
   module_function
 
+  def membership_card_type(t, live_holders: nil)
+    { id: t.id, name: t.name, kind: t.kind, value: t.value.to_f, validity_months: t.validity_months, max_discount_minor: t.max_discount_minor, min_order_minor: t.min_order_minor,
+      colour: t.colour, active: t.active, live_holders: live_holders, created_at: t.created_at }
+  end
+
+  def membership_card(c)
+    { id: c.id, number: c.number, customer_id: c.customer_id, customer_name: c.customer&.name, customer_phone: c.customer&.phone, card_type_id: c.card_type_id, card: c.card_type&.name,
+      issued_on: c.issued_on, expires_on: c.expires_on, status: c.status, state: c.state, note: c.note, created_at: c.created_at }
+  end
+
   def tier(t)
     { id: t.id, name: t.name, within_days: t.within_days, kind: t.kind, value: t.value.to_f, min_order_minor: t.min_order_minor, excluded_product_ids: t.excluded_product_ids, excluded_category_ids: t.excluded_category_ids,
       excluded_order_types: t.excluded_order_types, active: t.active, archived_at: t.archived_at }

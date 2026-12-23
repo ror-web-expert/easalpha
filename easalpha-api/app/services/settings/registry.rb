@@ -51,6 +51,8 @@ module Settings
       # Owner's ask of 8 Dec 2026 (docs/WAITER-ORDERS-PLAN-2026-12.md): one till, many waiters. The till picks the waiter
       # (an Order Taker) on each order; these say which order types refuse to go without one. Off by default, so a
       # business that never asked keeps its flow.
+      [ "pos.areas.enabled", "point_of_sale", "Areas", "boolean", false, "Use selling areas: counters with their own categories and staff (Products, Areas)" ],
+      [ "pos.areas.sell_only_own_categories", "point_of_sale", "Areas", "boolean", false, "Sell only this area's categories: a till assigned to an area never shows the others" ],
       [ "pos.order_taker.required.dine_in", "point_of_sale", "Order Taker", "boolean", false, "A waiter (order taker) must be picked on dine-in orders" ],
       [ "pos.order_taker.required.takeaway", "point_of_sale", "Order Taker", "boolean", false, "A waiter (order taker) must be picked on takeaway orders" ],
       [ "pos.order_taker.required.walk_in", "point_of_sale", "Order Taker", "boolean", false, "A waiter (order taker) must be picked on walk-in orders" ],

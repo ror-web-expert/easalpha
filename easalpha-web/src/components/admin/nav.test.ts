@@ -31,9 +31,9 @@ describe("SPEC sidebar", () => {
     expect_("Settings", ["Store Settings", "Payment Methods", "Plan & Billing", "WhatsApp Settings", "Website Config", "Notifications", "Loyalty Points", "Regular Discounts", "Membership Cards", "Vouchers", "Customer Reviews", "Customer Feedback", "Audit Logs"]);
   });
 
-  it("greys out exactly the six spec screens not built yet", () => {
+  it("greys out exactly the spec screens not built yet", () => {
     const soon = NAV.flatMap((g) => g.items.filter((i) => i.soon).map((i) => i.label));
-    expect(soon).toEqual(["Areas", "Prep Batches", "Purchasers", "Membership Card Report", "Membership Cards", "Customer Feedback"]);
+    expect(soon).toEqual(["Prep Batches", "Customer Feedback"]);
   });
 
   it("puts Branding right after Store in Settings", () => {

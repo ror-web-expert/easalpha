@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Plus, Trash2 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { BadgeVariant } from "@/components/ui";
-import type { DeductionAuditStatus, Page, PaymentMethod, PurchaseLineInput, StockItem, Supplier, Unit } from "@/lib/types";
+import type { DeductionAuditStatus, Page, PaymentMethod, PurchaseLineInput, StockItem, Supplier, Unit, Purchasers } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { conversionLabel, costPerUnit, unitsOfKind } from "@/lib/units";
 import { uuid, cn } from "@/lib/utils";
@@ -52,6 +52,17 @@ export function SupplierSelect({ value, onChange, className, disabled, autoFocus
     <Select className={className} value={value} disabled={disabled} autoFocus={autoFocus} onChange={(e) => onChange(e.target.value, suppliers.data?.find((s) => s.id === e.target.value) ?? null)}>
       <option value="">{suppliers.isLoading ? "Loading…" : "Choose supplier…"}</option>
       {suppliers.data?.map((s) => <option key={s.id} value={s.id}>{s.name}{s.balance_minor ? ` (${formatMoney(s.balance_minor)})` : ""}</option>)}
+    </Select>
+  );
+}
+
+/** The active purchasers, for the purchase order list filter and the new order form (ARFAPOS Purchasing > Purchasers). */
+export function PurchaserSelect({ value, onChange, className, allLabel = "Any purchaser" }: { value: string; onChange: (id: string) => void; className?: string; allLabel?: string }) {
+  const q = useQuery({ queryKey: ["purchasers", "active", ""], queryFn: () => api<Purchasers>("/purchasers", { query: { status: "active" } }), staleTime: 60_000 });
+  return (
+    <Select className={className} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Purchaser">
+      <option value="">{allLabel}</option>
+      {q.data?.data.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
     </Select>
   );
 }

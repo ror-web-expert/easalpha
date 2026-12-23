@@ -107,6 +107,14 @@ Rails.application.routes.draw do
       end
       resources :tax_rates, only: %i[index create update destroy]
       resources :stations, only: %i[index create update destroy]
+      resources :selling_areas, only: %i[index create update destroy] # ARFAPOS Areas
+      resources :purchasers, only: %i[index create update destroy] # ARFAPOS Purchasers
+      # ARFAPOS Membership Cards
+      get "membership_card_types", to: "membership_cards#types"
+      post "membership_card_types", to: "membership_cards#create_type"
+      patch "membership_card_types/:id", to: "membership_cards#update_type"
+      delete "membership_card_types/:id", to: "membership_cards#destroy_type"
+      resources :membership_cards, only: %i[index create update]
       get "menu/export", to: "menu_transfer#export"
       post "menu/import/preview", to: "menu_transfer#import_preview"
       post "menu/import/apply", to: "menu_transfer#import_apply"
@@ -145,7 +153,7 @@ Rails.application.routes.draw do
       get "day_end_settlements", to: "shifts#day_end_settlements"
       post "day_end_settlements", to: "shifts#day_end_settle"
       get "reports/cashier_till", to: "reports#cashier_till"
-      %w[grand_spec sales sales_calendar operations vouchers loyalty_points regular_discounts ai_pricing ai_stock_forecast].each { |r| get "reports/#{r}", to: "reports##{r}" }
+      %w[grand_spec sales sales_calendar operations vouchers loyalty_points regular_discounts membership_cards ai_pricing ai_stock_forecast].each { |r| get "reports/#{r}", to: "reports##{r}" }
       # SPEC Phase 7: regular discounts, vouchers, loyalty redemption options, reviews, website config, storefront
       get "regular_discount_tiers", to: "marketing#tiers"
       post "regular_discount_tiers", to: "marketing#create_tier"

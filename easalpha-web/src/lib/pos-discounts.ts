@@ -20,6 +20,7 @@ export function discountLabel(d: DiscountLike): string {
   switch (d.kind) {
     case "voucher": return reason || "Voucher";
     case "regular": return reason.startsWith("Regular discount") ? reason : `Regular discount${reason ? `: ${reason}` : ""}`;
+    case "membership": return reason || "Membership card";
     case "loyalty": return reason ? `Loyalty: ${reason}` : "Loyalty points";
     case "promotion": return reason ? `Promotion: ${reason}` : "Promotion";
     case "percent": return `${Number(d.value)}% discount${reason ? ` (${reason})` : ""}`;
@@ -29,7 +30,7 @@ export function discountLabel(d: DiscountLike): string {
 }
 
 /** SPEC: regular discounts are applied by the server from the recency tiers; the cashier cannot edit or remove them. */
-export const discountLocked = (d: Pick<OrderDiscount, "kind">) => d.kind === "regular";
+export const discountLocked = (d: Pick<OrderDiscount, "kind">) => d.kind === "regular" || d.kind === "membership";
 
 /** The code of an applied voucher line ("Voucher EID-7F2A (Eid 2026)" -> "EID-7F2A"), or null for other kinds. */
 export function voucherCode(d: DiscountLike): string | null {

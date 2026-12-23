@@ -54,7 +54,7 @@ module Serializers
   end
 
   def device(d, include_code: false)
-    h = { id: d.id, branch_id: d.branch_id, name: d.name, code: d.code, kind: d.kind, station_id: d.station_id, paired: d.paired?,
+    h = { id: d.id, branch_id: d.branch_id, name: d.name, code: d.code, kind: d.kind, station_id: d.station_id, selling_area_id: d.selling_area_id, paired: d.paired?,
           paired_at: d.paired_at, platform: d.platform, app_version: d.app_version, last_sync_at: d.last_sync_at, last_seen_at: d.last_seen_at, revoked_at: d.revoked_at }
     h[:pairing_code] = d.pairing_code if include_code
     h[:pairing_expires_at] = d.pairing_expires_at if include_code

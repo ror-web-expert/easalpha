@@ -111,6 +111,7 @@ export default function PurchaseOrderPage() {
           <CardBody>
             <KeyValue items={[
               { label: "Supplier", value: <Link href={`/admin/suppliers/${po.supplier_id}`} className="text-primary hover:underline">{po.supplier_name}</Link> },
+              ...(po.purchaser_name ? [{ label: "Purchaser", value: po.purchaser_name }] : []),
               { label: "Expected", value: po.expected_on ? formatDate(po.expected_on) : "-" },
               { label: "Total", value: formatMoney(po.total_minor) },
               { label: "Paid", value: <span className={po.paid_minor ? "text-success" : ""}>{formatMoney(po.paid_minor)}</span> },

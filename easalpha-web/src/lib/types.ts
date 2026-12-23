@@ -109,7 +109,7 @@ export interface UserSession {
 }
 
 export interface Device {
-  id: ID; branch_id: ID; name: string; code: string; kind: string; station_id: ID | null; paired: boolean;
+  id: ID; branch_id: ID; name: string; code: string; kind: string; station_id: ID | null; selling_area_id?: ID | null; paired: boolean;
   paired_at: string | null; platform: string | null; app_version: string | null; last_sync_at: string | null;
   last_seen_at: string | null; revoked_at: string | null; pairing_code?: string | null; pairing_expires_at?: string | null;
 }
@@ -678,6 +678,7 @@ export interface PurchaseOrderLine {
 }
 export interface PurchaseOrder {
   id: ID; number: number; label: string; status: PurchaseOrderStatus; branch_id: ID; supplier_id: ID; supplier_name: string; expected_on: string | null; total_minor: number; note: string | null;
+  purchaser_id?: ID | null; purchaser_name?: string | null;
   sent_at: string | null; received_at: string | null; cancelled_at: string | null; created_at: string; line_count: number; lines?: PurchaseOrderLine[]; receipts?: GoodsReceipt[];
 }
 export interface PurchaseLineInput { stock_item_id: ID; unit_id?: ID; quantity: string | number; unit_cost_minor?: number | null; batch_no?: string | null; expires_on?: string | null; purchase_order_line_id?: ID }
@@ -1223,6 +1224,26 @@ export interface CustomerInsights {
 
 // ---- Marketing: regular discounts, vouchers, reviews (SPEC "Three discount mechanisms") ----
 export type DiscountValueKind = "percent" | "fixed";
+// ---- ARFAPOS data pages (23 Dec 2026): selling areas, purchasers, membership cards ----
+export interface SellingArea { id: ID; name: string; category_ids: ID[]; membership_ids: ID[]; limit_tills: boolean; sort_order: number; categories_count: number; staff_count: number; tills_count: number }
+export interface SellingAreas { data: SellingArea[]; summary: { areas: number; categories_in_area: number; staff_in_area: number; sold_everywhere: number }; enabled: boolean; sell_only_own: boolean }
+export interface Purchaser { id: ID; name: string; phone: string | null; membership_id: ID | null; staff_name: string | null; active: boolean; retired_at: string | null; purchase_orders: number; created_at: string }
+export interface Purchasers { data: Purchaser[]; summary: { purchasers: number; active: number; linked_to_staff: number } }
+export interface MembershipCardType { id: ID; name: string; kind: "percent" | "fixed"; value: number; validity_months: number | null; max_discount_minor: number | null; min_order_minor: number; colour: string | null; active: boolean; live_holders: number | null; created_at: string }
+export interface MembershipCardTypes { data: MembershipCardType[]; summary: { active_holders: number; expiring_30: number; types_on: number; discount_this_month_minor: number } }
+export type MembershipCardState = "live" | "expiring" | "expired" | "suspended" | "cancelled";
+export interface MembershipCard { id: ID; number: string; customer_id: ID; customer_name: string | null; customer_phone: string | null; card_type_id: ID; card: string | null; issued_on: string; expires_on: string | null; status: "live" | "suspended" | "cancelled"; state: MembershipCardState; note: string | null; created_at: string }
+export interface MembershipCardsReport {
+  from: string; to: string;
+  totals: { discount_minor: number; orders: number; holders_used: number; avg_order_minor: number; effective_percent: number; cancelled_orders: number };
+  by_card: { card_type_id: ID | null; card: string; live_holders: number; used_by: number; orders: number; discount_minor: number; share_percent: number; sales_minor: number; avg_order_minor: number }[];
+  by_customer: { card_id: ID; customer: string; customer_id: ID | null; card: string; number: string | null; orders: number; discount_minor: number; sales_minor: number; last_used_at: string | null }[];
+  orders: { date: string; order_id: ID; order: string; customer: string | null; card: string; status: string; subtotal_minor: number; discount_minor: number; total_minor: number }[];
+  per_day: { day: string; discount_minor: number }[];
+  holders: MembershipCard[];
+  card_types: { id: ID; name: string }[];
+}
+
 export interface RegularDiscountTier {
   id: ID; name: string; within_days: number; kind: DiscountValueKind; value: number; min_order_minor: number; excluded_product_ids: ID[]; excluded_category_ids: ID[];
   excluded_order_types: string[]; active: boolean; archived_at?: string | null;

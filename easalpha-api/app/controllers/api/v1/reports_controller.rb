@@ -59,6 +59,7 @@ module Api
       def vouchers = render(json: Marketing::Vouchers.report(branch: current_branch, from: @from, to: @to))
       def loyalty_points = render(json: Reports::Catalogue.loyalty_points(branch: current_branch, from: @from, to: @to))
       def regular_discounts = render(json: Marketing::RegularDiscounts.report(branch: current_branch, from: @from, to: @to))
+      def membership_cards = render(json: Marketing::MembershipCards.report(branch: current_branch, from: @from, to: @to, card_type_id: params[:card_type_id]))
       def ai_pricing
         i = Ai::Insights.latest("pricing", branch: current_branch)
         i = Ai::Insights.pricing!(branch: current_branch) if i.nil? || params[:refresh] == "true"

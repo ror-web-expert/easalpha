@@ -16,6 +16,7 @@ module Api
         scope = scope.where(status: params[:status]) if params[:status].present?
         scope = scope.where(status: %w[sent partial]) if params[:open] == "true"
         scope = scope.where(supplier_id: params[:supplier_id]) if params[:supplier_id].present?
+        scope = scope.where(purchaser_id: params[:purchaser_id]) if params[:purchaser_id].present?
         scope = scope.where(created_at: Date.parse(params[:from]).beginning_of_day..) if params[:from].present?
         scope = scope.where(created_at: ..Date.parse(params[:to]).end_of_day) if params[:to].present?
         scope = scope.where("paid_minor <= 0") if params[:payment] == "unpaid"
@@ -95,7 +96,7 @@ module Api
 
       private
 
-      def po_params = params.permit(:supplier_id, :expected_on, :note).to_h.symbolize_keys
+      def po_params = params.permit(:supplier_id, :expected_on, :note, :purchaser_id).to_h.symbolize_keys
 
       def lines_param
         Array(params[:lines]).map { |l| l.respond_to?(:to_unsafe_h) ? l.to_unsafe_h.symbolize_keys : l.to_h.symbolize_keys }

@@ -12,7 +12,7 @@ import { formatDate } from "@/lib/dates";
 import { useCan } from "@/store/auth";
 import { PageHeader } from "@/components/admin/page";
 import { StockItemDialog, useUnits } from "@/components/admin/stock";
-import { newPurchaseLine, PurchaseLineEditor, purchaseLinesToInput, purchaseLinesTotal, SupplierDialog, SupplierSelect, useAllSuppliers, type PurchaseLine } from "@/components/admin/purchasing";
+import { newPurchaseLine, PurchaseLineEditor, purchaseLinesToInput, purchaseLinesTotal, PurchaserSelect, SupplierDialog, SupplierSelect, useAllSuppliers, type PurchaseLine } from "@/components/admin/purchasing";
 import { PO_PERMS } from "@/components/admin/purchasing-helpers";
 import { Button, Card, CardBody, CardHeader, CardTitle, Field, Input, Loading, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
@@ -39,6 +39,7 @@ function NewOrder() {
   const suppliers = useAllSuppliers();
   const [supplierId, setSupplierId] = useState(params.get("supplier_id") ?? "");
   const [expectedOn, setExpectedOn] = useState("");
+  const [purchaserId, setPurchaserId] = useState("");
   const [note, setNote] = useState("");
   const [lines, setLines] = useState<PurchaseLine[]>([newPurchaseLine()]);
   const [busy, setBusy] = useState<"draft" | "send" | null>(null);
@@ -68,7 +69,7 @@ function NewOrder() {
   const submit = async (send: boolean) => {
     setBusy(send ? "send" : "draft");
     try {
-      const po = await api<PurchaseOrder>("/purchase_orders", { method: "POST", body: { supplier_id: supplierId, expected_on: expectedOn || null, note: note || null, lines: purchaseLinesToInput(lines), send } });
+      const po = await api<PurchaseOrder>("/purchase_orders", { method: "POST", body: { supplier_id: supplierId, purchaser_id: purchaserId || null, expected_on: expectedOn || null, note: note || null, lines: purchaseLinesToInput(lines), send } });
       PO_KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
       toast.success(send ? `${po.label} sent` : `${po.label} saved as draft`);
       router.replace(`/admin/purchasing/purchase-orders/${po.id}`);
@@ -87,6 +88,7 @@ function NewOrder() {
                 {can(...PO_PERMS.addSupplier) ? <Button variant="secondary" onClick={() => setNewSupplier(true)} title="Create a supplier without leaving the order"><Plus className="h-4 w-4" /> New supplier</Button> : null}
               </div>
             </Field>
+            <Field label="Purchaser" hint="Who is buying"><PurchaserSelect value={purchaserId} onChange={setPurchaserId} allLabel="Not named" /></Field>
             <Field label="Expected delivery"><Input type="date" value={expectedOn} onChange={(e) => setExpectedOn(e.target.value)} /></Field>
             <Field label="Note"><Textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery instructions, PO terms…" /></Field>
             <div className="flex items-center justify-between border-t pt-3 text-sm"><span className="text-fg-secondary">Order total</span><span className="font-semibold tabular">{formatMoney(total)}</span></div>

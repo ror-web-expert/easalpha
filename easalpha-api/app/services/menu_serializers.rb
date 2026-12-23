@@ -9,6 +9,11 @@ module MenuSerializers
     { id: s.id, branch_id: s.branch_id, name: s.name, printer_name: s.printer_name, display_device_id: s.display_device_id, sort_order: s.sort_order }
   end
 
+  def selling_area(a)
+    { id: a.id, name: a.name, category_ids: a.category_ids, membership_ids: a.membership_ids, limit_tills: a.limit_tills, sort_order: a.sort_order,
+      categories_count: a.category_ids.size, staff_count: a.membership_ids.size, tills_count: Device.where(selling_area_id: a.id, revoked_at: nil).count }
+  end
+
   def menu(m, category_count: nil)
     { id: m.id, name: m.name, show_online: m.show_online, time_rules: m.time_rules, sort_order: m.sort_order, is_default: m.is_default,
       archived_at: m.archived_at, category_count: category_count, created_at: m.created_at }

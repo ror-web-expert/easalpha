@@ -22,8 +22,14 @@ module SupplierSerializers
     { id: a.id, supplier_id: a.supplier_id, amount_minor: a.amount_minor, reason: a.reason, business_day: a.business_day, by_membership_id: a.by_membership_id, created_at: a.created_at }
   end
 
+  def purchaser(p)
+    { id: p.id, name: p.name, phone: p.phone, membership_id: p.membership_id, staff_name: p.membership&.user&.name, active: p.active?, retired_at: p.retired_at,
+      purchase_orders: PurchaseOrder.where(purchaser_id: p.id).count, created_at: p.created_at }
+  end
+
   def purchase_order(po, full: false)
     h = { id: po.id, number: po.number, label: po.label, status: po.status, branch_id: po.branch_id, supplier_id: po.supplier_id, supplier_name: po.supplier.name, expected_on: po.expected_on,
+          purchaser_id: po.purchaser_id, purchaser_name: po.purchaser_id && Purchaser.find_by(id: po.purchaser_id)&.name,
           total_minor: po.total_minor, paid_minor: po.paid_minor, payment_status: po.payment_status, note: po.note, sent_at: po.sent_at, received_at: po.received_at, cancelled_at: po.cancelled_at,
           created_at: po.created_at, line_count: po.lines.size }
     h[:lines] = po.lines.map { |l| po_line(l) } if full

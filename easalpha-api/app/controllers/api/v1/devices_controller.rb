@@ -35,7 +35,7 @@ module Api
 
       def update
         device = Device.find(params[:id])
-        device.update!(params.permit(:name, :station_id))
+        device.update!(params.permit(:name, :station_id, :selling_area_id))
         render json: Serializers.device(device, include_code: true)
       end
 
