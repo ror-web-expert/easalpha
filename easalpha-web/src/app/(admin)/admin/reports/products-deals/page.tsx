@@ -23,7 +23,7 @@ export default function ProductsDealsPage() {
   // Pieces and kilograms are never added together: one figure per unit.
   const qty = quantitiesText(quantityByUnit(rows));
   return (
-    <ReportShell icon={Package} title="Products & Deals" description={`Item and deal performance: quantity sold, orders, discounts and item sales per product or deal for the period. ${ITEM_SALES_NOTE}`}
+    <ReportShell icon={Package} title="Product & Deal Reports" description={`Item and deal performance: quantity sold, orders, discounts and item sales per product or deal for the period. ${ITEM_SALES_NOTE}`}
       range={range} onRange={setRange} loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
       filters={<Select className="w-auto" value={kind} onChange={(e) => setKind(e.target.value as Kind)} aria-label="Kind"><option value="">Products and deals</option><option value="product">Products only</option><option value="deal">Deals only</option></Select>}
       exportData={{ name: "products-deals", columns: ITEM_COLUMNS, rows: itemExportRows(rows), footer: [`${rows.length} lines  |  ${qty} sold  |  Item sales ${formatMoney(revenue)} (incl. tax, before refunds)`] }}>

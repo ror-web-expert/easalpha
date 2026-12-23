@@ -21,7 +21,7 @@ export default function SessionsPage() {
   const revokeM = useAction<string>(["staff_sessions"], (id) => api(`/staff/sessions/${id}/revoke`, { method: "POST" }), "Session revoked");
   return (
     <>
-      <PageHeader icon={Clock} title="User Sessions" description="Who is signed in, on which app and device. Revoking signs that session out everywhere it is used." />
+      <PageHeader icon={Clock} title="Cashier Sessions" description="Who is signed in, on which app and device. Revoking signs that session out everywhere it is used." />
       <FilterBar>
         <Switch checked={activeOnly} onChange={setActiveOnly} label="Active only" />
         <Select className="w-auto" value={memberId} onChange={(e) => setMemberId(e.target.value)} aria-label="Staff member">

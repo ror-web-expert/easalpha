@@ -115,9 +115,9 @@ function NavLinks({ groups, onNavigate }: { groups: NavGroup[]; onNavigate?: () 
     if (it.soon) {
       return (
         <li key={it.href + it.label}>
-          <span className="flex h-9 cursor-default items-center gap-2 rounded-full pl-12 pr-4 text-sm text-white/50" title="Not built yet">
-            <span className="truncate">{it.label}</span>
-            <span className="ml-auto rounded-full bg-white/10 px-2 text-[11px] font-medium tracking-[0.5px] text-white/70">Soon</span>
+          <span className="flex min-h-9 cursor-default items-center gap-2 rounded-2xl py-1.5 pl-12 pr-4 text-sm leading-snug text-white/50" title="Not built yet">
+            <span className="flex-1">{it.label}</span>
+            <span className="shrink-0 rounded-full bg-white/10 px-2 text-[11px] font-medium tracking-[0.5px] text-white/70">Soon</span>
           </span>
         </li>
       );
@@ -129,11 +129,12 @@ function NavLinks({ groups, onNavigate }: { groups: NavGroup[]; onNavigate?: () 
           onClick={onNavigate}
           aria-current={active ? "page" : undefined}
           className={cn(
-            "relative flex h-9 items-center rounded-full pl-12 pr-4 text-sm text-sidebar-text transition-colors hover:bg-white/10",
+            // Spec titles can be long (Cancelled & Modified Orders): a label wraps to a second line rather than being cut.
+            "relative flex min-h-9 items-center rounded-2xl py-1.5 pl-12 pr-4 text-sm leading-snug text-sidebar-text transition-colors hover:bg-white/10",
             active && "bg-sidebar-active-bg font-medium text-sidebar-active hover:bg-sidebar-active-bg before:absolute before:bottom-2 before:left-0 before:top-2 before:w-[3px] before:rounded-full before:bg-cta",
           )}
         >
-          <span className="truncate">{it.label}</span>
+          <span>{it.label}</span>
         </Link>
       </li>
     );

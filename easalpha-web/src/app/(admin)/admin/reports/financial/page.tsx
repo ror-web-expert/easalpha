@@ -38,7 +38,7 @@ export default function FinancialReportPage() {
     { section: "Not in the books", line: "Net after these", amount: formatMoney(nb.net_after_minor) },
   ] : [];
   return (
-    <ReportShell icon={Landmark} title="Financial" description="Revenue against costs and expenses: the profit and loss statement for the period, the books' own figure, with cost of goods from the stock ledger."
+    <ReportShell icon={Landmark} title="Financial Reports" description="Revenue against costs and expenses: the profit and loss statement for the period, the books' own figure, with cost of goods from the stock ledger."
       range={range} onRange={setRange} loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
       exportData={{
         name: "financial",

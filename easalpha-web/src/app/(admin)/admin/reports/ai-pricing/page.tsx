@@ -27,7 +27,7 @@ export default function AiPricingPage() {
   const p = q.data?.payload;
   const rows = p?.rows ?? [];
   return (
-    <ReportShell icon={Sparkles} title="AI Pricing" description="AI Pricing Analysis reads a period's sales and suggests underpriced items and revenue opportunities. Advisory only; nothing changes until you edit the price."
+    <ReportShell icon={Sparkles} title="AI Pricing Analysis" description="AI Pricing Analysis reads a period's sales and suggests underpriced items and revenue opportunities. Advisory only; nothing changes until you edit the price."
       loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
       actions={<Button variant="soft" onClick={refresh} loading={refreshing}><RefreshCw className="h-4 w-4" /> Refresh analysis</Button>}
       exportData={{

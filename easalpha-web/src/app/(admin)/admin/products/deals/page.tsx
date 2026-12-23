@@ -31,7 +31,7 @@ export default function DealsPage() {
   const blocker = !form ? null : !form.name.trim() ? "Enter a name to save." : !form.items.some((i) => i.product_id) ? "Add at least one product to save." : datesProblem;
   return (
     <>
-      <PageHeader icon={Gift} title="Deals" description="Fixed-price combos: a name, a price, a customer-facing description and the component products with quantities. Starred deals sit at the front of the till." actions={<Button onClick={() => setForm(blank)}><Plus className="h-4 w-4" /> New deal</Button>} />
+      <PageHeader icon={Gift} title="Deals & Offers" description="Fixed-price combos: a name, a price, a customer-facing description and the component products with quantities. Starred deals sit at the front of the till." actions={<Button onClick={() => setForm(blank)}><Plus className="h-4 w-4" /> New deal</Button>} />
       {list.isLoading ? <Loading /> : (
         <Table>
           <THead><tr><TH></TH><TH>Deal</TH><TH>Items</TH><TH>Valid</TH><TH>Status</TH><TH right>Price</TH><TH right>Actions</TH></tr></THead>

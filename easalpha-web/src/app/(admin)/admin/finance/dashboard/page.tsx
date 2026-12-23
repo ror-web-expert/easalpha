@@ -18,7 +18,7 @@ export default function FinanceDashboardPage() {
   const d = q.data;
   return (
     <>
-      <PageHeader icon={Gauge} title="Finance dashboard" description="Money across every payment account. Every order, expense, supplier payment and transfer posts here." />
+      <PageHeader icon={Gauge} title="Finance Dashboard" description="Money across every payment account. Every order, expense, supplier payment and transfer posts here." />
       <FilterBar>
         <label className="flex items-center gap-2 text-sm text-fg-secondary">Business day<Input type="date" className="w-auto" value={day} max={isoDay()} onChange={(e) => setDay(e.target.value || isoDay())} aria-label="Business day" /></label>
         {day !== isoDay() ? <Button variant="ghost" size="sm" onClick={() => setDay(isoDay())}>Today</Button> : null}

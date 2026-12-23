@@ -18,7 +18,7 @@ export default function CashiersReportPage() {
   const revenue = rows.reduce((a, r) => a + r.revenue_minor, 0);
   const voids = rows.reduce((a, r) => a + r.voids, 0);
   return (
-    <ReportShell icon={UserCircle} title="Cashiers" description="Cashier activity: orders paid, discounts given and voids per cashier who took the payment."
+    <ReportShell icon={UserCircle} title="Cashier Reports" description="Cashier activity: orders paid, discounts given and voids per cashier who took the payment."
       range={range} onRange={setRange} loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
       exportData={{ name: "cashiers", columns: CASHIER_COLUMNS, rows: cashierExportRows(rows), footer: [`${rows.length} cashiers  |  Revenue ${formatMoney(revenue)}  |  Discounts ${formatMoney(rows.reduce((a, r) => a + r.discount_minor, 0))}  |  Voids ${voids}`] }}>
       <Cards>

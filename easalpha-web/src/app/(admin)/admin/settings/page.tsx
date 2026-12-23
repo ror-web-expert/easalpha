@@ -6,15 +6,16 @@ import { SETTINGS_SECTIONS } from "@/components/admin/nav";
 import { useVisibleNav } from "@/components/admin/sidebar";
 import { Card, CardBody } from "@/components/ui";
 
-// Review 4.10: the settings screens in six areas, as cards in the Modules page pattern (icon, title, one line, then
+// The settings screens in three areas, as cards in the Modules page pattern (icon, title, one line, then
 // the screens). Built from the sidebar data, so a screen this user cannot open is not listed here either.
 export default function SettingsOverviewPage() {
   const group = useVisibleNav().find((g) => g.label === "Settings");
-  const items = group?.items ?? [];
+  // Not itself, and not the spec screens still marked Soon (no page behind them yet).
+  const items = (group?.items ?? []).filter((it) => it.href !== "/admin/settings" && !it.soon);
   const sections = SETTINGS_SECTIONS.map((s) => ({ ...s, items: items.filter((it) => it.section === s.key) })).filter((s) => s.items.length);
   return (
     <>
-      <PageHeader icon={Settings} title="Settings" description="Everything the till, the website and the reports follow, in six areas. Changes reach the tills on their next sync." />
+      <PageHeader icon={Settings} title="Store Settings" description="Everything the till, the website and the reports follow. Changes reach the tills on their next sync." />
       <div className="grid max-w-6xl gap-4 lg:grid-cols-2">
         {sections.map((s) => {
           const Icon = s.items[0].icon;

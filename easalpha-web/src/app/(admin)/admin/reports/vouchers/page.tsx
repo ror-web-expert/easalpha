@@ -17,7 +17,7 @@ export default function VouchersReportPage() {
   const d = q.data;
   const rows = d?.rows ?? [];
   return (
-    <ReportShell icon={Ticket} title="Vouchers" description="Voucher issue and redemption: per batch, how many were issued and redeemed in the period and what the redemptions cost."
+    <ReportShell icon={Ticket} title="Voucher Performance" description="Voucher issue and redemption: per batch, how many were issued and redeemed in the period and what the redemptions cost."
       range={range} onRange={setRange} loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
       exportData={{
         name: "vouchers",

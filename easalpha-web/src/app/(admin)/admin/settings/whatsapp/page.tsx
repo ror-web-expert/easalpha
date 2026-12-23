@@ -48,7 +48,7 @@ function WhatsappSettings() {
   if (denied) return denied;
   return (
     <>
-      <PageHeader icon={MessageCircle} title="WhatsApp" description="Statements and receipts sent from the cashier desktop app. The master toggle switches off every send button everywhere." />
+      <PageHeader icon={MessageCircle} title="WhatsApp Settings" description="Statements and receipts sent from the cashier desktop app. The master toggle switches off every send button everywhere." />
       <SettingsVersion version={settings.data?.version} />
       {settings.isLoading ? <Loading /> : (
         <>

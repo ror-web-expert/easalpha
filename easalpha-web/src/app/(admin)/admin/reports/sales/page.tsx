@@ -25,7 +25,7 @@ export default function SalesReportPage() {
   const rows = list.rows;
   const days = (byDay.data?.data ?? []).map((r) => ({ day: formatDate(r.business_day).slice(0, 6), revenue: r.revenue_minor, orders: r.orders, discount: r.discount_minor }));
   return (
-    <ReportShell icon={LineChart} title="Sales" description="Sales detail over the period: one row per paid order with who took it, who completed it, and how it was paid."
+    <ReportShell icon={LineChart} title="Sales Reports" description="Sales detail over the period: one row per paid order with who took it, who completed it, and how it was paid."
       range={range} onRange={setRange} loading={list.isLoading} error={list.isError} onRetry={() => list.refetch()}
       filters={<>
         <Select className="w-auto" value={orderType} onChange={(e) => setOrderType(e.target.value)} aria-label="Order type"><option value="">All order types</option>{ORDER_TYPES.map((t) => <option key={t} value={t}>{titleCase(t)}</option>)}</Select>

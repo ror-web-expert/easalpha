@@ -31,7 +31,7 @@ export default function CustomerAccountPage() {
   const recent = [...(q.data?.entries ?? [])].reverse().slice(0, 10);
   return (
     <>
-      <PageHeader icon={Wallet} title="Customer Account" description="One account at a glance: the balance, the latest entries and the bill, which can be viewed, downloaded or sent on WhatsApp." actions={c ? <>
+      <PageHeader icon={Wallet} title="Customer Account Notifications" description="One account at a glance: the balance, the latest entries and the bill, which can be viewed, downloaded or sent on WhatsApp." actions={c ? <>
         <Link href={`/admin/customers/payments?customer_id=${c.id}`}><Button variant="secondary"><Coins className="h-4 w-4" /> Payments</Button></Link>
         <Link href={`/admin/customers/ledger?customer_id=${c.id}`}><Button variant="secondary"><BookOpen className="h-4 w-4" /> Full ledger</Button></Link>
       </> : undefined} />

@@ -30,7 +30,7 @@ export default function ReviewsPage() {
   const remove = useRemove(["reviews"], (id) => `/reviews/${id}`, "Review removed");
   return (
     <>
-      <PageHeader icon={Star} title="Reviews" description="Ratings from the tablet and the website, each tied to an order. A review without a rating is Pending until someone rates it." />
+      <PageHeader icon={Star} title="Customer Reviews" description="Ratings from the tablet and the website, each tied to an order. A review without a rating is Pending until someone rates it." />
       <Cards>
         <SummaryCard label="Total reviews" value={summary?.total ?? 0} sub={`${summary?.pending ?? 0} pending`} />
         <SummaryCard label="Average rating" value={averageRatingLabel(summary?.average)} sub={summary?.rated ? `${summary.rated} rated` : "Nobody has rated yet"} tone="info" />

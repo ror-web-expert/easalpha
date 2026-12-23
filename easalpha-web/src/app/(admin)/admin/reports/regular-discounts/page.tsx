@@ -17,7 +17,7 @@ export default function RegularDiscountsReportPage() {
   const d = q.data;
   const rows = d?.rows ?? [];
   return (
-    <ReportShell icon={Percent} title="Regular Discounts" description="Automatic tier discounts given: orders and amount per loyalty tier, where the tier depends on how recently the customer last ordered."
+    <ReportShell icon={Percent} title="Regular Discount Report" description="Automatic tier discounts given: orders and amount per loyalty tier, where the tier depends on how recently the customer last ordered."
       range={range} onRange={setRange} loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
       exportData={{
         name: "regular-discounts",

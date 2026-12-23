@@ -18,7 +18,7 @@ export default function OperationsReportPage() {
   const bySource = Object.entries(d?.by_source ?? {}).sort((a, b) => b[1] - a[1]);
   const hours = (d?.by_hour ?? []).map((h) => ({ hour: hourLabel(h.hour), orders: h.orders }));
   return (
-    <ReportShell icon={Activity} title="Operations" description="Operational throughput: orders per day and per hour, items per order, time to ready, time to complete and delivery time, with cancellations and edits."
+    <ReportShell icon={Activity} title="Operations Reports" description="Operational throughput: orders per day and per hour, items per order, time to ready, time to complete and delivery time, with cancellations and edits."
       range={range} onRange={setRange} loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
       exportData={{
         name: "operations",

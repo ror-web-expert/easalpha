@@ -60,7 +60,7 @@ function PlanBody() {
   const cur = billingCurrency(biz.country);
   return (
     <>
-      <PageHeader icon={BadgeDollarSign} title="Plan" description="Your subscription tier, what it allows, and the invoices behind it." actions={<Button onClick={() => setChoose({ plan_code: current?.code ?? b.plans[0]?.code ?? "", cycle: (sub?.billing_cycle as "monthly" | "yearly") ?? "monthly", tills: String(sub?.tills ?? 1) })}><CreditCard className="h-4 w-4" /> Choose plan</Button>} />
+      <PageHeader icon={BadgeDollarSign} title="Plan & Billing" description="Your subscription tier, what it allows, and the invoices behind it." actions={<Button onClick={() => setChoose({ plan_code: current?.code ?? b.plans[0]?.code ?? "", cycle: (sub?.billing_cycle as "monthly" | "yearly") ?? "monthly", tills: String(sub?.tills ?? 1) })}><CreditCard className="h-4 w-4" /> Choose plan</Button>} />
       <Cards>
         <SummaryCard label="Current plan" value={current?.name ?? biz.plan?.name ?? "None"} sub={sub ? `${titleCase(sub.billing_cycle)} · ${tillsLabel(current ? includedTills(current) : 1, sub.tills)}` : biz.status === "trial" ? "On trial" : ""} />
         <SummaryCard label="State" value={<Badge variant={subscriptionVariant(sub?.status ?? biz.status)} className="text-sm">{titleCase(sub?.status ?? biz.status)}</Badge>}

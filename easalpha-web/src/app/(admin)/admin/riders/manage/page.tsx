@@ -74,7 +74,7 @@ export default function RidersPage() {
     : <Button onClick={() => setTemp(blankTemp)}><Plus className="h-4 w-4" /> Add temporary rider</Button>) : null;
   return (
     <>
-      <PageHeader icon={Bike} title="Manage Riders" description="Permanent riders carry contact details, vehicle information, a per-delivery charge and assigned-versus-completed counts. A rider with a login uses the rider app with a 4-digit PIN."
+      <PageHeader icon={Bike} title="Delivery Boy Management" description="Permanent riders carry contact details, vehicle information, a per-delivery charge and assigned-versus-completed counts. A rider with a login uses the rider app with a 4-digit PIN."
         actions={<><Link href="/admin/riders/vault"><Button variant="secondary"><Wallet className="h-4 w-4" /> Rider Vault</Button></Link>{addButton}</>} />
       <Cards>
         <SummaryCard label={tab === "permanent" ? "Riders" : "Temporary riders"} value={rows.length} tone="neutral" />

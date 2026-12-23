@@ -7,7 +7,7 @@ export const FAQ: FaqEntry[] = [
   { id: "pair-till", question: "How do I pair a till or tablet?", keywords: ["pair", "till", "tablet", "device", "pairing", "code", "pos", "kds", "kitchen screen"],
     answer: "Open Settings, Signed-in devices, add a device and note its 6-digit pairing code. On the till open /pos/pair and type the code; the cashier then logs in with their PIN.", href: "/admin/settings/devices", link: "Signed-in devices" },
   { id: "add-product", question: "How do I add a product or deal?", keywords: ["product", "item", "menu", "deal", "category", "price", "variant", "modifier", "add"],
-    answer: "Products, Catalog has the full form: name, category, price, variants and modifiers, image and tax. Deals and categories are next to it under Products.", href: "/admin/products/catalog", link: "Catalog" },
+    answer: "Products, Product Catalog has the full form: name, category, price, variants and modifiers, image and tax. Deals and categories are next to it under Products.", href: "/admin/products/catalog", link: "Product Catalog" },
   { id: "branding", question: "How do I put my logo on receipts?", keywords: ["logo", "receipt", "branding", "header", "footer", "colour", "color", "favicon", "cover"],
     answer: "Settings, Branding holds the logo, the receipt header and footer, the footer QR and the storefront colours, with live previews. Tills pick the logo up on their next sync.", href: "/admin/settings/branding", link: "Branding" },
   { id: "split-bill", question: "How do I split one bill between several students or customers?", keywords: ["split", "group", "share", "students", "friends", "table", "divide", "equal", "khata", "account", "several", "bill"],

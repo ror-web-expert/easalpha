@@ -19,7 +19,7 @@ export default function CustomersReportPage() {
   const revenue = rows.reduce((a, r) => a + r.revenue_minor, 0);
   const owing = rows.filter((r) => (r.balance_minor ?? 0) > 0);
   return (
-    <ReportShell icon={Users} title="Customers" description="Customer activity and spend: orders, revenue, outstanding balance and last visit for every customer who ordered in the period."
+    <ReportShell icon={Users} title="Customer Reports" description="Customer activity and spend: orders, revenue, outstanding balance and last visit for every customer who ordered in the period."
       range={range} onRange={setRange} loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
       filters={<SearchInput value={search} onChange={setSearch} placeholder="Name or phone" />}
       exportData={{ name: "customers", columns: CUSTOMER_COLUMNS, rows: customerExportRows(rows), footer: [`${rows.length} customers  |  Revenue ${formatMoney(revenue)}  |  ${owing.length} with a balance (${formatMoney(owing.reduce((a, r) => a + (r.balance_minor ?? 0), 0))})`] }}>

@@ -17,7 +17,7 @@ export default function LoyaltyPointsReportPage() {
   const days = (d?.by_day ?? []).map((r) => ({ day: formatDate(r.date).slice(0, 6), issued: r.issued, redeemed: r.redeemed }));
   const top = d?.top_customers ?? [];
   return (
-    <ReportShell icon={Star} title="Loyalty Points" description="Points issued and redeemed over the period, the value of redemptions, points still outstanding, and the customers who earned the most."
+    <ReportShell icon={Star} title="Loyalty Points Report" description="Points issued and redeemed over the period, the value of redemptions, points still outstanding, and the customers who earned the most."
       range={range} onRange={setRange} loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
       exportData={{
         name: "loyalty-points",

@@ -26,7 +26,7 @@ export default function OrderTakersPage() {
   const dailyRows = daily.data?.data ?? [];
   const multiDay = new Set(dailyRows.map((r) => r.business_day)).size > 1;
   return (
-    <ReportShell icon={ClipboardSignature} title="Order Takers" description="Orders per waiter: the waiter picked on the order at the till, or whoever punched it when none was picked. Revenue counts settled orders; open bills are still with the customer."
+    <ReportShell icon={ClipboardSignature} title="Order Taker Reports" description="Orders per waiter: the waiter picked on the order at the till, or whoever punched it when none was picked. Revenue counts settled orders; open bills are still with the customer."
       range={range} onRange={setRange} loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
       exportData={{ name: "order-takers", columns: ORDER_TAKER_COLUMNS, rows: orderTakerExportRows(rows), footer: [`${rows.length} waiters  |  ${orders} orders  |  ${formatMoney(revenue)}  |  ${open} open bills ${formatMoney(openMinor)}`] }}>
       <Cards>

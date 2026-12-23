@@ -39,7 +39,7 @@ function AttendanceHub() {
   const change = (t: Tab) => { setTab(t); router.replace(`/admin/payroll/fingerprint?tab=${t}`, { scroll: false }); };
   return (
     <>
-      <PageHeader icon={Fingerprint} title="Fingerprint attendance" description={`The scanner counts the days and payroll prices them. Business hours${hours ? ` (${hours})` : ""} are the last fallback for a shift start.`} />
+      <PageHeader icon={Fingerprint} title="Fingerprint Attendance" description={`The scanner counts the days and payroll prices them. Business hours${hours ? ` (${hours})` : ""} are the last fallback for a shift start.`} />
       <Tabs value={tab} onChange={change} items={TABS.map((t) => ({ value: t.value, label: t.label }))} className="mb-4" />
       {tab === "today" ? <TodayTab /> : null}
       {tab === "sessions" ? <SessionsTab /> : null}
