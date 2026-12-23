@@ -2,6 +2,7 @@
 // SPEC order detail: a side panel with three tabs (Order Details with the order story, Cost Analysis, Payments) and the
 // reopen and complete flows in the footer. EasAlpha's void and refund actions stay.
 import { useEffect, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import type { CostAnalysis, Delivery, Order, PaymentMethod, Receipt, Refund, Rider } from "@/lib/types";
@@ -71,6 +72,15 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
     onError: (e) => toast.error(e instanceof ApiError && e.status === 409 ? "Order not completed" : "Could not complete", errorMessage(e)),
   });
 
+  const [payOpen, setPayOpen] = useState(false);
+  const [payMethod, setPayMethod] = useState("cash");
+  const [payAmount, setPayAmount] = useState(0);
+  const payMethods = useQuery({ queryKey: ["payment_methods"], queryFn: () => api<{ data: PaymentMethod[] }>("/payment_methods"), enabled: payOpen });
+  const payM = useMutation({
+    mutationFn: () => api(`/orders/${id}/payments`, { method: "POST", body: { payments: [ { method_code: payMethod, amount_minor: payAmount, tendered_minor: payAmount } ] } }),
+    onSuccess: () => { toast.success("Payment recorded"); setPayOpen(false); invalidate(); },
+    onError: (e) => toast.error("Could not record the payment", errorMessage(e)),
+  });
   const isOpen = o && ["draft", "held", "placed", "preparing", "ready", "served", "dispatched"].includes(o.status);
   const sent = o && !["draft", "held"].includes(o.status);
   // A settled order's payment, or an open order's excess (the server completes it only once that is back).
@@ -100,8 +110,10 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
       ) : undefined}
       footer={o ? (<>
         {canReopen ? <Button variant="secondary" onClick={() => setReopenOpen(true)}>Reopen</Button> : null}
-        {canComplete ? <Button onClick={() => completeM.mutate()} loading={completeM.isPending}>Complete</Button> : null}
-        {isOpen ? <Button variant="destructive" onClick={() => setVoidOpen(true)}>Void order</Button> : null}
+        {canComplete ? <Button onClick={() => completeM.mutate()} loading={completeM.isPending}>Complete Order</Button> : null}
+        {isOpen ? <Button variant="destructive" onClick={() => setVoidOpen(true)}>Cancel</Button> : null}
+        {isOpen && o.due_minor > 0 && can("orders.create", "TAKE_PAYMENT") ? <Button variant="success-outline" onClick={() => { setPayAmount(o.due_minor); setPayOpen(true); }}>Record Payment</Button> : null}
+        <Button variant="ghost" onClick={() => invalidate()} aria-label="Refresh"><RefreshCw className="h-4 w-4" /> Refresh</Button>
         {refundable ? <Button variant="secondary" onClick={() => { setAmount(refundable.amount_minor); setMethod(methods.data ? defaultRefundMethod(o.payment_method_summary, methods.data.data) : paidBy(o.payment_method_summary)[0]?.code ?? "cash"); setRefundOpen(true); }}>{refundable.excess ? "Refund overpaid" : "Refund"}</Button> : null}
         <Button variant="secondary" onClick={onClose}>Close</Button>
       </>) : undefined}
@@ -110,6 +122,11 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
       {q.error ? <p className="text-sm text-danger">{errorMessage(q.error)}</p> : null}
       {o ? (
         <div className="space-y-5">
+          <div className="grid grid-cols-3 gap-2">
+            <SummaryCard size="compact" label="Order Type" value={titleCase(o.order_type)} sub={o.table_code ? `Table ${o.table_code}` : sourceLabel(o.source)} tone="info" />
+            <SummaryCard size="compact" label="Payment" value={titleCase(o.spec_payment_status)} sub={paymentMethods(o.payment_method_summary, currency) || (o.due_minor ? `Due ${formatMoney(o.due_minor, currency)}` : undefined)} tone={o.spec_payment_status === "paid" ? "success" : o.due_minor ? "danger" : "neutral"} />
+            <SummaryCard size="compact" label="Total" value={formatMoney(o.total_minor, currency)} sub={`${o.items.length} items`} tone="primary" />
+          </div>
           <Tabs value={tab} onChange={setTab} items={[{ value: "details", label: "Order Details" }, { value: "cost", label: "Cost Analysis" }, { value: "payments", label: "Payments" }]} className="max-w-full" />
           {tab === "details" ? (
             <>
@@ -175,6 +192,13 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
       ) : null}
       <ConfirmDialog open={reopenOpen} onClose={() => setReopenOpen(false)} onConfirm={() => reopenM.mutate()} title={`Reopen ${o?.label}?`}
         description="The order goes back to open for editing. The reopen, every edit and the money difference are recorded in the order story." confirmLabel="Reopen" loading={reopenM.isPending} />
+      <Dialog open={payOpen} onClose={() => setPayOpen(false)} title="Record Payment" description={o ? `Order ${o.label} · due ${formatMoney(o.due_minor, currency)}` : ""} size="sm"
+        footer={<><Button variant="secondary" onClick={() => setPayOpen(false)}>Cancel</Button><Button loading={payM.isPending} disabled={payAmount <= 0} onClick={() => payM.mutate()}>Record {formatMoney(payAmount, currency)}</Button></>}>
+        <div className="space-y-3">
+          <Field label="Method"><Select value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>{(payMethods.data?.data ?? [{ code: "cash", name: "Cash" } as PaymentMethod]).filter((m) => m.active !== false).map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}</Select></Field>
+          <Field label="Amount"><MoneyInput value={payAmount} onChange={setPayAmount} /></Field>
+        </div>
+      </Dialog>
       <Dialog open={voidOpen} onClose={() => setVoidOpen(false)} title={`Void ${o?.label}`} description="Give a reason. A manager PIN is asked for if your role cannot void." size="sm"
         footer={<><Button variant="secondary" onClick={() => setVoidOpen(false)}>Cancel</Button><Button variant="destructive" loading={voidM.isPending} disabled={!reason.trim()} onClick={() => voidM.mutate()}>Void order</Button></>}>
         <Field label="Reason"><Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Customer left, wrong order…" autoFocus /></Field>
