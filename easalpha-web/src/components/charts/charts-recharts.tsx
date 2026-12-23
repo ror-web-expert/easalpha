@@ -1,9 +1,9 @@
 "use client";
 // The recharts half of the charts module. Only loaded in the browser, on demand, through next/dynamic from charts.tsx,
 // so pages that import the charts module do not carry recharts in their first-load JavaScript.
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { formatMoney } from "@/lib/money";
-import { ACCENT, ACCENT_HOVER, barColor, lineColor, type ChartBodyProps, type Series } from "./series";
+import { ACCENT, ACCENT_HOVER, barColor, breakdownColor, lineColor, type ChartBodyProps, type Series } from "./series";
 
 function CustomTooltip({ active, payload, label, series }: { active?: boolean; payload?: { value: number; dataKey: string; color?: string; stroke?: string; fill?: string }[]; label?: string; series: Series[] }) {
   if (!active || !payload?.length) return null;
@@ -111,6 +111,23 @@ export function BarsChartBody({ data, x, series, money }: ChartBodyProps) {
           );
         })}
       </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+/** Donut body: one ring, the palette (or the fixed status tones) per slice, the legend under it. */
+export function DonutChartBody({ data, money, colorBy = "palette" }: { data: { label: string; value: number }[]; money?: boolean; colorBy?: "palette" | "status" }) {
+  const total = data.reduce((a, r) => a + r.value, 0);
+  const fmt = (v: number) => (money ? formatMoney(v) : v.toLocaleString());
+  return (
+    <ResponsiveContainer width="100%" height="100%">
+      <PieChart>
+        <Pie data={data} dataKey="value" nameKey="label" innerRadius="55%" outerRadius="85%" paddingAngle={1.5} stroke="var(--card)" strokeWidth={2} isAnimationActive={false}>
+          {data.map((r, i) => <Cell key={r.label} fill={breakdownColor(r.label, i, colorBy)} />)}
+        </Pie>
+        <Tooltip formatter={(v, name) => { const n = Number(v ?? 0); return [`${fmt(n)} (${total ? Math.round((n * 100) / total) : 0}%)`, String(name ?? "")]; }} contentStyle={{ fontSize: 12, borderRadius: 8, border: "1px solid var(--border)", background: "var(--card)" }} />
+        <Legend iconType="circle" iconSize={8} wrapperStyle={legendStyle} formatter={legendLabel} />
+      </PieChart>
     </ResponsiveContainer>
   );
 }

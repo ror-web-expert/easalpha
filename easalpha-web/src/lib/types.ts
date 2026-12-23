@@ -580,6 +580,18 @@ export interface DashboardSpec {
   top_selling: ItemRow[]; pills: HeaderPills;
 }
 
+/** GET /reports/business_overview (ARFAPOS Reports home). */
+export interface BusinessOverview {
+  business_day: string;
+  today: { revenue_minor: number; orders: number; average_order_minor: number; gross_margin_percent: number | null; gross_profit_minor: number | null; active_customers: number; total_customers: number; active_staff: number; completed: number; pending: number; cancelled: number };
+  yesterday: { revenue_minor: number; orders: number };
+  change_vs_yesterday_percent: number | null;
+  week: { this_minor: number; last_minor: number; change_percent: number | null };
+  month: { this_minor: number; last_minor: number; change_percent: number | null };
+  health: { revenue_growth: boolean; gross_margin: boolean; low_stock: boolean; order_volume: boolean; positive: number; of: number };
+  top_products: ItemRow[]; recent_orders: OrderSummary[]; low_stock: { id: ID; name: string; quantity: string; minimum_qty: string; unit: string | null }[]; pending_payments: OrderSummary[];
+}
+
 export interface Notification { id: ID; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }
 
 // ---- Stock (Phase 2) ----

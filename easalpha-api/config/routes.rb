@@ -153,7 +153,7 @@ Rails.application.routes.draw do
       get "day_end_settlements", to: "shifts#day_end_settlements"
       post "day_end_settlements", to: "shifts#day_end_settle"
       get "reports/cashier_till", to: "reports#cashier_till"
-      %w[grand_spec sales sales_calendar operations vouchers loyalty_points regular_discounts membership_cards ai_pricing ai_stock_forecast].each { |r| get "reports/#{r}", to: "reports##{r}" }
+      %w[business_overview grand_spec sales sales_calendar operations vouchers loyalty_points regular_discounts membership_cards ai_pricing ai_stock_forecast].each { |r| get "reports/#{r}", to: "reports##{r}" }
       # SPEC Phase 7: regular discounts, vouchers, loyalty redemption options, reviews, website config, storefront
       get "regular_discount_tiers", to: "marketing#tiers"
       post "regular_discount_tiers", to: "marketing#create_tier"

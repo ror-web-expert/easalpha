@@ -35,6 +35,8 @@ module Api
       end
 
       def overview = render(json: report.overview)
+      # GET /reports/business_overview  ARFAPOS Reports home: today against yesterday, week and month, health score, four lists.
+      def business_overview = render(json: Reports::BusinessOverview.build(current_branch))
       def by_day = render(json: { from: @from, to: @to, data: report.by_day })
       def by_hour = render(json: { from: @from, to: @to, data: report.by_hour })
       def items = render(json: { from: @from, to: @to, data: report.items(limit: (params[:limit].presence || 50).to_i) })

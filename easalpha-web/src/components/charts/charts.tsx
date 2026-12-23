@@ -12,6 +12,15 @@ export { SERIES, type Series } from "./series";
 // recharts, and reserve the final height while the library loads so nothing shifts when it arrives.
 const TrendChartBody = dynamic(() => import("./charts-recharts").then((m) => m.TrendChartBody), { ssr: false, loading: () => null });
 const BarsChartBody = dynamic(() => import("./charts-recharts").then((m) => m.BarsChartBody), { ssr: false, loading: () => null });
+const DonutChartBody = dynamic(() => import("./charts-recharts").then((m) => m.DonutChartBody), { ssr: false, loading: () => null });
+
+/** Donut of shares (ARFAPOS Products by Category, Order Status Distribution). Zero rows are left out of the ring. */
+export function DonutChart({ data, money = false, height = 240, className, empty, colorBy = "palette", labelFor }: { data: Record<string, number> | { label: string; value: number }[] | undefined; money?: boolean; height?: number; className?: string; empty?: string; colorBy?: "palette" | "status"; labelFor?: (k: string) => string }) {
+  const rows = (Array.isArray(data) ? data : Object.entries(data ?? {}).map(([k, v]) => ({ label: labelFor ? labelFor(k) : k, value: Number(v) })))
+    .filter((r) => r.value > 0).sort((a, b) => b.value - a.value).map((r) => ({ ...r, label: r.label.replace(/_/g, " ") }));
+  if (!rows.length) return <ChartEmpty className={className} height={height} text={empty ?? "Nothing to show yet"} />;
+  return <div className={cn("w-full", className)} style={{ height }}><DonutChartBody data={rows} money={money} colorBy={colorBy} /></div>;
+}
 
 /** A chart with nothing to draw: an icon and the reason, at the chart's own height so the card does not jump. */
 function ChartEmpty({ className, height, text }: { className?: string; height: number; text?: string }) {
