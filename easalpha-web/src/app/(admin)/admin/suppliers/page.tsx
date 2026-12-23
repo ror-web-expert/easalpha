@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { SupplierDrawer } from "@/components/admin/detail-views";
 import { useQuery } from "@tanstack/react-query";
 import { Truck, Plus, Upload, Download } from "lucide-react";
 import { api } from "@/lib/api";
@@ -17,6 +18,7 @@ import { Badge, Button, Checkbox, EmptyRow, Loading, SummaryCard, Table, TBody, 
 export default function SuppliersPage() {
   const can = useCan();
   const [q, setQ] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
   const dq = useDebounced(q);
   const [withBalance, setWithBalance] = useState(false);
   const list = usePagedList<SupplierRow>(["suppliers"], "/suppliers", { q: dq, with_balance: withBalance ? "true" : "" });
@@ -50,7 +52,7 @@ export default function SuppliersPage() {
               const dir = balanceLabel(sup.balance_label, sup.balance_minor);
               return (
                 <TR key={sup.id}>
-                  <TD><Link href={`/admin/suppliers/${sup.id}`} className="font-medium text-primary hover:underline">{sup.name}</Link>{sup.ntn ? <span className="ml-2 font-mono text-xs text-fg-muted">NTN {sup.ntn}</span> : null}</TD>
+                  <TD><button type="button" className="font-medium text-primary hover:underline" onClick={() => setOpenId(sup.id)}>{sup.name}</button>{sup.ntn ? <span className="ml-2 font-mono text-xs text-fg-muted">NTN {sup.ntn}</span> : null}</TD>
                   <TD className="text-fg-secondary">{sup.contact_name ?? "-"}</TD>
                   <TD className="text-fg-secondary">{sup.phone ?? "-"}</TD>
                   <TD className="max-w-56 truncate text-fg-secondary" title={sup.address ?? undefined}>{sup.address ?? "-"}</TD>
@@ -66,6 +68,7 @@ export default function SuppliersPage() {
       )}
       <LoadMore cursor={list.nextCursor} onLoad={() => list.fetchNextPage()} loading={list.isFetchingNextPage} />
       <SupplierDialog supplier={dialog} onClose={() => setDialog(null)} />
+      <SupplierDrawer supplierId={openId} onClose={() => setOpenId(null)} />
     </>
   );
 }

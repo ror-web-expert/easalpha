@@ -125,7 +125,9 @@ module Reports
       recipes = Recipe.where(product_id: product_ids, variant_id: nil).includes(lines: [ :stock_item, :unit ]).index_by(&:product_id)
       list = rows.map do |pid, did, name, qty, rev, orders|
         recipe = pid && recipes[pid]
+        cogs = recipe ? (recipe.unit_cost_minor * qty.to_f).round : nil
         { product_id: pid, deal_id: did, name: name, kind: did ? "deal" : "product", category: pid ? cats[pid] : nil, quantity: qty.to_f, orders: orders, revenue_minor: rev.to_i,
+          cogs_minor: cogs, profit_minor: cogs && rev.to_i - cogs, margin_percent: cogs && rev.to_i.positive? ? ((rev.to_i - cogs) * 100.0 / rev.to_i).round(1) : nil,
           avg_price_minor: qty.to_f.positive? ? (rev.to_i / qty.to_f).round : 0, percent: total.positive? ? (rev.to_i * 100.0 / total).round(1) : 0,
           inventory: recipe ? recipe.lines.map { |l| { item: l.stock_item.name, per_unit: l.base_quantity.to_f, unit: l.stock_item.base_unit&.code, used: (l.base_quantity.to_f * qty.to_f).round(3) } } : [] }
       end.sort_by { |r| -r[:revenue_minor] }
@@ -211,10 +213,26 @@ module Reports
       last = CustomerPayment.where(customer_id: list.map(&:id), direction: "received").group(:customer_id).maximum(:business_day)
       aging = Customers::Ledger.aging_report(as_of: Date.current)
       overdue = aging[:rows].to_h { |r| [ r[:customer][:id], r[:aging]["31_60"] + r[:aging]["61_90"] + r[:aging]["over_90"] ] }
-      unpaid = Order.where(branch_id: branch.id).where.not(status: %w[draft held voided refunded]).where(payment_status: %w[unpaid partial]).includes(:customer).order(created_at: :desc).limit(LIST)
+      # Orders on a customer account that still carry a balance; a walk-in table that is simply still open is not a ledger matter.
+      unpaid = Order.where(branch_id: branch.id).where.not(status: %w[draft held voided refunded]).where.not(customer_id: nil).where(payment_status: %w[unpaid partial]).includes(:customer).order(created_at: :desc).limit(LIST)
       { cards: { outstanding_minor: Customer.active.where("balance_minor > 0").sum(:balance_minor), customers_with_due: Customer.active.where("balance_minor > 0").count, unpaid_orders: unpaid.count, customers: Customer.active.where(is_walk_in: false).count },
         rows: list.map { |c| { customer_id: c.id, customer: c.name, phone: c.phone, khata_no: c.khata_no, outstanding_minor: c.balance_minor, status: c.over_limit? ? "over_limit" : (overdue[c.id].to_i.positive? ? "overdue" : "due"), last_payment_on: last[c.id] } },
-        unpaid: unpaid.map { |o| { order_id: o.id, order: o.label, date: o.business_day, customer: o.customer&.name, order_type: o.order_type, total_minor: o.total_minor, paid_minor: o.paid_minor, due_minor: o.due_minor, status: o.spec_status } } }
+        unpaid: unpaid.map { |o| { order_id: o.id, order: o.label, date: o.business_day, customer: o.customer&.name, phone: o.customer&.phone, days_overdue: [ (Date.current - o.business_day).to_i, 0 ].max, order_type: o.order_type, total_minor: o.total_minor, paid_minor: o.paid_minor, due_minor: o.due_minor, status: o.spec_status } } }
+    end
+
+    # Order Taker popup, Daily Report tab: one business day, each taker's orders and revenue split by payment method,
+    # with orders charged to a customer account under "account".
+    def order_taker_daily(branch:, day:)
+      key = Arel.sql(Revenue::ORDER_TAKER_SQL)
+      orders = Order.where(branch_id: branch.id, business_day: day).where.not(status: %w[draft held voided refunded])
+      agg = orders.group(key).pluck(key, Arel.sql("count(*)"), Arel.sql("sum(total_minor)")).to_h { |m, c, t| [ m, [ c, t.to_i ] ] }
+      paid = Payment.where(branch_id: branch.id, business_day: day, status: "captured").joins(:order).merge(Order.where(branch_id: branch.id))
+                    .group(key, :method_code).sum(:amount_minor).each_with_object(Hash.new { |h, k| h[k] = Hash.new(0) }) { |((m, code), v), h| h[m][code] += v }
+      account = orders.where(payment_status: %w[unpaid partial]).group(key).sum("total_minor - paid_minor")
+      codes = ([ "cash" ] + paid.values.flat_map(&:keys)).uniq.sort # only the methods that took money that day, cash always
+      names = Membership.unscoped.includes(:user).where(id: agg.keys.compact).index_by(&:id)
+      rows = agg.map { |mid, (c, t)| { membership_id: mid, name: names[mid]&.user&.name || "Unassigned", orders: c, revenue_minor: t, methods: paid[mid], account_minor: account[mid].to_i } }.sort_by { |r| -r[:revenue_minor] }
+      { day: day, method_codes: codes, cards: { orders: rows.sum { |r| r[:orders] }, revenue_minor: rows.sum { |r| r[:revenue_minor] }, staff_active: rows.size }, rows: rows }
     end
 
     # Operations: deliveries, tables and supplier balances on top of the throughput figures.

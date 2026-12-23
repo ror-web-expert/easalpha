@@ -1,6 +1,6 @@
 "use client";
 import { useState } from "react";
-import Link from "next/link";
+import { SupplierDrawer } from "@/components/admin/detail-views";
 import { useQuery } from "@tanstack/react-query";
 import { Lightbulb } from "lucide-react";
 import { api } from "@/lib/api";
@@ -15,6 +15,7 @@ const SORTS: { value: SupplierRankingSort; label: string }[] = [{ value: "purcha
 
 export default function SupplierInsightsPage() {
   const [sort, setSort] = useState<SupplierRankingSort>("purchased");
+  const [openId, setOpenId] = useState<string | null>(null);
   const [range, setRange] = useState<DateRange>({ from: daysAgo(89), to: isoDay() });
   const [allTime, setAllTime] = useState(false);
   const query = allTime ? { sort } : { sort, from: range.from, to: range.to };
@@ -43,7 +44,7 @@ export default function SupplierInsightsPage() {
               return (
                 <TR key={row.supplier.id}>
                   <TD className="text-fg-muted">{i + 1}</TD>
-                  <TD><Link href={`/admin/suppliers/ledger?supplier_id=${row.supplier.id}`} className="font-medium text-primary hover:underline">{row.supplier.name}</Link>{row.supplier.contact_name ? <span className="ml-2 text-xs text-fg-muted">{row.supplier.contact_name}</span> : null}</TD>
+                  <TD><button type="button" className="font-medium text-primary hover:underline" onClick={() => setOpenId(row.supplier.id)}>{row.supplier.name}</button>{row.supplier.contact_name ? <span className="ml-2 text-xs text-fg-muted">{row.supplier.contact_name}</span> : null}</TD>
                   <TD right className={row.purchased_minor ? "" : "text-fg-muted"}>{row.purchased_minor ? formatMoney(row.purchased_minor) : "-"}</TD>
                   <TD right className={row.paid_minor ? "text-success" : "text-fg-muted"}>{row.paid_minor ? formatMoney(row.paid_minor) : "-"}</TD>
                   <TD right><span className={row.outstanding_minor > 0 ? "font-medium text-danger" : row.outstanding_minor < 0 ? "font-medium text-success" : "text-fg-muted"}>{row.outstanding_minor ? formatMoney(Math.abs(row.outstanding_minor)) : "-"}</span>{row.outstanding_minor ? <Badge variant={dir.variant} className="ml-2">{dir.text}</Badge> : null}</TD>
@@ -62,6 +63,7 @@ export default function SupplierInsightsPage() {
           </TBody>
         </Table>
       )}
+      <SupplierDrawer supplierId={openId} onClose={() => setOpenId(null)} />
     </>
   );
 }

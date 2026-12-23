@@ -2,7 +2,8 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Bike, Plus, Pencil, Trash2, Timer, Wallet } from "lucide-react";
+import { Bike, Plus, Pencil, Trash2, Timer, Wallet, Eye, History, MapPin } from "lucide-react";
+import { RiderDetailsDialog } from "@/components/admin/detail-views";
 import { api, errorMessage } from "@/lib/api";
 import type { Rider, RiderLifetimeKind, StaffInvitation } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
@@ -54,6 +55,8 @@ export default function RidersPage() {
   const [form, setForm] = useState<Form | null>(null);
   const [temp, setTemp] = useState<TempForm | null>(null);
   const [del, setDel] = useState<Rider | null>(null);
+  const [view, setView] = useState<{ rider: Rider; tab: "details" | "history" } | null>(null);
+  const toggleActive = useSave<{ id: string; active: boolean }>(["riders"], (f) => `/riders/${f.id}`, { success: "Rider updated" });
   const rows = riders.data ?? [];
   const submit = () => {
     if (!form) return;
@@ -97,7 +100,7 @@ export default function RidersPage() {
               const perms = riderActionPerms(r);
               return (
                 <TR key={r.id}>
-                  <TD><Link href={`/admin/riders/manage/${r.id}`} className="font-medium text-primary hover:underline">{r.name}</Link>{r.last_seen_at ? <div className="text-xs text-fg-muted">Seen {formatAgo(r.last_seen_at)}</div> : null}</TD>
+                  <TD><button type="button" className="font-medium text-primary hover:underline" onClick={() => setView({ rider: r, tab: "details" })}>{r.name}</button>{r.last_seen_at ? <div className="text-xs text-fg-muted">Seen {formatAgo(r.last_seen_at)}</div> : null}</TD>
                   <TD className="text-fg-secondary">{r.phone ?? "-"}</TD>
                   <TD className="text-fg-secondary">{[r.vehicle ? titleCase(r.vehicle) : null, r.vehicle_no].filter(Boolean).join(" · ") || "-"}</TD>
                   <TD right>{formatMoney(r.charge_per_delivery_minor)}</TD>
@@ -106,6 +109,10 @@ export default function RidersPage() {
                   <TD right className={r.float_minor ? "font-medium" : "text-fg-muted"}>{formatMoney(r.float_minor)}</TD>
                   <TD>{r.membership_id ? <Badge variant="success">app</Badge> : invitedRider(r) ? <Badge variant="info" title={`Waiting for ${r.name} to confirm the phone, until ${formatDate(invitedRider(r)!.expires_at)}`}>invited</Badge> : <Badge>none</Badge>}</TD>
                   <TD right>
+                    {can(...perms.edit) ? <Switch checked={r.active !== false && r.status !== "inactive"} onChange={(v) => toggleActive.mutate({ id: r.id, active: v })} aria-label={`Active: ${r.name}`} /> : null}
+                    <Button variant="ghost" size="icon-sm" title="View" aria-label="View" onClick={() => setView({ rider: r, tab: "details" })}><Eye className="h-4 w-4" /></Button>
+                    <Button variant="ghost" size="icon-sm" title="History" aria-label="History" onClick={() => setView({ rider: r, tab: "history" })}><History className="h-4 w-4" /></Button>
+                    <Link href="/admin/riders/delivery-board" className="inline-flex"><Button variant="ghost" size="icon-sm" title="Live location" aria-label="Live location"><MapPin className="h-4 w-4" /></Button></Link>
                     {can(...perms.edit) ? <Button variant="ghost" size="icon-sm" onClick={() => setForm({ id: r.id, name: r.name, phone: r.phone ?? "", vehicle: r.vehicle ?? "", vehicle_no: r.vehicle_no ?? "", address: r.address ?? "", charge_per_delivery_minor: r.charge_per_delivery_minor, create_login: false, pin: "", status: r.status })} aria-label="Edit"><Pencil className="h-4 w-4" /></Button> : null}
                     {can(...perms.delete) ? <Button variant="ghost" size="icon-sm" onClick={() => setDel(r)} aria-label="Deactivate"><Trash2 className="h-4 w-4 text-danger" /></Button> : null}
                   </TD>
@@ -195,6 +202,7 @@ export default function RidersPage() {
       <ConfirmDialog open={!!del} onClose={() => setDel(null)} onConfirm={() => del && remove.mutate(del.id, { onSuccess: () => setDel(null) })} title={del?.temporary ? `Remove ${del?.name}?` : `Deactivate ${del?.name}?`}
         description={del?.temporary ? "A temporary rider with no orders is deleted; one that carried orders is deactivated and kept for the records." : "A rider on past orders is deactivated rather than deleted. A rider holding float or with unsettled deliveries must be settled first."}
         confirmLabel={del?.temporary ? "Remove" : "Deactivate"} destructive loading={remove.isPending} />
+      <RiderDetailsDialog rider={view?.rider ?? null} initialTab={view?.tab} onClose={() => setView(null)} />
     </>
   );
 }

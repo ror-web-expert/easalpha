@@ -47,7 +47,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useAuthStore.setState({ session: null, branchId: null }); });
 
-const loginCell = (name: string) => screen.getByRole("link", { name }).closest("tr")!;
+const loginCell = (name: string) => screen.getByRole("button", { name }).closest("tr")!;
 
 describe("Manage Riders: logins waiting for the rider", () => {
   it("lists the rider invitations under Waiting to join, with their actions, and marks the rider invited", async () => {
@@ -71,7 +71,7 @@ describe("Manage Riders: logins waiting for the rider", () => {
     vi.mocked(api).mockClear();
     signIn(["app.admin", "RIDERS", "RIDER_VIEW"]);
     show();
-    expect(await screen.findByRole("link", { name: "Asif" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Asif" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Waiting to join" })).toBeNull();
     expect(within(loginCell("Asif")).getByText("None")).toBeInTheDocument();
     expect(vi.mocked(api).mock.calls.map(([p]) => p)).not.toContain("/staff/invitations");
@@ -81,7 +81,7 @@ describe("Manage Riders: logins waiting for the rider", () => {
     signIn([...RIDER_PERMS, "staff.manage"]);
     const user = userEvent.setup();
     show();
-    await screen.findByRole("link", { name: "Asif" });
+    await screen.findByRole("button", { name: "Asif" });
     addAnswer = { ...rider({ id: "r-new", name: "Bilal", phone: "+923211230009" }), invited: true, invitation: invitation({ id: "inv-bilal", name: "Bilal", phone: "+923211230009", rider_id: "r-new" }), linked_existing_user: false };
     await user.click(screen.getByRole("button", { name: /Add rider/ }));
     const dialog = screen.getByRole("dialog");

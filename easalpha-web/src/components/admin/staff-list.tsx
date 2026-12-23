@@ -3,6 +3,7 @@ import { useState } from "react";
 import Link from "next/link";
 import type { LucideIcon } from "lucide-react";
 import { Plus, KeyRound, UserX, UserCheck, ShieldCheck } from "lucide-react";
+import { StaffDetailsDialog } from "@/components/admin/detail-views";
 import { api } from "@/lib/api";
 import type { Branch, CashierRole, Membership, Role, StaffInvitation, StaffType } from "@/lib/types";
 import { formatDateTime } from "@/lib/dates";
@@ -53,6 +54,7 @@ export function StaffList({ staffType, title, description, icon }: { staffType: 
   const [pinFor, setPinFor] = useState<Membership | null>(null);
   const [pin, setPin] = useState("");
   const [deact, setDeact] = useState<Membership | null>(null);
+  const [view, setView] = useState<Membership | null>(null);
   const create = useAction<CreateBody, AddResult>(["staff", "staff_invitations", "riders"], (body) => api<AddResult>("/staff", { method: "POST", body }));
   const setPinM = useAction<{ id: string; pin: string }>(["staff"], ({ id, pin }) => api(`/staff/${id}/set_pin`, { method: "POST", body: { pin } }), "PIN updated");
   const deactM = useAction<string>(["staff"], (id) => api(`/staff/${id}/deactivate`, { method: "POST" }), "Deactivated");
@@ -94,7 +96,7 @@ export function StaffList({ staffType, title, description, icon }: { staffType: 
           <TBody>
             {list.data?.length ? list.data.map((m) => (
               <TR key={m.id}>
-                <TD className="font-medium">{m.user?.name}</TD>
+                <TD><button type="button" className="font-medium text-primary hover:underline" onClick={() => setView(m)}>{m.user?.name}</button></TD>
                 <TD>{m.role.name}</TD>
                 {isCashier ? <TD>{cashierRoleLabel(m.cashier_role)}</TD> : null}
                 <TD><Badge variant={m.status === "active" ? "success" : "neutral"}>{m.status}</Badge></TD>
@@ -108,7 +110,7 @@ export function StaffList({ staffType, title, description, icon }: { staffType: 
           <TBody>
             {list.data?.length ? list.data.map((m) => (
               <TR key={m.id}>
-                <TD className="font-medium">{m.user?.name}</TD>
+                <TD><button type="button" className="font-medium text-primary hover:underline" onClick={() => setView(m)}>{m.user?.name}</button></TD>
                 <TD className="text-fg-secondary">{m.user?.phone ?? m.user?.email ?? "-"}</TD>
                 <TD>
                   <Select className="h-8 w-auto text-xs" value={m.role.id} disabled={m.role.system_key === "owner" || m.status !== "active"} onChange={(e) => roleM.mutate({ id: m.id, role_id: e.target.value })} aria-label={`Role for ${m.user?.name ?? "member"}`}>
@@ -161,6 +163,7 @@ export function StaffList({ staffType, title, description, icon }: { staffType: 
         <Field label="New 4-digit PIN"><Input inputMode="numeric" maxLength={4} className="text-center text-2xl tracking-[0.5em]" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))} autoFocus /></Field>
       </Dialog>
       <ConfirmDialog open={!!deact} onClose={() => setDeact(null)} onConfirm={() => deact && deactM.mutate(deact.id, { onSuccess: () => setDeact(null) })} title={`Deactivate ${deact?.user?.name}?`} description="They are blocked on every till at the next sync. Their past orders stay." confirmLabel="Deactivate" destructive loading={deactM.isPending} />
+      <StaffDetailsDialog member={view} staffType={staffType} onClose={() => setView(null)} />
     </>
   );
 }

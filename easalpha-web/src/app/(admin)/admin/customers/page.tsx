@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { CustomerDetailsDialog } from "@/components/admin/detail-views";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Users, Plus, Upload, Check, UserX, UserCheck } from "lucide-react";
 import { useCan } from "@/store/auth";
@@ -42,6 +43,7 @@ export default function CustomersPage() {
   const today = useBusinessToday();
   const qc = useQueryClient();
   const [q, setQ] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
   const dq = useDebounced(q);
   const [group, setGroup] = useState("");
   const [status, setStatus] = useState<StatusTab>("");
@@ -119,7 +121,7 @@ export default function CustomersPage() {
               <TR key={c.id}>
                 <TD className="font-mono text-xs text-fg-secondary">{c.khata_no ?? "-"}</TD>
                 <TD className="whitespace-nowrap">
-                  <Link href={`/admin/customers/${c.id}`} className="font-medium text-primary hover:underline">{c.name}</Link>{c.is_walk_in ? <Badge className="ml-2">walk-in</Badge> : null}
+                  <button type="button" className="font-medium text-primary hover:underline" onClick={() => setOpenId(c.id)}>{c.name}</button>{c.is_walk_in ? <Badge className="ml-2">walk-in</Badge> : null}
                   {c.member_no ? <span className="ml-2 text-xs text-fg-muted">Roll {c.member_no}</span> : null}
                   {c.room ? <span className="ml-2 text-xs text-fg-muted">Room {c.room}</span> : null}
                 </TD>
@@ -192,6 +194,7 @@ export default function CustomersPage() {
         ) : null}
       </Dialog>
       {dialog}
+      <CustomerDetailsDialog customerId={openId} onClose={() => setOpenId(null)} />
     </>
   );
 }

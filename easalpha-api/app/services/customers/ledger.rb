@@ -82,9 +82,12 @@ module Customers
     end
 
     def payments(ids, from, to)
-      dated(account_payments(ids), :business_day, from, to).preload(:payment_method).map do |cp|
+      rows = dated(account_payments(ids), :business_day, from, to).preload(:payment_method).to_a
+      names = Membership.unscoped.includes(:user).where(id: rows.map(&:collected_by_membership_id).compact.uniq).to_h { |m| [ m.id, m.user&.name ] }
+      rows.map do |cp|
         [ cp.customer_id, { at: cp.received_at, date: cp.business_day, kind: cp.direction == "received" ? "payment" : "paid_out", amount_minor: cp.direction == "received" ? -cp.amount_minor : cp.amount_minor,
-                            number: cp.number, method: cp.payment_method&.code, method_name: cp.payment_method&.name, reference: cp.reference, business_day: cp.business_day, ref: cp.id } ]
+                            number: cp.number, method: cp.payment_method&.code, method_name: cp.payment_method&.name, reference: cp.reference, business_day: cp.business_day, ref: cp.id,
+                            collected_by: names[cp.collected_by_membership_id] } ]
       end
     end
 

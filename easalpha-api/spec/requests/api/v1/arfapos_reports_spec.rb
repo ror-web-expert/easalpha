@@ -87,7 +87,7 @@ RSpec.describe "ARFAPOS reports", type: :request do
     expect(json[:still_unpaid_orders]).to eq(2)
 
     get "/api/v1/reports/arfapos/customer_ledger", headers: headers
-    expect(json[:cards][:unpaid_orders]).to eq(2)
+    expect(json[:cards][:unpaid_orders]).to eq(0) # the two open orders have no customer account, so the ledger does not list them
 
     get "/api/v1/reports/arfapos/operations?#{range}", headers: headers
     expect(json[:cards][:cancelled]).to eq(1)
@@ -113,6 +113,18 @@ RSpec.describe "ARFAPOS reports", type: :request do
 
     get "/api/v1/reports/arfapos/regular_discounts?#{range}", headers: headers
     expect(json[:cards][:rewards]).to eq(0)
+
+    get "/api/v1/reports/arfapos/order_taker_daily?day=#{day}", headers: headers
+    expect(json[:cards][:orders]).to eq(5) # every order placed that day except the voided one; open ones count under account
+    expect(json[:rows].sum { |r| r[:orders] }).to eq(5)
+    expect(json[:rows].sum { |r| r[:methods].values.sum }).to eq(revenue)
+    expect(json[:method_codes]).to include("cash")
+
+    get "/api/v1/reports/arfapos/products?#{range}", headers: headers
+    expect(json[:products].first).to include(:cogs_minor, :profit_minor, :margin_percent)
+
+    get "/api/v1/reports/arfapos/customer_ledger", headers: headers
+    expect(json[:unpaid].first).to include(:phone, :days_overdue) if json[:unpaid].any?
 
     get "/api/v1/reports/arfapos/nope?#{range}", headers: headers
     expect(response).to have_http_status(:not_found)

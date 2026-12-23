@@ -14,6 +14,14 @@ export type StatTone = "primary" | "success" | "danger" | "warning" | "info" | "
  *  specific rules ("voided orders", "paid to suppliers") sit above the general ones ("orders", "paid"). The icons
  *  follow the dashboard's: Wallet for sales, ReceiptText for orders, PiggyBank for what is owed, Banknote for spend. */
 const RULES: [RegExp, LucideIcon, StatTone][] = [
+  // ARFAPOS detail views: stock card, rider details, cashier popup (24 Dec 2026)
+  [/^opening$/i, ArrowDownToLine, "neutral"],
+  [/^in$/i, ArrowDownToLine, "success"],
+  [/^out$/i, ArrowUpFromLine, "warning"],
+  [/^closing$/i, Boxes, "info"],
+  [/^open$/i, Hourglass, "warning"],
+  [/completion rate/i, Gauge, "success"],
+  [/sessions$/i, Clock, "info"],
   // ARFAPOS report tiles (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md)
   [/net impact/i, Scale, "primary"],
   [/most active/i, Flame, "info"],

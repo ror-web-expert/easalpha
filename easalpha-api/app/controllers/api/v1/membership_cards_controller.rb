@@ -45,12 +45,12 @@ module Api
         scope = scope.where(customer_id: Customer.lookup(params[:q]).select(:id)).or(scope.where("membership_cards.number ILIKE ?", "%#{params[:q].to_s.strip}%")) if params[:q].present?
         today = Date.current
         scope = case params[:state].presence || "live"
-                when "live" then scope.where(status: "live").where("expires_on IS NULL OR expires_on >= ?", today)
-                when "expiring" then scope.where(status: "live").where(expires_on: today..(today + 30))
-                when "expired" then scope.where(status: "live").where("expires_on < ?", today)
-                when "suspended", "cancelled" then scope.where(status: params[:state])
-                else scope
-                end
+        when "live" then scope.where(status: "live").where("expires_on IS NULL OR expires_on >= ?", today)
+        when "expiring" then scope.where(status: "live").where(expires_on: today..(today + 30))
+        when "expired" then scope.where(status: "live").where("expires_on < ?", today)
+        when "suspended", "cancelled" then scope.where(status: params[:state])
+        else scope
+        end
         rows, cursor = paginate(scope)
         render_page(rows, cursor) { |c| MarketingSerializers.membership_card(c) }
       end

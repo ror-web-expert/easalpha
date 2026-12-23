@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
+import { StockCardDrawer } from "@/components/admin/detail-views";
 import { Package, Plus, Upload, Pencil, Archive } from "lucide-react";
 import { api } from "@/lib/api";
 import type { StockItem } from "@/lib/types";
@@ -16,6 +17,7 @@ import { Badge, Button, Checkbox, ConfirmDialog, EmptyRow, Loading, Select, Swit
 
 export default function StockItemsPage() {
   const [q, setQ] = useState("");
+  const [card, setCard] = useState<StockItem | null>(null);
   const dq = useDebounced(q);
   const [category, setCategory] = useState("");
   const [low, setLow] = useState(false);
@@ -50,7 +52,7 @@ export default function StockItemsPage() {
               const pending = toggleActive.isPending && toggleActive.variables?.id === i.id;
               return (
                 <TR key={i.id} className={i.active === false ? "opacity-60" : ""}>
-                  <TD><Link href={`/admin/inventory/items/${i.id}`} className="font-medium text-primary hover:underline">{i.name}</Link>{i.name_ur ? <span className="ml-2 text-fg-muted">{i.name_ur}</span> : null}</TD>
+                  <TD><button type="button" className="font-medium text-primary hover:underline" onClick={() => setCard(i)}>{i.name}</button>{i.name_ur ? <span className="ml-2 text-fg-muted">{i.name_ur}</span> : null}</TD>
                   <TD className="whitespace-nowrap font-mono text-xs text-fg-secondary">{i.sku ?? "-"}</TD>
                   <TD className="text-fg-secondary">{i.purchase_category ?? i.category ?? "-"}</TD>
                   <TD className="text-fg-secondary">{code}{i.purchase_unit ? <span className="text-fg-muted"> · buy in {i.purchase_unit.code}</span> : null}</TD>
@@ -73,6 +75,7 @@ export default function StockItemsPage() {
       <LoadMore cursor={list.nextCursor} onLoad={() => list.fetchNextPage()} loading={list.isFetchingNextPage} />
       <InventoryItemDialog item={editing} onClose={() => setEditing(null)} />
       <ConfirmDialog open={!!archiving} onClose={() => setArchiving(null)} onConfirm={() => archiving && remove.mutate(archiving.id, { onSuccess: () => setArchiving(null) })} title={`Archive ${archiving?.name ?? "item"}?`} description="Its stock must be zero in every section first. Past documents and ledger rows keep it. To hide an item while keeping its stock, switch it to inactive instead." confirmLabel="Archive" destructive loading={remove.isPending} />
+      <StockCardDrawer item={card} onClose={() => setCard(null)} />
     </>
   );
 }

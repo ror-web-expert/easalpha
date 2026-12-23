@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Package, Boxes } from "lucide-react";
+import { Package, Boxes, FileDown } from "lucide-react";
+import { exportTablePdf } from "@/lib/pdf";
 import type { ArfaProductRow, ArfaProducts } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
@@ -87,12 +88,22 @@ export default function ProductsDealsPage() {
           </TBody>
         </Table>
       </Card>
-      <Dialog open={!!inventory} onClose={() => setInventory(null)} title={inventory?.name ?? ""} description={inventory ? `Stock used by ${inventory.quantity} sold in the period` : ""} size="md" footer={<Button variant="secondary" onClick={() => setInventory(null)}>Close</Button>}>
+      <Dialog open={!!inventory} onClose={() => setInventory(null)} title={inventory?.name ?? ""} description={inventory ? `Stock used by ${inventory.quantity} sold in the period` : ""} size="lg" footer={<><Button variant="secondary" onClick={() => inventory && exportTablePdf({ title: `${inventory.name} - inventory`, subtitle: `Qty sold ${inventory.quantity} · Orders ${inventory.orders} · Revenue ${formatMoney(inventory.revenue_minor)} · COGS ${inventory.cogs_minor != null ? formatMoney(inventory.cogs_minor) : "-"} · Profit ${inventory.profit_minor != null ? formatMoney(inventory.profit_minor) : "-"} · Margin ${inventory.margin_percent != null ? `${inventory.margin_percent}%` : "-"}`, columns: [{ header: "Stock item", key: "item" }, { header: "Per unit", key: "per" }, { header: "Used", key: "used" }], rows: inventory.inventory.map((x) => ({ item: x.item, per: `${x.per_unit} ${x.unit ?? ""}`, used: `${x.used} ${x.unit ?? ""}` })), filename: `inventory-${inventory.name}` })}><FileDown className="h-4 w-4" /> PDF</Button><Button variant="secondary" onClick={() => setInventory(null)}>Close</Button></>}>
         {inventory ? (
+          <>
+          <Cards>
+            <SummaryCard size="compact" label="Qty Sold" value={inventory.quantity} />
+            <SummaryCard size="compact" label="Orders" value={inventory.orders} />
+            <SummaryCard size="compact" label="Revenue" value={formatMoney(inventory.revenue_minor)} tone="success" />
+            <SummaryCard size="compact" label="COGS" value={inventory.cogs_minor != null ? formatMoney(inventory.cogs_minor) : "-"} tone="warning" />
+            <SummaryCard size="compact" label="Profit" value={inventory.profit_minor != null ? formatMoney(inventory.profit_minor) : "-"} tone={inventory.profit_minor != null && inventory.profit_minor < 0 ? "danger" : "success"} />
+            <SummaryCard size="compact" label="Margin" value={inventory.margin_percent != null ? `${inventory.margin_percent}%` : "-"} tone="info" />
+          </Cards>
           <Table>
             <THead><tr><TH>STOCK ITEM</TH><TH right>PER UNIT</TH><TH right>USED</TH></tr></THead>
             <TBody>{inventory.inventory.map((x) => <TR key={x.item}><TD className="font-medium">{x.item}</TD><TD right className="text-fg-secondary">{x.per_unit} {x.unit ?? ""}</TD><TD right className="font-medium">{x.used} {x.unit ?? ""}</TD></TR>)}</TBody>
           </Table>
+          </>
         ) : null}
       </Dialog>
     </ReportShell>

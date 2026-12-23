@@ -78,11 +78,11 @@ module Api
       ARFAPOS = %w[sales grand_detail financial products categories order_takers cashiers cashier_till_extras customer_ledger operations order_changes riders vouchers loyalty regular_discounts].freeze
       def arfapos
         name = params[:report].to_s
-        raise Api::Errors::NotFound.new("report.unknown", "No such report") unless ARFAPOS.include?(name) || %w[calendar_extras calendar_day].include?(name)
+        raise Api::Errors::NotFound.new("report.unknown", "No such report") unless ARFAPOS.include?(name) || %w[calendar_extras calendar_day order_taker_daily].include?(name)
         args = { branch: current_branch }
-        args.merge!(from: @from, to: @to) unless %w[customer_ledger calendar_extras calendar_day].include?(name)
+        args.merge!(from: @from, to: @to) unless %w[customer_ledger calendar_extras calendar_day order_taker_daily].include?(name)
         args[:month] = params[:month].present? ? Date.parse("#{params[:month]}-01") : current_branch.business_day_for(Time.current).beginning_of_month if name == "calendar_extras"
-        args[:day] = params[:day].present? ? Date.parse(params[:day].to_s) : current_branch.business_day_for(Time.current) if name == "calendar_day"
+        args[:day] = params[:day].present? ? Date.parse(params[:day].to_s) : current_branch.business_day_for(Time.current) if %w[calendar_day order_taker_daily].include?(name)
         p = params.permit(:order_taker, :cashier, :category, :q, :staff, :order_type, :event, :rider_id, :status, :kind, :batch_id, :movement, :tier_id).to_h.symbolize_keys
         allowed = Reports::Arfapos.method(name).parameters.filter_map { |kind, key| key if kind == :key }
         render json: Reports::Arfapos.public_send(name, **args, **p.slice(*allowed))
