@@ -82,6 +82,8 @@ RSpec.describe "ARFAPOS reports", type: :request do
     get "/api/v1/reports/arfapos/cashiers?#{range}", headers: headers
     expect(json[:cards][:sales_minor]).to eq(revenue)
     expect(json[:rows].first[:rank]).to eq(1)
+    expect(json[:sessions_by_day]).to be_an(Array) # one row per day of the range, never the bare counts hash
+    expect(json[:sessions_by_day]).to all(include(:date, :sessions))
 
     get "/api/v1/reports/arfapos/cashier_till_extras?#{range}", headers: headers
     expect(json[:still_unpaid_orders]).to eq(2)

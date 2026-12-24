@@ -17,15 +17,17 @@ import { Badge, Button, EmptyRow, Table, TBody, TD, TH, THead, TR } from "@/comp
 
 export interface ReportFile { name: string; title: string; subtitle?: string; columns: PdfColumn[]; rows: Record<string, unknown>[]; footer?: string[]; landscape?: boolean }
 
-/** Refresh | CSV | PDF (each optional) followed by the page's own extras. Labels are the spec's. */
+/** Refresh | CSV | PDF followed by the page's own extras. Every report that offers CSV offers the same rows as a PDF;
+ *  `pdf` only needs passing when the PDF differs, and `pdf={null}` shows the button disabled. */
 export function ReportButtons({ onRefresh, refreshing, csv, pdf, children }: { onRefresh?: () => void; refreshing?: boolean; csv?: ReportFile | null; pdf?: ReportFile | null; children?: React.ReactNode }) {
+  const pdfFile = pdf === undefined ? csv : pdf;
   const save = (f: ReportFile) => downloadCsv(`${f.name}.csv`, f.columns as CsvColumn[], f.rows);
   const print = (f: ReportFile) => exportTablePdf({ title: f.title, subtitle: f.subtitle, columns: f.columns, rows: f.rows, footer: f.footer, filename: `${f.name}.pdf`, landscape: f.landscape ?? f.columns.length > 6 });
   return (
     <>
       {onRefresh ? <Button variant="outline" onClick={onRefresh} loading={refreshing}><RefreshCw className="h-4 w-4" /> Refresh</Button> : null}
       {csv !== undefined ? <Button variant="success-outline" onClick={() => csv && save(csv)} disabled={!csv?.rows.length}><FileSpreadsheet className="h-4 w-4" /> CSV</Button> : null}
-      {pdf !== undefined ? <Button variant="danger-outline" onClick={() => pdf && print(pdf)} disabled={!pdf?.rows.length}><FileDown className="h-4 w-4" /> PDF</Button> : null}
+      {pdfFile !== undefined ? <Button variant="danger-outline" onClick={() => pdfFile && print(pdfFile)} disabled={!pdfFile?.rows.length}><FileDown className="h-4 w-4" /> PDF</Button> : null}
       {children}
     </>
   );

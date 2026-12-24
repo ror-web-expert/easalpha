@@ -3,10 +3,11 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { BarChart3, Download } from "lucide-react";
+import { BarChart3, Download, FileDown } from "lucide-react";
 import { api } from "@/lib/api";
 import type { CanteenSummary, CanteenWorkersReport, MealClaim } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
+import { exportTablePdf, rangeLabel, type PdfColumn } from "@/lib/pdf";
 import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
 import { Cards, DateRangePicker, FilterBar, PageHeader, type DateRange } from "@/components/admin/page";
 import { noAccessFor, RequirePermission } from "@/components/admin/no-access";
@@ -36,15 +37,25 @@ function Reports() {
   const workers = useQuery({ queryKey: ["canteen_workers_report", range], queryFn: () => api<CanteenWorkersReport>("/canteen/reports/workers", { query: { from: range.from, to: range.to } }), enabled: view === "workers" });
   const detail = useQuery({ queryKey: ["canteen_worker_detail", worker, range], queryFn: () => api<{ employee: { id: string; name: string; department: string | null }; claims: MealClaim[]; meals: number; worker_minor: number }>(`/canteen/workers/${worker}`, { query: { from: range.from, to: range.to } }), enabled: !!worker });
   const totals = view === "workers" ? workers.data?.totals : summary.data?.totals;
-  const exportCsv = () => {
-    if (view === "workers" && workers.data) csvDownload(`canteen-workers-${range.from}-${range.to}.csv`, ["Worker", "Department", "Meals", "Worker share", "Company share", "Last meal"], workers.data.rows.map((r) => [r.name, r.department, r.meals, r.worker_minor / 100, r.company_minor / 100, r.last_meal_at]));
-    else if (summary.data) csvDownload(`canteen-${view}-${range.from}-${range.to}.csv`, [view, "Meals", "Served", "Planned", "Workers", "Worker share", "Company share", "Total"], summary.data.rows.map((r) => [view === "day" ? formatDate(r.key) : r.key, r.meals, r.served, r.planned, r.workers, r.worker_minor / 100, r.company_minor / 100, r.total_minor / 100]));
+  // One table for both files: the CSV carries plain numbers, the PDF the same rows with money written out.
+  const sheet = (money: (minor: number) => string | number): { name: string; header: string[]; rows: (string | number | null | undefined)[][] } | null => {
+    if (view === "workers") return workers.data ? { name: `canteen-workers-${range.from}-${range.to}`, header: ["Worker", "Department", "Meals", "Worker share", "Company share", "Last meal"], rows: workers.data.rows.map((r) => [r.name, r.department, r.meals, money(r.worker_minor), money(r.company_minor), r.last_meal_at]) } : null;
+    return summary.data ? { name: `canteen-${view}-${range.from}-${range.to}`, header: [VIEWS.find((v) => v.value === view)?.label.replace(/^By /, "").replace(/^./, (c) => c.toUpperCase()) ?? view, "Meals", "Served", "Planned", "Workers", "Worker share", "Company share", "Total"], rows: summary.data.rows.map((r) => [view === "day" ? formatDate(r.key) : r.key, r.meals, r.served, r.planned, r.workers, money(r.worker_minor), money(r.company_minor), money(r.total_minor)]) } : null;
   };
+  const exportCsv = () => { const f = sheet((m) => m / 100); if (f) csvDownload(`${f.name}.csv`, f.header, f.rows); };
+  const exportPdf = () => {
+    const f = sheet(formatMoney);
+    if (!f) return;
+    const columns: PdfColumn[] = f.header.map((h, i) => ({ header: h, key: `c${i}`, align: i >= (view === "workers" ? 2 : 1) && !(view === "workers" && i === 5) ? "right" : "left" }));
+    exportTablePdf({ title: `Canteen reports: ${VIEWS.find((v) => v.value === view)?.label ?? view}`, subtitle: rangeLabel(range.from, range.to), columns, filename: `${f.name}.pdf`, landscape: true,
+      rows: f.rows.map((r) => Object.fromEntries(r.map((v, i) => [`c${i}`, view === "workers" && i === 5 && v ? formatDateTime(String(v)) : v]))) });
+  };
+  const hasRows = !!(view === "workers" ? workers.data?.rows.length : summary.data?.rows.length);
   const denied = noAccessFor(summary.error, workers.error);
   if (denied) return denied;
   return (
     <>
-      <PageHeader icon={BarChart3} title="Canteen reports" description="Meals and money over any range: a day, a week, a month. The worker share is what goes on accounts and comes off payroll; the company share is the subsidy." actions={<Button variant="secondary" onClick={exportCsv}><Download className="h-4 w-4" /> CSV</Button>} />
+      <PageHeader icon={BarChart3} title="Canteen reports" description="Meals and money over any range: a day, a week, a month. The worker share is what goes on accounts and comes off payroll; the company share is the subsidy." actions={<><Button variant="success-outline" onClick={exportCsv} disabled={!hasRows}><Download className="h-4 w-4" /> CSV</Button><Button variant="danger-outline" onClick={exportPdf} disabled={!hasRows}><FileDown className="h-4 w-4" /> PDF</Button></>} />
       <FilterBar><DateRangePicker value={range} onChange={setRange} /></FilterBar>
       <Tabs value={view} onChange={setView} items={VIEWS} className="mb-4" />
       {totals ? (

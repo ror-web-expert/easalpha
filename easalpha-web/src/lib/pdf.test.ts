@@ -1,6 +1,6 @@
 import { writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { exportTablePdf, layoutFooter, pdfSafe, rangeLabel, slugify } from "@/lib/pdf";
+import { exportTablePdf, layoutFooter, pdfSafe, rangeLabel, keepTogether, slugify, splitFigure, summaryItems } from "@/lib/pdf";
 import { useAuthStore } from "@/store/auth";
 import type { Session } from "@/lib/types";
 
@@ -42,6 +42,25 @@ describe("layoutFooter", () => {
   });
   it("stays on the table's page when there is room", () => {
     expect(layoutFooter(["a", "b"], wrap, { top: 100, pageHeight: 842 }).every((p) => p.page === 0)).toBe(true);
+  });
+});
+
+describe("keepTogether", () => {
+  it("joins money and short dates with a no-break space", () => {
+    expect(keepTogether("Rs 78,403")).toBe("Rs\u00a078,403");
+    expect(keepTogether("-Rs 200 on 13 Oct 2026, 1:00 pm")).toBe("-Rs\u00a0200 on 13\u00a0Oct\u00a02026, 1:00 pm");
+    expect(keepTogether("Chicken Rs")).toBe("Chicken Rs");
+  });
+});
+
+describe("summary figures", () => {
+  it("splits totals lines into one figure each, with label and value", () => {
+    expect(summaryItems(["Sales Rs 5  |  Net Rs 4", "Opening Rs 1 · Balance Rs 2 to receive"])).toEqual(["Sales Rs 5", "Net Rs 4", "Opening Rs 1", "Balance Rs 2 to receive"]);
+    expect(splitFigure("Sales Rs 5,000")).toEqual({ label: "Sales", value: "Rs 5,000" });
+    expect(splitFigure("Held on 4 Dec 2026: Rs 0")).toEqual({ label: "Held on 4 Dec 2026", value: "Rs 0" });
+    expect(splitFigure("45 orders (40 paid)")).toEqual({ label: "Orders (40 paid)", value: "45" });
+    expect(splitFigure("Ratio 12.5%")).toEqual({ label: "Ratio", value: "12.5%" });
+    expect(splitFigure("Nothing to show")).toEqual({ label: "", value: "Nothing to show" });
   });
 });
 

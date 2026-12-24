@@ -194,7 +194,7 @@ module Reports
       { from: from, to: to,
         cards: { staff: Membership.active.count, active: list.count { |r| r[:orders].positive? || r[:sessions].positive? }, sales_minor: total_sales, orders: total_orders, avg_order_minor: total_orders.zero? ? 0 : total_sales / total_orders },
         efficiency: list.select { |r| r[:orders_per_hour] }.sort_by { |r| -r[:orders_per_hour] }.first(10).map { |r| { name: r[:name], orders_per_hour: r[:orders_per_hour] } },
-        sessions_by_day: (from..to).map { |d| { date: d, sessions: 0 } }.each_with_object(shifts.group(:business_day).count) { |row, counts| row[:sessions] = counts[row[:date]].to_i },
+        sessions_by_day: shifts.group(:business_day).count.then { |counts| (from..to).map { |d| { date: d, sessions: counts[d].to_i } } },
         rows: list }
     end
 
