@@ -71,22 +71,22 @@ export const SETUP_SECTIONS: GuideSection[] = [
   },
   {
     id: "menu", title: "Menu: categories and products",
-    open: [{ label: "Products → Categories", href: "/admin/products/categories" }, { label: "Products → Catalog", href: "/admin/products/catalog" }],
+    open: [{ label: "Products → Categories", href: "/admin/products/categories" }, { label: "Products → Product Catalog", href: "/admin/products/catalog" }],
     steps: [
       "Open Products → Categories and add your categories (Burgers, BBQ, Drinks...).",
-      "Open Products → Catalog and press New product: name, category, price, picture, tax.",
+      "Open Products → Product Catalog and press Add Product: name, category, price, picture, tax.",
       "Add variants (Small / Large) and modifiers on the same form.",
-      "In a hurry? Menu tools on the Catalog loads a sample menu you can edit.",
+      "In a hurry? While the catalog is empty it offers Load the sample menu, which you can then edit.",
     ],
-    img: "catalog", alt: "Catalog with products in a grid",
+    img: "catalog", alt: "Product Catalog with products in a grid",
   },
   {
     id: "modifiers", title: "Modifier groups and deals",
-    open: [{ label: "Products → Modifier groups", href: "/admin/products/modifier-groups" }, { label: "Products → Deals", href: "/admin/products/deals" }],
+    open: [{ label: "Products → Modifier groups", href: "/admin/products/modifier-groups" }, { label: "Products → Deals & Offers", href: "/admin/products/deals" }],
     steps: [
       "Open Products → Modifier groups: make groups like Toppings or Spice level, with each choice's price.",
       "Attach a group to products from the product form.",
-      "Open Products → Deals for bundles (1 burger + 1 drink) at one price.",
+      "Open Products → Deals & Offers for bundles (1 burger + 1 drink) at one price.",
     ],
     img: "modifiers", alt: "Modifier groups screen",
   },
@@ -112,20 +112,20 @@ export const SETUP_SECTIONS: GuideSection[] = [
   },
   {
     id: "staff", title: "Staff, roles and PINs",
-    open: [{ label: "Staff → Admin Staff", href: "/admin/staff/admin-staff" }, { label: "Staff → Cashiers", href: "/admin/staff/cashiers" }, { label: "Staff → Order Takers", href: "/admin/staff/order-takers" }],
+    open: [{ label: "Staff → Admin Staff", href: "/admin/staff/admin-staff" }, { label: "Staff → Cashiers Management", href: "/admin/staff/cashiers" }, { label: "Staff → Order Takers", href: "/admin/staff/order-takers" }],
     steps: [
       "Open Staff → Admin Staff to add managers: email, role and the permissions you tick.",
-      "Open Staff → Cashiers to add till staff - each gets a 4-digit PIN for the till.",
+      "Open Staff → Cashiers Management and press Add Cashier to add till staff - each gets a 4-digit PIN for the till.",
       "Open Staff → Order Takers to add waiters; orders and commissions can be tracked by waiter.",
       "A forgotten PIN is reset on the same screen.",
     ],
-    img: "cashiers", alt: "Cashiers with PINs",
+    img: "cashiers", alt: "Cashiers Management with PINs",
   },
   {
     id: "tables", title: "Tables and kitchen stations",
     open: [{ label: "Tables", href: "/admin/tables" }, { label: "Products → Stations", href: "/admin/products/stations" }],
     steps: [
-      "Open Tables: add floors, then tables, or press Auto arrange. Drag tables to match your room.",
+      "Open Tables: press Floor to add floors and Add Table for tables. On the Floor plan tab, Auto arrange lines them up. Drag tables to match your room.",
       "Open Products → Stations if your kitchen has sections (Grill, Fryer, Drinks) - each station gets its own tickets on the kitchen screen.",
       "Point each product at its station on the product form.",
     ],
@@ -164,7 +164,7 @@ export const SETUP_SECTIONS: GuideSection[] = [
   },
   {
     id: "khata", title: "Customers and khata (credit)",
-    open: [{ label: "Customers", href: "/admin/customers" }, { label: "Customers → Monthly Bills", href: "/admin/customers/bills" }],
+    open: [{ label: "Customers → Customers", href: "/admin/customers" }, { label: "Customers → Monthly Bills", href: "/admin/customers/bills" }],
     steps: [
       "Open Customers and add people with a phone number and a credit limit.",
       "On the till, pay an order with the Khata method - it goes on that customer's account. One bill can even be split across several accounts.",
@@ -186,9 +186,9 @@ export const SETUP_SECTIONS: GuideSection[] = [
   },
   {
     id: "whatsapp", title: "WhatsApp receipts and bills",
-    open: [{ label: "Settings → WhatsApp", href: "/admin/settings/whatsapp" }],
+    open: [{ label: "Settings → WhatsApp Settings", href: "/admin/settings/whatsapp" }],
     steps: [
-      "Open Settings → WhatsApp and scan the QR code with the business phone to link it.",
+      "Open Settings → WhatsApp Settings. On the Connection tab press Start pairing and scan the QR code with the business phone.",
       "Turn on the master switch, and auto-send if receipts should go out by themselves.",
       "Templates holds the message texts; Send Logs shows every message and its status.",
     ],
@@ -198,7 +198,7 @@ export const SETUP_SECTIONS: GuideSection[] = [
     id: "online", title: "Online ordering and QR at tables",
     open: [{ label: "Settings → Website Config", href: "/admin/settings/website" }, { label: "Settings → QR ordering", href: "/admin/settings/qr" }],
     steps: [
-      "Open Settings → Website Config: fill your storefront pages and press Publish. Customers order at easalpha.com/store/your-name.",
+      "Open Settings → Website Config: fill each section, press Save Changes, then switch Published on. Customers order at easalpha.com/store/your-name.",
       "Open Settings → QR ordering to let guests order from a code on the table.",
       "Every online and QR order waits in Orders → Online & QR orders for a cashier to accept.",
     ],
@@ -208,15 +208,15 @@ export const SETUP_SECTIONS: GuideSection[] = [
     id: "extras", title: "Worth a look later",
     open: [
       { label: "Settings → Loyalty Points", href: "/admin/settings/loyalty-points" },
-      { label: "Reports", href: "/admin/reports" },
-      { label: "Settings → Plan", href: "/admin/settings/plan" },
+      { label: "Reports → Business Overview", href: "/admin/reports" },
+      { label: "Settings → Plan & Billing", href: "/admin/settings/plan" },
     ],
     steps: [
       "Discounts, vouchers and loyalty points: Settings → Regular Discounts, Vouchers, Loyalty Points.",
       "Canteen meal plans (schools, offices, hostels): the Canteen menu, after its module is on.",
       "Salaries and wages: the Payroll menu. Delivery riders and zones: the Riders menu.",
       "Every report is under Reports, each with CSV and PDF buttons.",
-      "Your plan, trial and invoices: Settings → Plan.",
+      "Your plan, trial and invoices: Settings → Plan & Billing.",
     ],
     img: "reports", alt: "Reports list",
   },
