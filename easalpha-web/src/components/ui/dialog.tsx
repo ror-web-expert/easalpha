@@ -40,7 +40,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
       <div ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined} aria-describedby={description ? descriptionId : undefined}
         className={cn("animate-in flex max-h-[95vh] w-full flex-col rounded-t-[28px] bg-high shadow-[var(--shadow-pop)] outline-none sm:rounded-[28px]", banded ? "overflow-hidden" : "border-t-[3px] border-t-cta", sizes[size], className)}>
         {banded && (title || description) ? (
-          <div className={cn("flex items-center gap-3.5 border-b-[3px] px-6 py-4 text-white", tone === "danger" ? "border-b-danger bg-[linear-gradient(135deg,#7f1d1d,#b91c1c)]" : "border-b-cta bg-[linear-gradient(135deg,var(--pos-bar),var(--primary-hover))]")}>
+          <div className={cn("flex items-center gap-3.5 border-b-[3px] px-6 py-4 text-white", tone === "danger" ? "border-b-danger bg-[linear-gradient(135deg,#7f1d1d,#b91c1c)]" : "border-b-cta bg-[image:var(--band)]")}>
             {icon ? <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/15 text-white">{icon}</span> : null}
             <div className="min-w-0 flex-1">
               {title ? <h2 id={titleId} className="text-[22px] font-bold leading-7 text-white">{title}</h2> : null}

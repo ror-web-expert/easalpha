@@ -48,6 +48,8 @@
   /* POS surfaces (review 2.3): top bar, the product area (--bg-page), the cart panel and the product tiles. In light
      mode the panel and tiles are white on the grey page; dark mode below gives each its own level. */
   --pos-bar: #10294d; --pos-panel: #ffffff; --pos-tile: #ffffff; --pos-media-filter: none;
+  /* the band on page headers, hero tiles, dialogs and drawers: navy into teal (owner's pick, 24 Dec 2026) */
+  --band: linear-gradient(135deg, #0b1f3a, #0f766e);
   /* shape and elevation */
   --radius: 8px; --radius-lg: 12px;
   --shadow-card: 0 1px 2px rgba(11, 31, 58, 0.05), 0 2px 6px rgba(11, 31, 58, 0.04);
@@ -265,3 +267,12 @@ select.appearance-none {
   .print-area img { max-width: 100%; }
   .no-print { display: none !important; }
 }
+
+/* Page header band (components/admin/page.tsx): text-only controls and loose text read white on the band; filled
+   buttons, inputs and badges keep their own colours. */
+.page-band [data-variant="ghost"], .page-band [data-variant="link"] { color: #fff; }
+.page-band [data-variant="ghost"]:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.page-band .band-actions > :is(span, label, p, a):not([class*="bg-"]):not([data-variant]) { color: #fff; }
+.page-band .band-actions > :is(span, label, p) :is(.text-fg-muted, .text-fg-secondary, .text-heading) { color: rgba(255, 255, 255, 0.85); }
+.page-band [data-variant="outline"]:not(:hover) { background: #fff; border-color: #fff; }
+.page-band button:disabled { opacity: 0.6; }

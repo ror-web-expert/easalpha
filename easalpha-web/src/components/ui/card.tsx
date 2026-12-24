@@ -28,7 +28,7 @@ export function SummaryCard({ label, value, sub, icon, tone, className, size = "
   // a finance total; the chip goes frosted so the icon still reads.
   return (
     <Card className={cn("flex items-start justify-between gap-3 transition-[transform,box-shadow] hover:-translate-y-px hover:shadow-[var(--elev-1)]", compact ? "p-3.5" : large || hero ? "p-6" : "p-5",
-      hero && "relative overflow-hidden border-transparent bg-[linear-gradient(135deg,var(--pos-bar),var(--primary-hover))] text-white", className)}>
+      hero && "relative overflow-hidden border-transparent bg-[image:var(--band)] text-white", className)}>
       {hero ? <span aria-hidden className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-white/10" /> : null}
       <div className="relative min-w-0">
         <div className={cn("font-semibold uppercase leading-4 tracking-[0.04em]", hero ? "text-white/70" : "text-fg-muted", compact ? "text-[11px]" : "text-[12px]")}>{label}</div>

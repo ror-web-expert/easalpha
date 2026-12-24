@@ -44,7 +44,7 @@ export function Sheet({ open, onClose, title, description, children, footer, sid
         )}
       >
         {/* The till's navy band (24 Dec 2026): title and description over a gradient with an orange rule, as on Dialog. */}
-        <div className="flex items-center gap-3.5 border-b-[3px] border-b-cta bg-[linear-gradient(135deg,var(--pos-bar),var(--primary-hover))] px-6 py-4 text-white">
+        <div className="flex items-center gap-3.5 border-b-[3px] border-b-cta bg-[image:var(--band)] px-6 py-4 text-white">
           {icon ? <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-white/15 text-white">{icon}</span> : null}
           <div className="min-w-0 flex-1">
             {title ? <h2 id={titleId} className="text-[22px] font-bold leading-7 text-white">{title}</h2> : null}

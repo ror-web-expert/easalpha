@@ -42,7 +42,7 @@ const button = cva(
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof button> { loading?: boolean }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ className, variant, size, loading, children, disabled, type = "button", ...props }, ref) => (
-  <button ref={ref} type={type} className={cn(button({ variant, size }), className)} disabled={disabled || loading} {...props}>
+  <button ref={ref} type={type} data-variant={variant ?? "primary"} className={cn(button({ variant, size }), className)} disabled={disabled || loading} {...props}>
     {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
     {children}
   </button>

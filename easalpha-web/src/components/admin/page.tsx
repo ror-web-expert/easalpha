@@ -15,22 +15,24 @@ export function PageHeader({ icon: Icon, title, description, actions, meta, clas
   return (
     // Review 30 Oct 2026: the text block grows and wraps (flex-1 with a 28rem basis) so the actions keep the right-hand
     // slot on every page; they drop below only when the card is narrower than text plus buttons.
-    <div className={cn("mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-card px-6 py-5", className)}>
+    // 24 Dec 2026, the owner's pick ("row 5 with gradient"): the header is a navy-to-teal band (--band in globals.css)
+    // with white text; filled buttons keep their own colours, text-only ones turn white (.page-band rules).
+    <div className={cn("page-band mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-[image:var(--band)] px-6 py-5 text-white shadow-[0_8px_24px_rgba(11,31,58,0.18)]", className)}>
       <div className="flex min-w-0 flex-1 basis-[28rem] items-center gap-4">
         {Icon ? (
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-cta-soft text-cta-ink" aria-hidden="true">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/15 text-white" aria-hidden="true">
             <Icon className="h-[22px] w-[22px]" />
           </span>
         ) : null}
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h1 className="truncate text-2xl font-bold leading-8 tracking-[-0.01em] text-heading">{title}</h1>
+            <h1 className="truncate text-2xl font-bold leading-8 tracking-[-0.01em] text-white">{title}</h1>
             {meta ? <div className="flex flex-wrap items-center gap-1.5">{meta}</div> : null}
           </div>
-          {description ? <p className="mt-1 text-sm leading-5 text-fg-muted">{description}</p> : null}
+          {description ? <p className="mt-1 text-sm leading-5 text-white/80">{description}</p> : null}
         </div>
       </div>
-      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="band-actions flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   );
 }
