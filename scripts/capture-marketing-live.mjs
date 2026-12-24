@@ -33,7 +33,7 @@ try {
       const preset = a.locator("select").filter({ hasText: "Last 30 days" }).first();
       if (await preset.count().catch(() => 0)) await preset.selectOption({ label: "Last 30 days" }).catch(() => {});
       // The catalog's Favourites tab: the items a cashier sees first, with no test leftovers.
-      if (name === "admin-catalog") { await a.getByRole("button", { name: /Favourites/ }).first().click({ timeout: 3000 }).catch(() => {}); await a.waitForTimeout(1500); }
+      if (name === "admin-catalog") { await a.getByRole("tab", { name: /Favou?rites/ }).or(a.getByRole("button", { name: /Favou?rites/ })).first().click({ timeout: 3000 }).catch(() => a.getByText("Favorites", { exact: true }).first().click({ timeout: 3000 }).catch(() => {})); await a.waitForTimeout(1500); }
       await a.waitForTimeout(1500); await shot(a, name);
     }
     await admin.close();
