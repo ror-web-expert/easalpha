@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { Smartphone, Plus, RefreshCw, Trash2, KeyRound, QrCode, LogIn } from "lucide-react";
+import { Smartphone, Plus, RefreshCw, Trash2, KeyRound, QrCode, LogIn, Activity } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Branch, Device } from "@/lib/types";
 import { formatAgo, formatDateTime } from "@/lib/dates";
@@ -9,7 +9,13 @@ import { useCan } from "@/store/auth";
 import { Cards, PageHeader } from "@/components/admin/page";
 import { useAction, useList, useRemove, useSave } from "@/components/admin/crud";
 import { useRiders } from "@/components/admin/delivery";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, Select, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
+import { useSettings } from "@/components/admin/settings-screen";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, Select, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
+
+// ARFAPOS Rider App (24 Dec 2026): the switch "Show rider status on delivery orders" (the delivery.rider_status_on_orders setting,
+// saved on the spot; needs Settings, Manage) and the five statuses a rider reports. The pairing steps and phones table stay.
+const STATUS_KEY = "delivery.rider_status_on_orders";
+const RIDER_STATUSES: { label: string; tone: "info" | "primary" | "warning" | "success" | "danger" }[] = [{ label: "Picked up", tone: "info" }, { label: "On the way", tone: "primary" }, { label: "Arrived", tone: "warning" }, { label: "Delivered", tone: "success" }, { label: "Failed", tone: "danger" }];
 import { QrCode as QrImage } from "@/components/qr-code";
 
 interface Form { name: string; kind: "rider"; branch_id: string }
@@ -17,6 +23,11 @@ interface Form { name: string; kind: "rider"; branch_id: string }
 export default function RiderAppPage() {
   const can = useCan();
   const canManage = can("devices.manage");
+  const canSettings = can("settings.manage");
+  const settings = useSettings();
+  const statusKey = settings.data?.groups.store?.screens["Rider App"]?.find((k) => k.key === STATUS_KEY);
+  const showStatus = statusKey ? statusKey.value !== false : true;
+  const saveStatus = useAction<boolean>(["settings"], (v) => api("/settings", { method: "PATCH", body: { values: { [STATUS_KEY]: v } } }), "Saved");
   const list = useList<Device>("devices", "/devices");
   const branches = useList<Branch>("branches", "/branches");
   const riders = useRiders({ temporary: "false" });
@@ -38,6 +49,16 @@ export default function RiderAppPage() {
         <SummaryCard label="Riders with a login" value={withLogin} sub={<Link href="/admin/riders/manage" className="text-primary hover:underline">Add logins in Manage Riders</Link>} tone="neutral" />
         <SummaryCard label="Install address" value={<span className="font-mono text-base">{origin ? `${origin}/rider` : "/rider"}</span>} sub="Open on the phone and add to the home screen" tone="primary" />
       </Cards>
+      <Card className="mb-6">
+        <CardHeader><CardTitle className="flex items-center gap-2"><Activity className="h-4 w-4 text-primary" /> Rider status on orders</CardTitle>{settings.isLoading ? <span className="text-xs text-fg-muted">Loading</span> : <Badge variant={showStatus ? "success" : "neutral"}>{showStatus ? "Shown" : "Hidden"}</Badge>}</CardHeader>
+        <CardBody className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <Switch checked={showStatus} disabled={!canSettings || settings.isLoading || saveStatus.isPending} onChange={(v) => saveStatus.mutate(v)} label="Show rider status on delivery orders" />
+            <p className="mt-1 text-xs text-fg-muted">Tills and the admin see what the rider last reported on each delivery order.{canSettings ? "" : " Changing it needs Settings, Manage."}</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">{RIDER_STATUSES.map((s, i) => <span key={s.label} className="flex items-center gap-1.5">{i ? <span className="text-fg-muted">→</span> : null}<Badge variant={s.tone}>{s.label}</Badge></span>)}</div>
+        </CardBody>
+      </Card>
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
         {[
           { icon: QrCode, title: "1. Scan the pairing QR", text: "Add a rider phone here. The rider scans the QR with the phone camera: the rider app opens and pairs by itself. Typing the 6-digit code at /rider works too." },

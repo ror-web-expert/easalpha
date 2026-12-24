@@ -29,7 +29,7 @@ function renderPage() {
 async function recordPayment() {
   renderPage();
   await screen.findAllByText(/Ali Raza/);
-  fireEvent.click(screen.getByRole("button", { name: /Record payment/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Record Payment/ }));
   fireEvent.change(await screen.findByLabelText("Amount"), { target: { value: "92.80" } });
 }
 

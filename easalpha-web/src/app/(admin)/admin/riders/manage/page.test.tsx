@@ -83,7 +83,7 @@ describe("Manage Riders: logins waiting for the rider", () => {
     show();
     await screen.findByRole("button", { name: "Asif" });
     addAnswer = { ...rider({ id: "r-new", name: "Bilal", phone: "+923211230009" }), invited: true, invitation: invitation({ id: "inv-bilal", name: "Bilal", phone: "+923211230009", rider_id: "r-new" }), linked_existing_user: false };
-    await user.click(screen.getByRole("button", { name: /Add rider/ }));
+    await user.click(screen.getByRole("button", { name: /Add Rider/ }));
     const dialog = screen.getByRole("dialog");
     await user.type(within(dialog).getByLabelText("Name"), "Bilal");
     await user.type(within(dialog).getByLabelText(/4-digit PIN/), "6060");
@@ -93,7 +93,7 @@ describe("Manage Riders: logins waiting for the rider", () => {
     expect(useToastStore.getState().toasts[0]).toMatchObject({ variant: "info", title: "Bilal added; the app login waits for them", description: expect.stringContaining("Waiting to join") });
 
     addAnswer = new ApiError("staff.exists", "Sara is already on your staff with this phone. Put them on the Rider role in Staff and their rider profile is made, or add this rider without a login.", 409);
-    await user.click(screen.getByRole("button", { name: /Add rider/ }));
+    await user.click(screen.getByRole("button", { name: /Add Rider/ }));
     const again = screen.getByRole("dialog");
     await user.type(within(again).getByLabelText("Name"), "Sara");
     await user.type(within(again).getByLabelText(/4-digit PIN/), "7070");

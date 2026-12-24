@@ -40,6 +40,7 @@ module MarketingSerializers
   end
 
   def website_config(w)
-    { id: w.id, slug: w.slug, published: w.published, sections: w.sections, section_names: WebsiteConfig::SECTIONS, updated_at: w.updated_at }
+    # Defaults underneath, so a section key added after the row was made still shows on the screen.
+    { id: w.id, slug: w.slug, published: w.published, sections: WebsiteConfig.defaults(Current.business).deep_merge(w.sections || {}), section_names: WebsiteConfig::SECTIONS, groups: WebsiteConfig::GROUPS, updated_at: w.updated_at }
   end
 end

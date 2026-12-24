@@ -86,6 +86,8 @@ export function TemplatesTab({ disabled }: { disabled?: boolean }) {
             </div>
             <Field label="Body" className="sm:col-span-3" error={unknown.length ? `Unknown variables: ${unknown.map((u) => `{${u}}`).join(", ")}. They will be sent as written.` : undefined}>
               <Textarea ref={body} className="min-h-32 font-mono text-sm" value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} spellCheck={false} />
+              {/* ARFAPOS Templates: a character count. WhatsApp template bodies stop at 1,024 characters. */}
+              <p className={`mt-1 text-right text-xs tabular ${form.body.length > 1024 ? "text-danger" : "text-fg-muted"}`}>{form.body.length.toLocaleString()} / 1,024 characters · {renderTemplate(form.body, SAMPLE_VARIABLES).length.toLocaleString()} with sample values</p>
             </Field>
             <div className="sm:col-span-3">
               <Label>Preview with sample values</Label>

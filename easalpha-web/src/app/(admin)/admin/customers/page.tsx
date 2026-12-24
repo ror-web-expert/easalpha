@@ -3,21 +3,26 @@ import { useState } from "react";
 import Link from "next/link";
 import { CustomerDetailsDialog } from "@/components/admin/detail-views";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Users, Plus, Upload, Check, UserX, UserCheck } from "lucide-react";
+import { Users, Plus, Upload, Check, UserX, UserCheck, Trash2, Eye } from "lucide-react";
 import { useCan } from "@/store/auth";
 import { api } from "@/lib/api";
 import type { Customer, CustomerGroup, CustomerInsights } from "@/lib/types";
+import type { DuplicateGroup, ListCustomer } from "@/lib/types-people";
+import { CustomerGroupsPanel } from "@/components/admin/customer-groups";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { usePagedList, useDebounced } from "@/lib/hooks";
 import { useModules } from "@/lib/modules";
 import { Cards, FilterBar, LoadMore, PageHeader, SearchInput, useBusinessToday } from "@/components/admin/page";
 import { useAction, useList } from "@/components/admin/crud";
-import { balanceLabel, balanceVariant, customerSourceLabel, customerStatusLabel, customerStatusVariant } from "@/components/admin/marketing-helpers";
+import { CUSTOMER_SOURCES, balanceLabel, balanceVariant, customerSourceLabel, customerStatusLabel, customerStatusVariant } from "@/components/admin/marketing-helpers";
 import { DuplicateWarning, usePinRetry, KhataLimitField } from "@/components/admin/customer-accounts";
 import { cleanPhone, effectiveDay, isFutureDay, khataLimitError, openingAmount } from "@/components/admin/customer-accounts-helpers";
 import { Badge, Button, Checkbox, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Tabs, Textarea } from "@/components/ui";
 
+// ARFAPOS Customers (24 Dec 2026): card Total customers; tabs Customers, Groups, Duplicates; search over khata no, name, phone,
+// email and company; All / Active / Pending approval / Deactivated and a Source filter; Delete All (not offered, see the
+// button's title), Import CSV and Add Customer; the spec's nine columns with EasAlpha's Group, Orders, Spent and Last order kept.
 // SPEC "Customers are ledger accounts": Khata No., balance reading Settled or To Receive, source, and the lifecycle
 // Active / Pending approval / Deactivated so online sign-ups can be held for approval.
 // Hostels, canteens and offices: room, roll or ID number and a guardian who can get the account messages too. With
@@ -47,9 +52,13 @@ export default function CustomersPage() {
   const dq = useDebounced(q);
   const [group, setGroup] = useState("");
   const [status, setStatus] = useState<StatusTab>("");
+  const [source, setSource] = useState("");
+  const [tab, setTab] = useState<"customers" | "groups" | "duplicates">("customers");
   const [withBalance, setWithBalance] = useState(false);
   const groups = useList<CustomerGroup>("customer_groups", "/customer_groups");
-  const list = usePagedList<Customer>(["customers"], "/customers", { q: dq, group_id: group, status, with_balance: khata && withBalance ? "true" : "" });
+  const list = usePagedList<ListCustomer>(["customers"], "/customers", { q: dq, group_id: group, status, source, with_balance: khata && withBalance ? "true" : "" }, { enabled: tab === "customers" });
+  // ARFAPOS Duplicates tab: customers whose names match once spaces, case and dots are ignored, or who share a guardian phone.
+  const duplicates = useList<DuplicateGroup>("customer_duplicate_groups", "/customers/duplicate_groups", {}, tab === "duplicates");
   const summary = useQuery({ queryKey: ["ledger_summary"], queryFn: () => api<{ total_outstanding_minor: number; customers_with_due: number; credit_customers: number; total_customers: number; collected_this_month_minor: number }>("/customers/ledger_summary"), enabled: khata });
   // Status counts for the tabs come from the insights totals (one cheap call; rows are capped at 1).
   // GET /customers/insights needs customers.manage; someone who may only look (an accountant) gets the list without the
@@ -81,73 +90,105 @@ export default function CustomersPage() {
     ["customers", "ledger_summary", "customer_status_counts", "customer_search", "customer_bills"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
     setForm(null);
   };
-  const cols = khata ? 11 : 10;
+  const cols = 13;
+  const groupName = (id: string | null) => groups.data?.find((g) => g.id === id)?.name ?? "-";
   return (
     <>
       <PageHeader icon={Users} title="Customers" description={khata ? "Ledger accounts with a Khata No. and a balance that reads Settled or To Receive. Online sign-ups wait as Pending approval." : "Everyone who orders: contact details, groups, room or roll number and order history. Online sign-ups wait as Pending approval."} actions={<>
+        <span title="Deleting every customer at once is not offered: customers carry orders and ledger entries, so each one is deactivated on its own row." className="inline-flex"><Button variant="secondary" disabled aria-disabled="true"><Trash2 className="h-4 w-4" /> Delete All</Button></span>
         <Link href="/admin/customers/import"><Button variant="secondary"><Upload className="h-4 w-4" /> Import CSV</Button></Link>
-        <Link href="/admin/customers/groups"><Button variant="secondary">Groups</Button></Link>
-        <Button onClick={() => setForm(blank())}><Plus className="h-4 w-4" /> New customer</Button>
+        <Button onClick={() => setForm(blank())}><Plus className="h-4 w-4" /> Add Customer</Button>
       </>} />
       {khata ? (
         <Cards>
-          <SummaryCard label="Customers" value={s?.total_customers ?? 0} sub={`${s?.credit_customers ?? 0} on credit`} />
+          <SummaryCard label="Total customers" value={s?.total_customers ?? 0} sub={`${s?.credit_customers ?? 0} on credit`} />
           <SummaryCard label="To receive" value={formatMoney(s?.total_outstanding_minor)} sub={`${s?.customers_with_due ?? 0} customers owe`} tone="warning" />
           <SummaryCard label="Collected this month" value={formatMoney(s?.collected_this_month_minor)} tone="success" />
           <Link href="/admin/customers/ar-aging"><SummaryCard label="Customer AR Aging" value="Open" sub="Who owes for how long" tone="neutral" className="h-full hover:border-primary" /></Link>
         </Cards>
       ) : (
         <Cards>
-          <SummaryCard label="Customers" value={counts.data ? total : 0} sub={`${by.active ?? 0} active`} />
+          <SummaryCard label="Total customers" value={counts.data ? total : 0} sub={`${by.active ?? 0} active`} />
           <SummaryCard label="Pending approval" value={by.pending_approval ?? 0} sub="Online sign-ups to check" tone="warning" />
         </Cards>
       )}
-      <Tabs value={status} onChange={setStatus} className="mb-4" items={[
-        { value: "", label: "All", count: counts.data ? total : undefined },
-        { value: "active", label: "Active", count: by.active ?? 0 },
-        { value: "pending_approval", label: "Pending approval", count: by.pending_approval ?? 0 },
-        { value: "deactivated", label: "Deactivated", count: by.deactivated ?? 0 },
-      ]} />
-      <FilterBar>
-        <SearchInput value={q} onChange={setQ} placeholder="Name, phone, khata no, roll or room" />
-        <Select className="w-auto" value={group} onChange={(e) => setGroup(e.target.value)}><option value="">All groups</option>{groups.data?.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Select>
-        {khata ? <Checkbox label="With balance" checked={withBalance} onChange={(e) => setWithBalance(e.target.checked)} /> : null}
-      </FilterBar>
-      {list.isLoading ? <Loading /> : (
-        <Table>
-          <THead><tr><TH>Khata No.</TH><TH>Customer</TH><TH>Phone</TH><TH>Source</TH><TH>Group</TH><TH>Status</TH><TH right>Orders</TH><TH right>Spent</TH>{khata ? <TH right>Balance</TH> : null}<TH>Last order</TH><TH right></TH></tr></THead>
-          <TBody>
-            {list.rows.length ? list.rows.map((c) => (
-              <TR key={c.id}>
-                <TD className="font-mono text-xs text-fg-secondary">{c.khata_no ?? "-"}</TD>
-                <TD className="whitespace-nowrap">
-                  <button type="button" className="font-medium text-primary hover:underline" onClick={() => setOpenId(c.id)}>{c.name}</button>{c.is_walk_in ? <Badge className="ml-2">walk-in</Badge> : null}
-                  {c.member_no ? <span className="ml-2 text-xs text-fg-muted">Roll {c.member_no}</span> : null}
-                  {c.room ? <span className="ml-2 text-xs text-fg-muted">Room {c.room}</span> : null}
-                </TD>
-                <TD className="text-fg-secondary">{c.phone ?? "-"}</TD>
-                <TD className="text-fg-secondary">{customerSourceLabel(c.source)}</TD>
-                <TD className="text-fg-secondary">{groups.data?.find((g) => g.id === c.group_id)?.name ?? "-"}</TD>
-                <TD><Badge variant={customerStatusVariant(c.status)}>{customerStatusLabel(c.status)}</Badge></TD>
-                <TD right>{c.orders_count}</TD>
-                <TD right>{formatMoney(c.net_spent_minor)}</TD>
-                {khata ? <TD right><span className={c.balance_minor > 0 ? "font-medium text-danger" : "text-fg-secondary"}>{c.balance_minor ? formatMoney(Math.abs(c.balance_minor)) : ""}</span> <Badge variant={balanceVariant(c.balance_minor)}>{balanceLabel(c.balance_minor)}</Badge></TD> : null}
-                <TD className="whitespace-nowrap text-fg-secondary" title={c.last_order_at ? formatDateTime(c.last_order_at) : undefined}>{c.last_order_at ? formatDate(c.last_order_at) : "-"}</TD>
-                <TD right>
-                  {c.is_walk_in ? null : c.status === "pending_approval" ? (
-                    <Button size="sm" variant="soft" loading={approve.isPending && busyRow === c.id} onClick={() => { setBusyRow(c.id); approve.mutate(c.id, { onSettled: () => setBusyRow(null) }); }}><Check className="h-4 w-4" /> Approve</Button>
-                  ) : c.status === "deactivated" ? (
-                    <Button size="sm" variant="secondary" loading={setCustomerStatus.isPending && busyRow === c.id} onClick={() => { setBusyRow(c.id); setCustomerStatus.mutate({ id: c.id, status: "active" }, { onSettled: () => setBusyRow(null) }); }}><UserCheck className="h-4 w-4" /> Reactivate</Button>
-                  ) : (
-                    <Button size="sm" variant="ghost" loading={setCustomerStatus.isPending && busyRow === c.id} onClick={() => { setBusyRow(c.id); setCustomerStatus.mutate({ id: c.id, status: "deactivated" }, { onSettled: () => setBusyRow(null) }); }}><UserX className="h-4 w-4" /> Deactivate</Button>
-                  )}
-                </TD>
-              </TR>
-            )) : <EmptyRow colSpan={cols}>{status === "pending_approval" ? "No sign-ups waiting for approval." : "No customers yet. Add one or import a CSV."}</EmptyRow>}
-          </TBody>
-        </Table>
+      <Tabs value={tab} onChange={setTab} className="mb-4" size="lg" items={[{ value: "customers", label: "Customers" }, { value: "groups", label: "Groups", count: groups.data?.length }, { value: "duplicates", label: "Duplicates", count: tab === "duplicates" ? duplicates.data?.length : undefined }]} />
+      {tab === "groups" ? <CustomerGroupsPanel embedded /> : tab === "duplicates" ? (
+        duplicates.isLoading ? <Loading /> : (
+          <Table>
+            <THead><tr><TH>Reason</TH><TH>Khata No.</TH><TH>Customer</TH><TH>Phone / Email</TH><TH>Guardian phone</TH><TH right>Balance</TH><TH>Status</TH><TH>Added</TH><TH right>Actions</TH></tr></THead>
+            <TBody>
+              {duplicates.data?.length ? duplicates.data.flatMap((g) => g.customers.map((c, i) => (
+                <TR key={`${g.reason}-${g.value}-${c.id}`} className={i === 0 ? "border-t-2 border-border-strong" : undefined}>
+                  <TD>{i === 0 ? <><Badge variant="warning">{g.reason}</Badge><span className="ml-2 text-xs text-fg-muted">{g.value} · {g.customers.length} accounts</span></> : null}</TD>
+                  <TD className="font-mono text-xs text-fg-secondary">{c.khata_no ?? "-"}</TD>
+                  <TD><button type="button" className="font-medium text-primary hover:underline" onClick={() => setOpenId(c.id)}>{c.name}</button></TD>
+                  <TD className="text-fg-secondary">{c.phone ?? "-"}{c.email ? <span className="block text-xs">{c.email}</span> : null}</TD>
+                  <TD className="text-fg-secondary">{c.guardian_phone ?? "-"}</TD>
+                  <TD right>{formatMoney(c.balance_minor)}</TD>
+                  <TD><Badge variant={customerStatusVariant(c.status)}>{customerStatusLabel(c.status)}</Badge></TD>
+                  <TD className="text-fg-secondary">{formatDate(c.created_at)}</TD>
+                  <TD right>{c.status !== "deactivated" ? <Button size="sm" variant="ghost" loading={setCustomerStatus.isPending && busyRow === c.id} onClick={() => { setBusyRow(c.id); setCustomerStatus.mutate({ id: c.id, status: "deactivated" }, { onSettled: () => { setBusyRow(null); duplicates.refetch(); } }); }}><UserX className="h-4 w-4" /> Deactivate</Button> : null}</TD>
+                </TR>
+              ))) : <EmptyRow colSpan={9}>No possible duplicates: no two active customers share a name or a guardian phone.</EmptyRow>}
+            </TBody>
+          </Table>
+        )
+      ) : (
+        <>
+          <FilterBar>
+            <SearchInput value={q} onChange={setQ} placeholder="khata no, name, phone, email, company" />
+            <Tabs value={status} onChange={setStatus} items={[
+              { value: "", label: "All", count: counts.data ? total : undefined },
+              { value: "active", label: "Active", count: by.active ?? 0 },
+              { value: "pending_approval", label: "Pending approval", count: by.pending_approval ?? 0 },
+              { value: "deactivated", label: "Deactivated", count: by.deactivated ?? 0 },
+            ]} />
+            <Select className="w-auto" value={source} onChange={(e) => setSource(e.target.value)} aria-label="Source"><option value="">All sources</option>{CUSTOMER_SOURCES.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Select>
+            <Select className="w-auto" value={group} onChange={(e) => setGroup(e.target.value)} aria-label="Group"><option value="">All groups</option>{groups.data?.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</Select>
+            {khata ? <Checkbox label="With balance" checked={withBalance} onChange={(e) => setWithBalance(e.target.checked)} /> : null}
+          </FilterBar>
+          {list.isLoading ? <Loading /> : (
+            <Table stickyLast>
+              <THead><tr><TH>Khata No.</TH><TH>Customer</TH><TH>Phone / Email</TH><TH>Address</TH><TH>Source</TH><TH right>Balance</TH><TH right>Credit Limit</TH><TH>Status</TH><TH>Group</TH><TH right>Orders</TH><TH right>Spent</TH><TH>Last order</TH><TH right>Actions</TH></tr></THead>
+              <TBody>
+                {list.rows.length ? list.rows.map((c) => (
+                  <TR key={c.id}>
+                    <TD className="font-mono text-xs text-fg-secondary">{c.khata_no ?? "-"}</TD>
+                    <TD className="whitespace-nowrap">
+                      <button type="button" className="font-medium text-primary hover:underline" onClick={() => setOpenId(c.id)}>{c.name}</button>{c.is_walk_in ? <Badge className="ml-2">walk-in</Badge> : null}
+                      {c.member_no ? <span className="ml-2 text-xs text-fg-muted">Roll {c.member_no}</span> : null}
+                      {c.room ? <span className="ml-2 text-xs text-fg-muted">Room {c.room}</span> : null}
+                      {c.company ? <span className="block text-xs text-fg-muted">{c.company}</span> : null}
+                    </TD>
+                    <TD className="text-fg-secondary">{c.phone ?? "-"}{c.email ? <span className="block text-xs">{c.email}</span> : null}</TD>
+                    <TD className="max-w-56 truncate text-fg-secondary" title={c.address ?? undefined}>{c.address ?? "-"}</TD>
+                    <TD className="text-fg-secondary">{customerSourceLabel(c.source)}</TD>
+                    <TD right>{khata || c.balance_minor ? <><span className={c.balance_minor > 0 ? "font-medium text-danger" : "text-fg-secondary"}>{c.balance_minor ? formatMoney(Math.abs(c.balance_minor)) : ""}</span> <Badge variant={balanceVariant(c.balance_minor)}>{balanceLabel(c.balance_minor)}</Badge></> : <span className="text-fg-muted">-</span>}</TD>
+                    <TD right className="text-fg-secondary">{c.is_walk_in ? "-" : c.credit_limit_minor == null ? "No limit" : c.credit_limit_minor === 0 ? "Not allowed" : formatMoney(c.credit_limit_minor)}</TD>
+                    <TD><Badge variant={customerStatusVariant(c.status)}>{customerStatusLabel(c.status)}</Badge></TD>
+                    <TD className="text-fg-secondary">{groupName(c.group_id)}</TD>
+                    <TD right>{c.orders_count}</TD>
+                    <TD right>{formatMoney(c.net_spent_minor)}</TD>
+                    <TD className="whitespace-nowrap text-fg-secondary" title={c.last_order_at ? formatDateTime(c.last_order_at) : undefined}>{c.last_order_at ? formatDate(c.last_order_at) : "-"}</TD>
+                    <TD right className="whitespace-nowrap">
+                      <Button size="sm" variant="ghost" onClick={() => setOpenId(c.id)}><Eye className="h-4 w-4" /> View</Button>
+                      {c.is_walk_in ? null : c.status === "pending_approval" ? (
+                        <Button size="sm" variant="soft" loading={approve.isPending && busyRow === c.id} onClick={() => { setBusyRow(c.id); approve.mutate(c.id, { onSettled: () => setBusyRow(null) }); }}><Check className="h-4 w-4" /> Approve</Button>
+                      ) : c.status === "deactivated" ? (
+                        <Button size="sm" variant="secondary" loading={setCustomerStatus.isPending && busyRow === c.id} onClick={() => { setBusyRow(c.id); setCustomerStatus.mutate({ id: c.id, status: "active" }, { onSettled: () => setBusyRow(null) }); }}><UserCheck className="h-4 w-4" /> Reactivate</Button>
+                      ) : (
+                        <Button size="sm" variant="ghost" loading={setCustomerStatus.isPending && busyRow === c.id} onClick={() => { setBusyRow(c.id); setCustomerStatus.mutate({ id: c.id, status: "deactivated" }, { onSettled: () => setBusyRow(null) }); }}><UserX className="h-4 w-4" /> Deactivate</Button>
+                      )}
+                    </TD>
+                  </TR>
+                )) : <EmptyRow colSpan={cols}>{status === "pending_approval" ? "No sign-ups waiting for approval." : "No customers yet. Add one or import a CSV."}</EmptyRow>}
+              </TBody>
+            </Table>
+          )}
+          <LoadMore cursor={list.nextCursor} onLoad={() => list.fetchNextPage()} loading={list.isFetchingNextPage} />
+        </>
       )}
-      <LoadMore cursor={list.nextCursor} onLoad={() => list.fetchNextPage()} loading={list.isFetchingNextPage} />
       <Dialog open={!!form} onClose={() => setForm(null)} title="New customer" size="lg"
         footer={<>
           {form ? <DuplicateWarning fields={form} showBalance={khata} /> : null}

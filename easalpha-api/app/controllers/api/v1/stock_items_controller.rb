@@ -15,9 +15,11 @@ module Api
         scope = scope.where("stock_items.name ILIKE :q OR stock_items.sku ILIKE :q OR stock_items.barcode = :exact", q: ApplicationRecord.contains_pattern(params[:q]), exact: params[:q]) if params[:q].present?
         scope = scope.where(category: params[:category]) if params[:category].present?
         scope = scope.where(is_packaging: true) if params[:packaging] == "true"
+        scope = scope.where(active: false) if params[:inactive] == "true" # SPEC Items: the "Inactive items" filter
         rows, cursor = paginate(scope)
         rows = rows.select(&:below_minimum?) if params[:low] == "true"
-        render_page(rows, cursor) { |i| StockSerializers.item(i, levels: i.stock_levels) }
+        # total: the SPEC "Items count" card, the whole filtered list and not just this page
+        render json: { data: rows.map { |i| StockSerializers.item(i, levels: i.stock_levels) }, next_cursor: cursor, total: scope.count }
       end
 
       def show

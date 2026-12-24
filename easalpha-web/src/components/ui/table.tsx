@@ -42,7 +42,7 @@ export function Table({ className, compact, stickyFirst = true, stickyLast, ...p
 
 export const DataTable = Table;
 export function THead({ className, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
-  return <thead className={cn("sticky top-0 z-10 bg-table-head text-left text-[13px] font-semibold tracking-[0.03em] text-heading shadow-[inset_0_-1px_0_var(--border)]", className)} {...props} />;
+  return <thead className={cn("sticky top-0 z-10 bg-table-head text-left text-[11.5px] font-bold uppercase tracking-[0.08em] text-heading/85 shadow-[inset_0_-2px_0_var(--primary-soft)]", className)} {...props} />;
 }
 export function TBody(props: React.HTMLAttributes<HTMLTableSectionElement>) {
   return <tbody {...props} />;

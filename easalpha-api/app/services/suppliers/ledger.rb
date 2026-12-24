@@ -132,6 +132,7 @@ module Suppliers
     def summary
       { payables_minor: Supplier.active.where("balance_minor > 0").sum(:balance_minor), receivables_minor: -Supplier.active.where("balance_minor < 0").sum(:balance_minor),
         suppliers_with_due: Supplier.active.where("balance_minor > 0").count, suppliers: Supplier.active.count,
+        active_suppliers: Supplier.active.where(active: true).count, purchases: GoodsReceipt.where(status: "posted").count,
         open_purchase_orders: PurchaseOrder.where(status: %w[sent partial]).count, open_purchase_orders_minor: PurchaseOrder.where(status: %w[sent partial]).sum(:total_minor),
         received_this_month_minor: GoodsReceipt.where(status: "posted").where("received_on >= ?", Date.current.beginning_of_month).sum(:total_minor),
         paid_this_month_minor: SupplierPayment.where(direction: "paid").where("paid_on >= ?", Date.current.beginning_of_month).sum(:amount_minor) }

@@ -16,6 +16,11 @@ module Api
         scope = StockDocument.includes(:lines).merge(mine.or(addressed)).order(created_at: :desc)
         scope = scope.where(kind: params[:kind]) if params[:kind].present?
         scope = scope.where(status: params[:status]) if params[:status].present?
+        if params[:q].present? # SPEC Stock Actions search: the number, the reason, the invoice reference or the note
+          text = scope.where("stock_documents.reason ILIKE :q OR stock_documents.invoice_ref ILIKE :q OR stock_documents.note ILIKE :q", q: ApplicationRecord.contains_pattern(params[:q]))
+          digits = params[:q].to_s.gsub(/\D/, "")
+          scope = digits.present? ? text.or(scope.where("CAST(stock_documents.number AS TEXT) LIKE ?", "%#{digits}%")) : text
+        end
         scope = scope.where(business_day: Date.parse(params[:from])..) if params[:from].present?
         scope = scope.where(business_day: ..Date.parse(params[:to])) if params[:to].present?
         scope = scope.where("from_section_id = :s OR to_section_id = :s", s: params[:section_id]) if params[:section_id].present?

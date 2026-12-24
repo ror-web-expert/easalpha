@@ -1,16 +1,18 @@
 "use client";
+// ARFAPOS spec "Quick Add Menu": card In Quick Add Menu count; Search products; buttons Add | Refresh. Save and Discard are
+// EasAlpha's: the pinned order is one list, saved in one PUT.
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Package, Plus, Trash2, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, Package, Plus, RefreshCw, Trash2, Zap } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { Page, Product, QuickAddItem } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { useDebounced } from "@/lib/hooks";
 import { toast } from "@/store/toast";
-import { PageHeader, SearchInput } from "@/components/admin/page";
+import { Cards, FilterBar, PageHeader, SearchInput } from "@/components/admin/page";
 import { DragHandle, SortableList } from "@/components/admin/catalog-sortable";
 import { moveItem } from "@/components/admin/catalog-helpers";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, EmptyState, ErrorState, Loading } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyState, ErrorState, Loading, SummaryCard } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
 /** One pickable row on the left: a product, or one of its variants. */
@@ -47,6 +49,9 @@ export default function QuickAddPage() {
   const saved = useQuery({ queryKey: ["quick_add_items"], queryFn: () => api<{ data: QuickAddItem[] }>("/quick_add_items"), select: (r) => r.data });
   const [pinned, setPinned] = useState<Pinned[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [adding, setAdding] = useState(false);
+  // SPEC Refresh: reload the products and the saved list; unsaved picks are kept unless nothing changed.
+  const refresh = () => { qc.invalidateQueries({ queryKey: ["products", "quick_add_pick"] }); qc.invalidateQueries({ queryKey: ["quick_add_items"] }); if (!dirty) setPinned(null); };
   useEffect(() => {
     if (saved.data && pinned === null) setPinned(saved.data.map((i) => ({ key: keyOf(i.product_id, i.variant_id), product_id: i.product_id, variant_id: i.variant_id, name: i.name, variant_name: i.variant_name, price_minor: i.price_minor, image_key: i.image_key, active: i.active })));
   }, [saved.data, pinned]);
@@ -55,6 +60,19 @@ export default function QuickAddPage() {
   const dirty = useMemo(() => JSON.stringify((pinned ?? []).map((p) => [p.product_id, p.variant_id])) !== JSON.stringify((saved.data ?? []).map((p) => [p.product_id, p.variant_id])), [pinned, saved.data]);
   // Until the saved list has loaded, a pick would start a new list that Save then writes over the real one.
   const add = (p: Pick) => { if (pinned !== null && !pinnedKeys.has(p.key)) setPinned([...pinned, { ...p }]); };
+  const pickList = (
+    products.isLoading ? <Loading /> : products.error ? <ErrorState message={errorMessage(products.error)} onRetry={() => products.refetch()} /> : picks.length ? picks.map((p) => {
+      const pinnedAlready = pinnedKeys.has(p.key);
+      return (
+        <button key={p.key} type="button" onClick={() => add(p)} disabled={pinnedAlready || pinned === null} className={cn("flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-fg/[0.04] disabled:opacity-50", pinnedAlready && "hover:bg-transparent")}>
+          <Thumb src={p.image_key} />
+          <span className="min-w-0 flex-1 truncate"><span className="font-medium">{p.name}</span>{p.variant_name ? <span className="ml-2 text-fg-secondary">{p.variant_name}</span> : null}{!p.active ? <Badge className="ml-2">inactive</Badge> : null}</span>
+          <span className="shrink-0 text-xs text-fg-muted tabular">{formatMoney(p.price_minor)}</span>
+          {pinnedAlready ? <Badge variant="primary">pinned</Badge> : <Plus className="h-4 w-4 shrink-0 text-primary" />}
+        </button>
+      );
+    }) : <p className="px-2 py-6 text-center text-sm text-fg-muted">No products match.</p>
+  );
   const removeAt = (key: string) => setPinned((pinned ?? []).filter((p) => p.key !== key));
   const move = (i: number, dir: -1 | 1) => setPinned(moveItem(pinned ?? [], i, i + dir));
   const save = async () => {
@@ -69,26 +87,22 @@ export default function QuickAddPage() {
   };
   return (
     <>
-      <PageHeader icon={Zap} title="Quick Add Menu" description="A short pinned list of fast movers staff fire onto a running order in one tap." actions={<>
+      <PageHeader icon={Zap} title="Quick Add Menu" description="Fast-moving items (roti, water, drinks) that staff add to a running order in one tap." actions={<>
+        <Button variant="secondary" onClick={() => setAdding(true)} disabled={pinned === null}><Plus className="h-4 w-4" /> Add</Button>
+        <Button variant="secondary" onClick={refresh} disabled={busy}><RefreshCw className="h-4 w-4" /> Refresh</Button>
         {dirty ? <Button variant="ghost" onClick={() => setPinned(null)} disabled={busy}>Discard changes</Button> : null}
         <Button onClick={save} loading={busy} disabled={!dirty || busy}>Save</Button>
       </>} />
+      <Cards>
+        <SummaryCard label="In Quick Add Menu" value={pinned?.length ?? saved.data?.length ?? 0} sub={dirty ? "unsaved changes" : "pinned on the till"} />
+      </Cards>
+      <FilterBar>
+        <SearchInput value={q} onChange={setQ} placeholder="Search products" />
+      </FilterBar>
       <div className="grid gap-4 lg:grid-cols-2">
         <Card>
-          <CardHeader><CardTitle>All products</CardTitle><SearchInput value={q} onChange={setQ} placeholder="Roti, water, drinks…" className="sm:w-60" /></CardHeader>
-          <CardBody className="max-h-[70vh] space-y-1 overflow-y-auto p-2">
-            {products.isLoading ? <Loading /> : products.error ? <ErrorState message={errorMessage(products.error)} onRetry={() => products.refetch()} /> : picks.length ? picks.map((p) => {
-              const pinnedAlready = pinnedKeys.has(p.key);
-              return (
-                <button key={p.key} type="button" onClick={() => add(p)} disabled={pinnedAlready || pinned === null} className={cn("flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-fg/[0.04] disabled:opacity-50", pinnedAlready && "hover:bg-transparent")}>
-                  <Thumb src={p.image_key} />
-                  <span className="min-w-0 flex-1 truncate"><span className="font-medium">{p.name}</span>{p.variant_name ? <span className="ml-2 text-fg-secondary">{p.variant_name}</span> : null}{!p.active ? <Badge className="ml-2">inactive</Badge> : null}</span>
-                  <span className="shrink-0 text-xs text-fg-muted tabular">{formatMoney(p.price_minor)}</span>
-                  {pinnedAlready ? <Badge variant="primary">pinned</Badge> : <Plus className="h-4 w-4 shrink-0 text-primary" />}
-                </button>
-              );
-            }) : <p className="px-2 py-6 text-center text-sm text-fg-muted">No products match.</p>}
-          </CardBody>
+          <CardHeader><CardTitle>All products</CardTitle><span className="text-xs text-fg-muted">Tap a product to pin it</span></CardHeader>
+          <CardBody className="max-h-[70vh] space-y-1 overflow-y-auto p-2">{pickList}</CardBody>
         </Card>
         <Card>
           <CardHeader><CardTitle>Pinned list <span className="ml-1 text-sm font-normal text-fg-muted">{pinned?.length ?? 0}</span></CardTitle><span className="text-xs text-fg-muted">Drag or use the arrows; the till shows this order.</span></CardHeader>
@@ -112,6 +126,13 @@ export default function QuickAddPage() {
           </CardBody>
         </Card>
       </div>
+      <Dialog open={adding} onClose={() => setAdding(false)} title="Add to Quick Add Menu" description="Pick the fast movers; press Save on the page when the list is right." size="md"
+        footer={<Button onClick={() => setAdding(false)}>Done</Button>}>
+        <div className="space-y-2">
+          <SearchInput value={q} onChange={setQ} placeholder="Search products" className="w-full" />
+          <div className="max-h-[50vh] space-y-1 overflow-y-auto">{pickList}</div>
+        </div>
+      </Dialog>
     </>
   );
 }

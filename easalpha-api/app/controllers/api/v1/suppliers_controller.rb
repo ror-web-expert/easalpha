@@ -80,16 +80,29 @@ module Api
         render json: Suppliers::Ledger.insights(Supplier.find(params[:id]), from: from, to: to)
       end
 
-      # GET /supplier_payments?supplier_id=&from=&to=&method_code=&direction=  (SPEC Supplier Payments screen)
+      # GET /supplier_payments?supplier_id=&from=&to=&method_code=&direction=&q=  (SPEC Supplier Payments screen)
+      # Totals: paid/received/count follow every filter; this_month ignores the dates; pending is paid money not yet
+      # tied to a purchase order or goods receipt (nothing records a reversal, so Reversed is always empty).
       def all_payments
-        scope = SupplierPayment.includes(:payment_method, :supplier, :purchase_order).order(paid_on: :desc, created_at: :desc)
-        scope = scope.where(supplier_id: params[:supplier_id]) if params[:supplier_id].present?
-        scope = scope.where(direction: params[:direction]) if params[:direction].present?
+        base = SupplierPayment.includes(:payment_method, :supplier, :purchase_order).order(paid_on: :desc, created_at: :desc)
+        base = base.where(supplier_id: params[:supplier_id]) if params[:supplier_id].present?
+        base = base.where(direction: params[:direction]) if params[:direction].present?
+        base = base.where(payment_method_id: PaymentMethod.where(code: params[:method_code]).select(:id)) if params[:method_code].present?
+        if params[:q].present?
+          q = ApplicationRecord.contains_pattern(params[:q])
+          number = params[:q].to_s.strip.sub(/\ASP-?/i, "")
+          base = base.where("supplier_payments.reference ILIKE :q OR supplier_payments.note ILIKE :q OR supplier_payments.supplier_id IN (:sids) OR supplier_payments.number = :n",
+                            q: q, sids: Supplier.where("name ILIKE ?", q).select(:id), n: number.match?(/\A\d+\z/) ? number.to_i : -1)
+        end
+        scope = base
         scope = scope.where(paid_on: Date.parse(params[:from])..) if params[:from].present?
         scope = scope.where(paid_on: ..Date.parse(params[:to])) if params[:to].present?
-        scope = scope.where(payment_method_id: PaymentMethod.where(code: params[:method_code]).select(:id)) if params[:method_code].present?
+        scope = scope.none if params[:status] == "reversed"
         rows, cursor = Paginator.call(scope, cursor: params[:cursor], limit: params[:limit])
-        totals = { paid_minor: scope.where(direction: "paid").sum(:amount_minor), received_minor: scope.where(direction: "received").sum(:amount_minor), count: scope.count }
+        pending = scope.where(direction: "paid", purchase_order_id: nil, goods_receipt_id: nil)
+        totals = { paid_minor: scope.where(direction: "paid").sum(:amount_minor), received_minor: scope.where(direction: "received").sum(:amount_minor), count: scope.count,
+                   this_month_minor: base.where(direction: "paid").where("paid_on >= ?", today.beginning_of_month).sum(:amount_minor),
+                   pending_minor: pending.sum(:amount_minor), pending_count: pending.count }
         render json: { data: rows.map { |p| SupplierSerializers.payment(p).merge(supplier_name: p.supplier.name) }, next_cursor: cursor, totals: totals }
       end
 

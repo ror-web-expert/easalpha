@@ -41,7 +41,9 @@ function MarkDialog({ target, onClose }: { target: { employee_id: string; name: 
 }
 
 // ---- Today ----
-export function TodayTab() {
+/** search narrows the rows and the not-checked-in list by name; hideCounters leaves the counter cards to the hub
+ *  (ARFAPOS Fingerprint Attendance shows them above the tabs). */
+export function TodayTab({ search = "", hideCounters = false }: { search?: string; hideCounters?: boolean } = {}) {
   const qc = useQueryClient();
   const [day, setDay] = useState("");
   const q = useQuery({ queryKey: ["attendance_today", day], queryFn: () => api<AttendanceToday>("/attendance/today", { query: { business_day: day || undefined } }), refetchInterval: 30000 });
@@ -53,6 +55,9 @@ export function TodayTab() {
   const closeAll = useAction<void, { closed: number }>(ATTENDANCE_KEYS, () => api<{ closed: number }>("/attendance/auto_close", { method: "POST", body: { business_day: day || q.data?.business_day } }));
   const t = q.data;
   const counters = t ? (t.counters ?? deriveCounters(t.data, t.not_checked_in.length)) : null;
+  const needle = search.trim().toLowerCase();
+  const rows = (t?.data ?? []).filter((a) => !needle || a.employee_name.toLowerCase().includes(needle));
+  const missing = (t?.not_checked_in ?? []).filter((e) => !needle || e.name.toLowerCase().includes(needle));
   const checkIn = (employee_id: string) => scan.mutate({ employee_id }, { onSuccess: (r) => toast[r.result === "already_marked" || r.result === "rejected" ? "error" : "success"](r.message, `${r.employee.name}: ${r.attendance.status.replace(/_/g, " ")}`) });
   return (
     <>
@@ -63,15 +68,15 @@ export function TodayTab() {
           <Button variant="secondary" size="sm" onClick={() => setAutoClose(true)} disabled={!counters?.currently_in}><Moon className="h-4 w-4" /> Auto-close open rows</Button>
         </div>
       </FilterBar>
-      <Cards>
+      {hideCounters ? null : <Cards>
         {counterCards(counters).map((c) => <SummaryCard key={c.key} label={c.label} value={c.value} tone={c.tone} />)}
-      </Cards>
+      </Cards>}
       {q.isLoading || !t ? <Loading /> : (
         <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,1fr)]">
           <Table>
             <THead><tr><TH>Employee</TH><TH>Status</TH><TH>In</TH><TH>Out</TH><TH right>Late</TH><TH right>Worked</TH><TH right>Overtime</TH><TH>Source</TH><TH right>Actions</TH></tr></THead>
             <TBody>
-              {t.data.length ? t.data.map((a) => (
+              {rows.length ? rows.map((a) => (
                 <TR key={a.id}>
                   <TD className="font-medium">{a.employee_name}{a.note ? <div className="text-xs font-normal text-fg-muted">{a.note}</div> : null}</TD>
                   <TD><AttendanceBadge status={a.status} missingPunch={a.missing_punch} autoClosed={a.auto_closed} /></TD>
@@ -86,13 +91,13 @@ export function TodayTab() {
                     <Button variant="ghost" size="sm" onClick={() => setMark({ employee_id: a.employee_id, name: a.employee_name, business_day: a.business_day, status: a.status, note: a.note })}><ClipboardEdit className="h-4 w-4" /> Mark</Button>
                   </TD>
                 </TR>
-              )) : <EmptyRow colSpan={9}>No attendance rows for {formatDate(t.business_day)} yet.</EmptyRow>}
+              )) : <EmptyRow colSpan={9}>{needle ? "No one matches the search." : <>No attendance rows for {formatDate(t.business_day)} yet.</>}</EmptyRow>}
             </TBody>
           </Table>
           <Card className="self-start">
-            <CardHeader><CardTitle>Not checked in</CardTitle><Badge variant={t.not_checked_in.length ? "warning" : "success"}>{t.not_checked_in.length}</Badge></CardHeader>
+            <CardHeader><CardTitle>Not checked in</CardTitle><Badge variant={missing.length ? "warning" : "success"}>{missing.length}</Badge></CardHeader>
             <CardBody className="space-y-2">
-              {t.not_checked_in.length ? t.not_checked_in.map((e) => (
+              {missing.length ? missing.map((e) => (
                 <div key={e.id} className="flex items-center justify-between gap-2 text-sm">
                   <div className="min-w-0"><div className="truncate font-medium">{e.name}</div><div className="truncate text-xs text-fg-muted">{e.designation ?? ""}</div></div>
                   <div className="flex shrink-0 gap-1">
@@ -100,7 +105,7 @@ export function TodayTab() {
                     <Button variant="ghost" size="icon-sm" title="Mark" aria-label="Mark" onClick={() => setMark({ employee_id: e.id, name: e.name, business_day: t.business_day })}><ClipboardEdit className="h-4 w-4" /></Button>
                   </div>
                 </div>
-              )) : <p className="text-sm text-fg-muted">Everyone active today has checked in.</p>}
+              )) : <p className="text-sm text-fg-muted">{needle ? "No one matches the search." : "Everyone active today has checked in."}</p>}
             </CardBody>
           </Card>
         </div>

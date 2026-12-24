@@ -1,17 +1,18 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { AuditEntities, Membership, Page } from "@/lib/types";
+import type { AuditEntities, AuditLog, Membership, Page } from "@/lib/types";
 import type { BadgeVariant } from "@/components/ui";
 import { Input, Select } from "@/components/ui";
-import { DateRangePicker, FilterBar, type DateRange } from "@/components/admin/page";
+import { DateRangePicker, FilterBar, SearchInput, type DateRange } from "@/components/admin/page";
 
-export interface AuditFilters { range: DateRange; userId: string; action: string; table: string; recordId: string }
+/** q is the ARFAPOS Search box (24 Dec 2026): action, entity, identifier or anything inside the before/after snapshots. */
+export interface AuditFilters { range: DateRange; userId: string; action: string; table: string; recordId: string; q?: string }
 
 /** Query params for /audit_logs, /audit_logs/insights and the CSV export; empty values are left out. */
 export function auditQuery(f: AuditFilters): Record<string, string> {
   const pairs: [string, string][] = [
-    ["from", f.range.from], ["to", f.range.to], ["user_id", f.userId], ["action_name", f.action], ["table_name", f.table], ["record_id", f.recordId.trim()],
+    ["q", (f.q ?? "").trim()], ["from", f.range.from], ["to", f.range.to], ["user_id", f.userId], ["action_name", f.action], ["table_name", f.table], ["record_id", f.recordId.trim()],
   ];
   return Object.fromEntries(pairs.filter(([, v]) => v !== ""));
 }
@@ -37,6 +38,18 @@ export function actionLabel(action: string, labels?: Record<string, string>): st
   return labels?.[action] ?? action.replace(/_/g, " ");
 }
 
+/** What changed, as a short note: the keys whose value differs between the snapshots, or the reason an action carries. */
+export function auditNotes(a: Pick<AuditLog, "before" | "after">): string {
+  const after = a.after ?? {};
+  const before = a.before ?? {};
+  const reason = ["reason", "note", "notes"].map((k) => after[k]).find((v) => typeof v === "string" && v.trim() !== "");
+  if (reason) return String(reason);
+  const changed = Object.keys({ ...before, ...after }).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+  if (!changed.length) return "-";
+  const shown = changed.slice(0, 4).map((k) => k.replace(/_/g, " "));
+  return `Changed ${shown.join(", ")}${changed.length > 4 ? ` and ${changed.length - 4} more` : ""}`;
+}
+
 export function useAuditOptions() {
   const entities = useQuery({ queryKey: ["audit_logs", "entities"], queryFn: () => api<AuditEntities>("/audit_logs/entities"), staleTime: 5 * 60_000 });
   const staff = useQuery({ queryKey: ["staff", "all"], queryFn: () => api<Page<Membership>>("/staff", { query: { limit: 200 } }), staleTime: 5 * 60_000 });
@@ -44,12 +57,13 @@ export function useAuditOptions() {
   return { actions: entities.data?.actions ?? [], labels: entities.data?.action_labels ?? {}, entities: entities.data?.data ?? [], entityLabels: entities.data?.entity_labels ?? {}, actors };
 }
 
-/** Date range, actor, action and entity filters; the record id box only on the Log tab. */
-export function AuditFilterBar({ value, onChange, showRecord, children }: { value: AuditFilters; onChange: (f: AuditFilters) => void; showRecord?: boolean; children?: React.ReactNode }) {
+/** ARFAPOS order: Search | Period | Actor | Action | Entity; the record id box (EasAlpha) only on the Log tab. */
+export function AuditFilterBar({ value, onChange, showRecord, showSearch, children }: { value: AuditFilters; onChange: (f: AuditFilters) => void; showRecord?: boolean; showSearch?: boolean; children?: React.ReactNode }) {
   const opts = useAuditOptions();
   const set = (patch: Partial<AuditFilters>) => onChange({ ...value, ...patch });
   return (
     <FilterBar>
+      {showSearch ? <SearchInput value={value.q ?? ""} onChange={(q) => set({ q })} placeholder="Search action, entity, identifier or a changed value" className="w-72" /> : null}
       <DateRangePicker value={value.range} onChange={(range) => set({ range })} />
       <Select className="w-auto" value={value.userId} onChange={(e) => set({ userId: e.target.value })} aria-label="Actor">
         <option value="">All actors</option>

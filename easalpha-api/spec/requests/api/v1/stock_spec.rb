@@ -177,4 +177,26 @@ RSpec.describe "Stock", type: :request do
     get "/api/v1/stock_items", headers: auth_headers(other)
     expect(json[:data]).to eq([])
   end
+  it "SPEC Stock in Hand: carries the last change per item, the archived count and quantities as of a past day" do
+    s = seed_stock!
+    api_post "/api/v1/stock_documents", { kind: "receive", to_section_id: s[:kitchen].id, post: true, lines: [ { stock_item_id: s[:buns].id, unit_id: s[:pcs].id, quantity: 100, unit_cost_minor: 2_500 } ] }, headers: headers
+    expect(response).to have_http_status(:created)
+    within(biz) { StockItem.create!(name: "Old sauce", sku: "OLD", base_unit: s[:pcs], archived_at: Time.current) }
+    get "/api/v1/stock/levels", headers: headers
+    bun = json[:rows].find { |r| r[:item][:sku] == "BUN" }
+    expect(bun[:last_change_at]).to be_present
+    expect(json[:rows].find { |r| r[:item][:sku] == "CHK" }[:last_change_at]).to be_nil
+    expect(json[:items_count]).to eq(2)
+    expect(json[:archived_count]).to eq(1)
+    expect(json[:negative_value_minor]).to eq(0)
+    yesterday = (within(biz) { branch.business_day_for(Time.current) } - 1).to_s
+    get "/api/v1/stock/levels?as_of=#{yesterday}", headers: headers
+    expect(json[:as_of]).to eq(yesterday)
+    expect(json[:rows].find { |r| r[:item][:sku] == "BUN" }[:quantity]).to eq("0.0")
+    get "/api/v1/stock_items?inactive=true", headers: headers
+    expect(json[:data]).to eq([])
+    expect(json[:total]).to eq(0)
+    get "/api/v1/stock_items", headers: headers
+    expect(json[:total]).to eq(2)
+  end
 end

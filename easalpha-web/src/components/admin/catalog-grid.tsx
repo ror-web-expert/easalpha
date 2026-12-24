@@ -21,7 +21,8 @@ export function TileImage({ src, name, className }: { src: string | null; name: 
 }
 
 /** Category chips across the top of the grid, the way a menu board reads: All products, Favourites, then each category with its count. */
-export function CategoryChips({ cats, value, onChange, fav, onFav, total }: { cats: Category[]; value: string; onChange: (id: string) => void; fav: boolean; onFav: (v: boolean) => void; total: number }) {
+/** ARFAPOS catalog: the category chips with counts. The Favorites / All Products tabs sit after this row in the filter bar. */
+export function CategoryChips({ cats, value, onChange, className }: { cats: Category[]; value: string; onChange: (id: string) => void; className?: string }) {
   const chip = (selected: boolean) => cn(
     "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-sm font-medium transition-colors",
     selected ? "border-primary bg-primary text-primary-fg shadow-[var(--elev-1)]" : "border-border bg-card text-fg-secondary hover:bg-muted hover:text-fg",
@@ -29,11 +30,8 @@ export function CategoryChips({ cats, value, onChange, fav, onFav, total }: { ca
   const count = (n: number | null | undefined, selected: boolean) => (
     <span className={cn("inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold tabular", selected ? "bg-white/20 text-primary-fg" : "bg-muted text-fg-muted")}>{n ?? 0}</span>
   );
-  const all = !value;
   return (
-    <div className="mb-4 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]" role="tablist" aria-label="Categories">
-      <button type="button" role="tab" aria-selected={all} className={chip(all)} onClick={() => onChange("")}>All products {count(total, all)}</button>
-      <button type="button" aria-pressed={fav} className={chip(fav)} onClick={() => onFav(!fav)}><Star className={cn("h-4 w-4", fav ? "fill-current" : "fill-accent text-accent")} /> Favourites</button>
+    <div className={cn("flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]", className)} role="tablist" aria-label="Categories">
       {cats.map((c) => (
         <button key={c.id} type="button" role="tab" aria-selected={value === c.id} className={chip(value === c.id)} onClick={() => onChange(value === c.id ? "" : c.id)}>
           {c.name} {count(c.product_count, value === c.id)}

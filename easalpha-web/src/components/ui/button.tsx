@@ -9,18 +9,18 @@ import { cn } from "@/lib/utils";
 // ghost = text / standard icon button.
 // Hover and press use M3 state layers (8% and 10% of the content colour).
 const button = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium tracking-[0.1px] transition-[background-color,box-shadow,color] disabled:pointer-events-none disabled:opacity-40 select-none [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full text-sm font-medium tracking-[0.1px] transition-[background-color,box-shadow,color,transform] focus-visible:outline-none focus-visible:shadow-[0_0_0_3px_var(--primary-soft)] active:translate-y-px disabled:pointer-events-none disabled:opacity-40 select-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        primary: "bg-cta font-semibold text-cta-fg hover:bg-cta-hover hover:shadow-[var(--elev-1)] active:shadow-none focus-visible:outline-cta",
-        secondary: "border border-primary text-primary hover:bg-primary-soft active:bg-primary/15",
+        primary: "bg-cta font-semibold text-cta-fg shadow-[0_1px_2px_rgba(194,65,12,0.35)] hover:bg-cta-hover hover:shadow-[var(--elev-1)] active:shadow-none",
+        secondary: "border border-primary/80 bg-card font-semibold text-primary hover:border-primary hover:bg-primary-soft active:bg-primary/15",
         // Report-header actions (Refresh, Export CSV, Export PDF): a 12 px corner, a 2 px tinted border and a soft fill, so the
         // three read as a set and the two exports tell apart at a glance; hovering fills the button with its colour.
         outline: "rounded-xl border-2 border-primary/60 bg-surface font-semibold text-primary hover:border-primary hover:bg-primary hover:text-primary-fg hover:shadow-[var(--elev-1)] active:shadow-none",
         "success-outline": "rounded-xl border-2 border-success/50 bg-success-soft font-semibold text-success-ink hover:border-success hover:bg-success hover:text-success-fg hover:shadow-[var(--elev-1)] active:shadow-none",
         "danger-outline": "rounded-xl border-2 border-danger/45 bg-danger-soft font-semibold text-danger-ink hover:border-danger hover:bg-danger hover:text-danger-fg hover:shadow-[var(--elev-1)] active:shadow-none",
-        ghost: "text-fg-secondary hover:bg-fg/8 active:bg-fg/10",
+        ghost: "text-fg-secondary hover:bg-primary-soft hover:text-primary active:bg-primary/15",
         destructive: "bg-danger text-danger-fg hover:shadow-[var(--elev-1)] hover:brightness-110",
         soft: "bg-primary-soft text-primary-ink hover:shadow-[var(--elev-1)] active:shadow-none",
         accent: "bg-accent text-accent-fg hover:shadow-[var(--elev-1)] hover:brightness-105",

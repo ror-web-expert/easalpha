@@ -8,6 +8,8 @@ module CustomerSerializers
           room: c.room, member_no: c.member_no, guardian_name: c.guardian_name, guardian_phone: c.guardian_phone, notify_guardian: c.notify_guardian,
           archived_at: c.archived_at, created_at: c.created_at }
     h[:addresses] = c.addresses.order(:created_at).map { |a| address(a) } if full
+    # The list's Address column (ARFAPOS Customers, 24 Dec 2026): the default saved address when the list preloaded them.
+    h[:address] = (c.addresses.find(&:is_default) || c.addresses.min_by(&:created_at))&.to_s.presence if c.association(:addresses).loaded?
     h[:group] = c.group && { id: c.group.id, name: c.group.name, discount_percent: c.group.discount_percent.to_f } if full
     h
   end

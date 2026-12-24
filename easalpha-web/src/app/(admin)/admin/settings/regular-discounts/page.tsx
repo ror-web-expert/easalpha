@@ -1,18 +1,20 @@
 "use client";
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Percent, Plus, Pencil, Trash2, X } from "lucide-react";
+import { Percent, Plus, Pencil, Trash2, X, BarChart3 } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Catalog, Customer, RegularDiscountTier, RegularDiscountTiers } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { PageHeader } from "@/components/admin/page";
+import { Cards, FilterBar, PageHeader } from "@/components/admin/page";
 import { useAction, useRemove, useSave } from "@/components/admin/crud";
 import { CustomerPicker, useCustomersById } from "@/components/admin/customers-picker";
 import { discountValueLabel, ORDER_TYPE_OPTIONS, sortTiers, withinDaysLabel } from "@/components/admin/marketing-helpers";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Checkbox, ConfirmDialog, Dialog, EmptyRow, Field, Input, Label, Loading, MoneyInput, Select, Switch, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Checkbox, ConfirmDialog, Dialog, EmptyRow, Field, Input, Label, Loading, MoneyInput, Select, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { ReadOnly } from "@/components/admin/read-only";
 
-// SPEC Regular discounts: recency tiers. If the customer's last order was within N days, take X off. The POS applies
+// ARFAPOS Regular Discounts (24 Dec 2026): cards Active tiers | With limits | Blocked customers, a "Block a customer"
+// search, Report and New tier. Below: recency tiers. If the customer's last order was within N days, take X off. The POS applies
 // the best match automatically and the smallest day window wins. Exclusions work per tier, plus a global blocked list.
 
 interface Form { id?: string; name: string; within_days: string; kind: "percent" | "fixed"; value: string; min_order_minor: number; excluded_order_types: string[]; excluded_product_ids: string[]; excluded_category_ids: string[]; active: boolean }
@@ -44,7 +46,20 @@ export default function RegularDiscountsPage() {
   if (q.isLoading) return <Loading />;
   return (
     <ReadOnly perms={["settings.manage", "MARKETING"]}>
-      <PageHeader icon={Percent} title="Regular Discounts" description="Recency tiers: if the customer's last order was within N days, take X off. The till applies the best match on its own." actions={<Button onClick={() => setForm(blank)}><Plus className="h-4 w-4" /> New tier</Button>} />
+      <PageHeader icon={Percent} title="Regular Discounts" description="Automatic rewards for returning customers by tier: if the customer's last order was within N days, take X off. The till applies the best match on its own."
+        actions={<>
+          <Link href="/admin/reports/regular-discounts" className="inline-flex h-10 items-center gap-2 rounded-full border border-primary px-5 text-sm font-medium text-primary hover:bg-primary-soft"><BarChart3 className="h-4 w-4" /> Report</Link>
+          <Button onClick={() => setForm(blank)}><Plus className="h-4 w-4" /> New tier</Button>
+        </>} />
+      <Cards>
+        <SummaryCard label="Active tiers" value={tiers.filter((t) => t.active).length} sub={`${tiers.length} in all · rewards ${q.data?.enabled ? "on" : "off"}`} tone="primary" />
+        <SummaryCard label="With limits" value={tiers.filter((t) => t.min_order_minor > 0 || t.excluded_order_types.length || t.excluded_product_ids.length || t.excluded_category_ids.length).length} sub="Minimum order or exclusions" tone="info" />
+        <SummaryCard label="Blocked customers" value={blockedIds.length} sub="Never get a regular discount" tone="warning" />
+      </Cards>
+      <FilterBar>
+        <CustomerPicker value={pick} onChange={(c) => { setPick(null); if (c && !blockedIds.includes(c.id)) setBlocked([...blockedIds, c.id]); }} placeholder="Block a customer: search name, phone or khata no" className="w-full sm:w-96" />
+        <span className="text-xs text-fg-muted">Pick a customer to add them to the blocked list.</span>
+      </FilterBar>
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">
           <CardHeader>
@@ -78,7 +93,6 @@ export default function RegularDiscountsPage() {
         <Card>
           <CardHeader><div><CardTitle>Blocked customers</CardTitle><p className="mt-0.5 text-xs text-fg-secondary">Never receive a regular discount, whatever tier they qualify for.</p></div></CardHeader>
           <CardBody className="space-y-3">
-            <CustomerPicker value={pick} onChange={(c) => { setPick(null); if (c && !blockedIds.includes(c.id)) setBlocked([...blockedIds, c.id]); }} placeholder="Add a customer to block" />
             {blockedIds.length ? (
               <ul className="divide-y rounded-md border text-sm">
                 {blockedIds.map((id) => {

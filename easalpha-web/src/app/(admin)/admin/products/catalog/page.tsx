@@ -2,14 +2,15 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArchiveRestore, Download, FileJson, Hash, LayoutGrid, List, Move, Package, Plus, SlidersHorizontal, Star, Trash2, TrendingUp } from "lucide-react";
+import { ArchiveRestore, BookOpen, Download, FileJson, FileText, Hash, LayoutGrid, List, Move, Package, Plus, SlidersHorizontal, Star, Trash2, TrendingUp } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
-import type { Category, Page, Product } from "@/lib/types";
+import type { Category, Menu, Page, Product } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { usePagedList, useDebounced, useLocalState } from "@/lib/hooks";
 import { toast } from "@/store/toast";
 import { FilterBar, LoadMore, PageHeader, SearchInput } from "@/components/admin/page";
-import { useAction, useList, useRemove } from "@/components/admin/crud";
+import { useAction, useList, useRemove, useSave } from "@/components/admin/crud";
+import { exportTablePdf } from "@/lib/pdf";
 import { DisplaySettingsDialog, ImportMenuDialog, ProductCodesDialog, downloadMenu, useDisplaySettings } from "@/components/admin/catalog-dialogs";
 import { DragHandle, SortableList, SortableRow } from "@/components/admin/catalog-sortable";
 import { discountLabel } from "@/components/admin/catalog-helpers";
@@ -17,16 +18,35 @@ import { marginLabel, marginTone, type CatalogView } from "@/components/admin/ca
 import { CategoryBanner, CategoryChips, ProductGrid, TileImage } from "@/components/admin/catalog-grid";
 import { ProductAnalysisDialog } from "@/components/admin/product-analysis";
 import { MenuStart } from "@/components/admin/menu-start";
-import { Badge, Button, Checkbox, ConfirmDialog, EmptyRow, EmptyState, Loading, OverflowMenu, Select, Switch, Table, Tabs, TBody, TD, TH, THead, TR } from "@/components/ui";
+import { Badge, Button, Checkbox, ConfirmDialog, Dialog, EmptyRow, EmptyState, Field, Input, Loading, OverflowMenu, Select, Table, Tabs, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
-type Panel = "import" | "display" | "codes" | null;
+type Panel = "import" | "display" | "codes" | "category" | null;
+type FavTab = "favorites" | "all";
+
+/** Every product of the business, page by page, for the Download Menu PDF (the list on screen is one page). */
+async function allProducts(query: Record<string, string>): Promise<Product[]> {
+  const rows: Product[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < 50; i++) {
+    const page = await api<Page<Product>>("/products", { query: { ...query, limit: 200, cursor } });
+    rows.push(...page.data);
+    if (!page.next_cursor) break;
+    cursor = page.next_cursor;
+  }
+  return rows;
+}
 
 export default function ProductsPage() {
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [cat, setCat] = useState("");
   const [fav, setFav] = useState(false);
+  // SPEC Menu selector: one menu's categories and products; blank = every menu.
+  const [menuId, setMenuId] = useState("");
+  const menus = useList<Menu>("menus", "/menus");
+  const [newCat, setNewCat] = useState({ name: "", menu_id: "" });
+  const saveCat = useSave<{ name: string; menu_id?: string }>(["categories"], () => "/categories", { onSuccess: () => { setPanel(null); setNewCat({ name: "", menu_id: "" }); }, success: "Category added" });
   // Grid reads like the menu board (photos, category chips); List is the working table. The choice is remembered on this browser.
   const [view, setView] = useLocalState<CatalogView>("catalog.view", "grid");
   const [analyse, setAnalyse] = useState<Product | null>(null);
@@ -40,8 +60,8 @@ export default function ProductsPage() {
   const [archived, setArchived] = useState(false);
   const [panel, setPanel] = useState<Panel>(null);
   const [downloading, setDownloading] = useState(false);
-  const cats = useList<Category>("categories", "/categories");
-  const list = usePagedList<Product>(["products"], "/products", { q: dq, category_id: cat, favourites: fav ? "true" : "", include_inactive: inactive ? "true" : "", archived: archived ? "true" : "" }, { enabled: !arrange });
+  const cats = useList<Category>("categories", "/categories", { menu_id: menuId });
+  const list = usePagedList<Product>(["products"], "/products", { q: dq, category_id: cat, menu_id: menuId, favourites: fav ? "true" : "", include_inactive: inactive ? "true" : "", archived: archived ? "true" : "" }, { enabled: !arrange });
   const favM = useAction<{ id: string; value: boolean }>(["products"], ({ id, value }) => api(`/products/${id}/favourite`, { method: "POST", body: { value } }));
   // Archive, not delete: past orders keep the product; it leaves the till on the next sync (the same action as the product page).
   const remove = useRemove(["products"], (pid: string) => `/products/${pid}`, "Product archived");
@@ -63,32 +83,56 @@ export default function ProductsPage() {
     catch (e) { toast.error("Download failed", errorMessage(e)); }
     finally { setDownloading(false); }
   };
+  // SPEC Download Menu: the menu as a PDF, one section per category, in the order the till shows.
+  const downloadPdf = async () => {
+    setDownloading(true);
+    try {
+      const rows = await allProducts({ menu_id: menuId, include_inactive: inactive ? "true" : "" });
+      if (!rows.length) { toast.error("Nothing to download", "No products in this menu yet."); return; }
+      const menuName = menuId ? menus.data?.find((m) => m.id === menuId)?.name : undefined;
+      const order = new Map((cats.data ?? []).map((c, i) => [c.id, i]));
+      const sorted = [...rows].sort((a, b) => (order.get(a.category_id) ?? 999) - (order.get(b.category_id) ?? 999) || a.sort_order - b.sort_order || a.name.localeCompare(b.name));
+      const columns = [{ header: "Product", key: "name" }, { header: "Urdu", key: "name_ur" }, { header: "Category", key: "category" }, { header: "Sizes", key: "sizes" }, { header: "Price", key: "price", align: "right" as const }, { header: "Status", key: "status" }];
+      exportTablePdf({ title: menuName ? `${menuName} menu` : "Menu", subtitle: `${sorted.length} products`, columns, filename: `menu-${new Date().toISOString().slice(0, 10)}.pdf`,
+        rows: sorted.map((p) => ({ name: p.name, name_ur: p.name_ur ?? "", category: catName(p.category_id), sizes: p.variants?.length ? p.variants.map((v) => `${v.name} ${formatMoney(v.price_minor)}`).join(", ") : "", price: formatMoney(p.base_price_minor), status: p.archived_at ? "Archived" : p.active ? (p.show_online ? "Active" : "Till only") : "Inactive" })) });
+      toast.success("Menu PDF downloaded");
+    } catch (e) { toast.error("Download failed", errorMessage(e)); }
+    finally { setDownloading(false); }
+  };
+  const favTab: FavTab = fav ? "favorites" : "all";
   return (
     <>
-      <PageHeader icon={Package} title="Product Catalog" description="Every product with its photo, price and margin, and whether it sells in the shop and online. Grid reads like the menu; List is for checking codes and prices. Turn on Arrange to drag products into order within a category." actions={<>
-        {/* Review 4.4: one primary action; the menu tools sit together in one overflow menu. */}
-        <OverflowMenu label={downloading ? "Downloading…" : "Menu tools"} items={[
-          { label: "Download menu", icon: Download, hint: "Every product as a file you can re-import", onSelect: download, disabled: downloading },
-          { label: "Import products", icon: FileJson, hint: "Add or update products from a menu file", onSelect: () => setPanel("import") },
+      <PageHeader icon={Package} title="Product Catalog" description="Menu items by category with photo cards, favourites and arrange mode. Grid reads like the menu; List is for checking codes and prices." actions={<>
+        {/* SPEC buttons in order: Section Recipes | Download Menu | Import JSON | Add Category | Arrange | Add Product (Edit and Delete sit on each card). EasAlpha's extras follow in More. */}
+        <Link href="/admin/inventory/recipes"><Button variant="secondary"><BookOpen className="h-4 w-4" /> Section Recipes</Button></Link>
+        <Button variant="secondary" onClick={downloadPdf} loading={downloading} title="The menu as a PDF, in till order"><FileText className="h-4 w-4" /> Download Menu</Button>
+        <Button variant="secondary" onClick={() => setPanel("import")}><FileJson className="h-4 w-4" /> Import JSON</Button>
+        <Button variant="secondary" onClick={() => setPanel("category")}><Plus className="h-4 w-4" /> Add Category</Button>
+        <Button variant={arrange ? "soft" : "secondary"} aria-pressed={arrange} disabled={archived} onClick={() => setArrange(!arrange)} title="Drag products into order within a category"><Move className="h-4 w-4" /> Arrange</Button>
+        <Link href="/admin/products/catalog/new"><Button><Plus className="h-4 w-4" /> Add Product</Button></Link>
+        <OverflowMenu items={[
+          { label: "Download JSON", icon: Download, hint: "Every product as a file you can re-import", onSelect: download, disabled: downloading },
           { label: "Display settings", icon: SlidersHorizontal, hint: "Images, prices and inactive products", onSelect: () => setPanel("display") },
           { label: "Product codes", icon: Hash, hint: "SKUs and tax codes in bulk", onSelect: () => setPanel("codes") },
         ]} />
-        <Link href="/admin/products/catalog/new"><Button><Plus className="h-4 w-4" /> New product</Button></Link>
       </>} />
+      {/* SPEC filters in order: Menu selector | Search products or categories | Category chips with counts | Favorites | All Products | Grid or list view */}
       <FilterBar>
-        <SearchInput value={q} onChange={setQ} placeholder="Name, SKU, Urdu name" />
-        {!grid ? <Select className="w-auto" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{cats.data?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select> : null}
-        {!grid ? <Checkbox label="Favourites" checked={fav} onChange={(e) => setFav(e.target.checked)} disabled={arrange} /> : null}
+        <Select className="w-auto" value={menuId} onChange={(e) => { setMenuId(e.target.value); setCat(""); }} aria-label="Menu"><option value="">All menus</option>{menus.data?.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select>
+        <SearchInput value={q} onChange={setQ} placeholder="Search products or categories" />
         <Checkbox label="Include inactive" checked={inactive} onChange={(e) => setInactiveOverride(e.target.checked)} disabled={archived} />
         <Checkbox label="Archived" checked={archived} onChange={(e) => { setArchived(e.target.checked); if (e.target.checked) setArrange(false); }} />
-        <Switch checked={arrange} onChange={setArrange} label="Arrange" disabled={archived} />
+        {cats.data?.length ? <CategoryChips className="basis-full" cats={dq ? cats.data.filter((c) => c.id === cat || c.name.toLowerCase().includes(dq.toLowerCase())) : cats.data} value={cat} onChange={setCat} /> : null}
+        <Tabs<FavTab> value={favTab} onChange={(v) => setFav(v === "favorites")} items={[
+          { value: "favorites", label: <span className="flex items-center gap-1.5"><Star className="h-4 w-4 fill-accent text-accent" /> Favorites</span> },
+          { value: "all", label: "All Products", count: total },
+        ]} />
         {arrange ? <span className="flex items-center gap-1 text-xs text-fg-muted"><Move className="h-3.5 w-3.5" /> {cat ? "Drag rows by the grip; the order saves on drop." : "Choose a category to arrange its products."}</span> : null}
         <Tabs<CatalogView> value={view} onChange={setView} className="ml-auto" items={[
           { value: "grid", label: <span className="flex items-center gap-1.5"><LayoutGrid className="h-4 w-4" /> Grid</span> },
           { value: "list", label: <span className="flex items-center gap-1.5"><List className="h-4 w-4" /> List</span> },
         ]} />
       </FilterBar>
-      {grid ? <CategoryChips cats={cats.data ?? []} value={cat} onChange={setCat} fav={fav} onFav={setFav} total={total} /> : null}
       {grid && current ? <CategoryBanner category={current} /> : null}
       {arrange ? (
         cat ? <ArrangeList categoryId={cat} includeInactive={inactive} showImages={display.data.images} /> : <EmptyState icon={Move} title="Pick a category" hint="Products are arranged inside their category, the same order the till and the website show." />
@@ -120,12 +164,19 @@ export default function ProductsPage() {
                   ? <Button variant="ghost" size="icon-sm" onClick={() => restore.mutate(p.id)} aria-label={`Restore ${p.name}`} title="Restore: back on the till and the website"><ArchiveRestore className="h-4 w-4" /></Button>
                   : <Button variant="ghost" size="icon-sm" className="text-danger hover:bg-danger-soft" onClick={() => setDel(p)} aria-label={`Archive ${p.name}`} title="Archive (delete)"><Trash2 className="h-4 w-4" /></Button>}</span></TD>
               </TR>
-            )) : <EmptyRow colSpan={6 + (showSku ? 1 : 0) + (showVariants ? 1 : 0) + (showMargin ? 1 : 0)} icon={Package} action={<Link href="/admin/products/catalog/new"><Button size="sm"><Plus className="h-4 w-4" /> New product</Button></Link>}>{archived ? "No archived products. Products you archive wait here until you restore them." : dq || cat || fav ? "No products match these filters. Clear the search or pick another category." : "No products yet. Add your first item, or import a menu from Menu tools."}</EmptyRow>}
+            )) : <EmptyRow colSpan={6 + (showSku ? 1 : 0) + (showVariants ? 1 : 0) + (showMargin ? 1 : 0)} icon={Package} action={<Link href="/admin/products/catalog/new"><Button size="sm"><Plus className="h-4 w-4" /> Add Product</Button></Link>}>{archived ? "No archived products. Products you archive wait here until you restore them." : dq || cat || fav ? "No products match these filters. Clear the search or pick another category." : "No products yet. Add your first item, or import a menu from Menu tools."}</EmptyRow>}
           </TBody>
         </Table>
       )}
       {!arrange ? <LoadMore cursor={list.nextCursor} onLoad={() => list.fetchNextPage()} loading={list.isFetchingNextPage} /> : null}
       <ImportMenuDialog open={panel === "import"} onClose={() => setPanel(null)} />
+      <Dialog open={panel === "category"} onClose={() => setPanel(null)} title="Add Category" size="sm" description="A category groups products on the till and the website. Pictures, Urdu names and stations are set on the Categories page."
+        footer={<><Button variant="secondary" onClick={() => setPanel(null)}>Cancel</Button><Button loading={saveCat.isPending} disabled={!newCat.name.trim()} onClick={() => saveCat.mutate({ name: newCat.name.trim(), menu_id: newCat.menu_id || menuId || undefined })}>Save</Button></>}>
+        <div className="space-y-3">
+          <Field label="Name"><Input value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} autoFocus placeholder="Starters, Karahi, Drinks" /></Field>
+          <Field label="Menu" hint={newCat.menu_id || menuId ? undefined : "Goes into the default menu"}><Select value={newCat.menu_id || menuId} onChange={(e) => setNewCat({ ...newCat, menu_id: e.target.value })}><option value="">Default menu</option>{menus.data?.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}</Select></Field>
+        </div>
+      </Dialog>
       <DisplaySettingsDialog open={panel === "display"} onClose={() => setPanel(null)} />
       <ProductCodesDialog open={panel === "codes"} onClose={() => setPanel(null)} />
       <ProductAnalysisDialog productId={analyse?.id ?? null} open={!!analyse} onClose={() => setAnalyse(null)} />

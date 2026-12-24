@@ -44,6 +44,11 @@ module Api
         scope = scope.where(action: params[:action_name]) if params[:action_name].present?
         scope = scope.where(table_name: params[:table_name]) if params[:table_name].present?
         scope = scope.where(record_id: params[:record_id]) if params[:record_id].present?
+        if params[:q].present?
+          # ARFAPOS Audit Logs Search box: the action, entity, identifier or anything inside the before/after snapshots.
+          q = "%#{ActiveRecord::Base.sanitize_sql_like(params[:q].to_s.strip)}%"
+          scope = scope.where("audit_logs.action ILIKE :q OR audit_logs.table_name ILIKE :q OR audit_logs.record_id::text ILIKE :q OR audit_logs.before::text ILIKE :q OR audit_logs.after::text ILIKE :q", q: q)
+        end
         scope = scope.where(user_id: params[:user_id]) if params[:user_id].present?
         scope = scope.where("occurred_at >= ?", Date.parse(params[:from]).beginning_of_day) if params[:from].present?
         scope = scope.where("occurred_at <= ?", Date.parse(params[:to]).end_of_day) if params[:to].present?

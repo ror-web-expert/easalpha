@@ -53,7 +53,7 @@ describe("Employees without the payroll permission", () => {
     expect(await screen.findByText("Ali Raza")).toBeInTheDocument();
     expect(screen.getByText("Monthly salary")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(money);
-    expect(screen.queryByRole("button", { name: /Components/ })).toBeNull();
+    expect(screen.queryByRole("tab", { name: /Components/ })).toBeNull();
     expect(screen.queryByRole("columnheader", { name: "Components" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Statement for Ali Raza" })).toBeNull(); // a monthly salary's statement is payroll's
 
@@ -87,7 +87,7 @@ describe("Employees with the payroll permission", () => {
     serve(true);
     show(<EmployeesPage />);
     expect(await screen.findByText("Rs 52,000 / month")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Components/ })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Components/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Statement for Ali Raza" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
     const dialog = await screen.findByRole("dialog");

@@ -15,9 +15,20 @@ module Api
         scope = scope.where(business_day: Date.parse(params[:from])..) if params[:from].present?
         scope = scope.where(business_day: ..Date.parse(params[:to])) if params[:to].present?
         scope = scope.where(payment_method_id: PaymentMethod.where(code: params[:method_code]).select(:id)) if params[:method_code].present?
+        if params[:q].present?
+          # ARFAPOS Customer Payments search (24 Dec 2026): payment number, reference, or the customer's name, phone or khata no.
+          q = params[:q].to_s.strip
+          like = "%#{ActiveRecord::Base.sanitize_sql_like(q)}%"
+          matched = Customer.unscoped.where(business_id: current_business.id).where("name ILIKE :l OR phone ILIKE :l", l: like)
+          matched = matched.or(Customer.unscoped.where(business_id: current_business.id, khata_no: q.delete("#").to_i)) if q.delete("#").match?(/\A\d+\z/)
+          scope = scope.where(customer_id: matched.select(:id)).or(scope.where("customer_payments.reference ILIKE ?", like))
+          scope = scope.or(CustomerPayment.where(number: q.to_i)) if q.match?(/\A\d+\z/)
+        end
         rows, cursor = Paginator.call(scope, cursor: params[:cursor], limit: params[:limit], order_column: :received_at)
-        render json: { data: rows.map { |p| PaymentSerializers.customer_payment(p).merge(customer_name: p.customer.name, khata_no: p.customer.khata_no) }, next_cursor: cursor,
-                       totals: { received_minor: scope.where(direction: "received").sum(:amount_minor), paid_minor: scope.where(direction: "paid").sum(:amount_minor), count: scope.count } }
+        collectors = Membership.unscoped.where(id: rows.map(&:collected_by_membership_id).compact).includes(:user).to_h { |m| [ m.id, m.user&.name ] }
+        render json: { data: rows.map { |p| PaymentSerializers.customer_payment(p).merge(customer_name: p.customer.name, khata_no: p.customer.khata_no, collected_by_name: collectors[p.collected_by_membership_id]) }, next_cursor: cursor,
+                       totals: { received_minor: scope.where(direction: "received").sum(:amount_minor), paid_minor: scope.where(direction: "paid").sum(:amount_minor), count: scope.count,
+                                 customers: scope.distinct.count(:customer_id) } }
       end
 
       def index

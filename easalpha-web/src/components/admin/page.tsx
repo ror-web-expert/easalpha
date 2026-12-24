@@ -36,7 +36,7 @@ export function PageHeader({ icon: Icon, title, description, actions, meta, clas
 }
 
 export function FilterBar({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={cn("mb-4 flex flex-wrap items-center gap-3", className)}>{children}</div>;
+  return <div className={cn("mb-4 flex flex-wrap items-center gap-2.5 rounded-2xl border bg-card px-3 py-2.5", className)}>{children}</div>;
 }
 
 export function SearchInput({ value, onChange, placeholder, className }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string }) {
@@ -98,9 +98,11 @@ export function DateRangePicker({ value, onChange }: { value: DateRange; onChang
         <option value="">Preset…</option>
         {PRESETS.map((p) => <option key={p.label} value={p.label}>{p.label}</option>)}
       </Select>
-      <Input type="date" className="w-auto" value={value.from} onChange={(e) => onChange({ ...value, from: e.target.value })} aria-label="From" />
-      <span className="text-xs text-fg-muted">to</span>
-      <Input type="date" className="w-auto" value={value.to} onChange={(e) => onChange({ ...value, to: e.target.value })} aria-label="To" />
+      <span className="inline-flex items-center overflow-hidden rounded-[10px] border border-border-strong/70 bg-card">
+        <Input type="date" className="w-auto rounded-none border-0 shadow-none focus-visible:shadow-none" value={value.from} onChange={(e) => onChange({ ...value, from: e.target.value })} aria-label="From" />
+        <span className="px-1 text-xs font-medium text-fg-muted">to</span>
+        <Input type="date" className="w-auto rounded-none border-0 shadow-none focus-visible:shadow-none" value={value.to} onChange={(e) => onChange({ ...value, to: e.target.value })} aria-label="To" />
+      </span>
     </div>
   );
 }

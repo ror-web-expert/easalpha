@@ -1,7 +1,7 @@
 "use client";
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileStack, Plus, Trash2, ArrowLeft, AlertTriangle } from "lucide-react";
 import { api, errorCode, errorMessage } from "@/lib/api";
@@ -14,7 +14,7 @@ import { useCan } from "@/store/auth";
 import { PageHeader } from "@/components/admin/page";
 import { ItemPicker, useSections, useUnits } from "@/components/admin/stock";
 import { DOC_KIND_META, docKindMeta, postingDateProblem, sectionsRequiredByKind } from "@/components/admin/inventory-helpers";
-import { Button, Card, CardBody, CardHeader, CardTitle, Field, Input, MoneyInput, Select, Textarea } from "@/components/ui";
+import { Button, Card, CardBody, CardHeader, CardTitle, Field, Input, Loading, MoneyInput, Select, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 
 interface Line { key: string; item: StockItem | null; unit_id: string; quantity: string; unit_cost_minor: number; counted_qty: string }
@@ -22,15 +22,21 @@ const newLine = (): Line => ({ key: uuid(), item: null, unit_id: "", quantity: "
 type Mode = "draft" | "submit" | "post";
 const INVALIDATE = ["stock_documents", "stock_levels", "stock_valuation", "stock_items", "stock_item", "stock_item_ledger", "daily_sheet", "stock_waste"];
 
+/** ?kind=count opens the form as a Stock Count (the Stock in Hand page's Reset stock link). */
 export default function NewStockActionPage() {
+  return <Suspense fallback={<Loading />}><NewStockActionForm /></Suspense>;
+}
+
+function NewStockActionForm() {
   const router = useRouter();
+  const params = useSearchParams();
   const qc = useQueryClient();
   const can = useCan();
   const canPost = can("stock.actions");
   const sections = useSections();
   const units = useUnits();
   const settings = useQuery({ queryKey: ["inventory_settings"], queryFn: () => api<InventorySettings>("/inventory_settings") });
-  const [kind, setKind] = useState<StockDocumentKind>("receive");
+  const [kind, setKind] = useState<StockDocumentKind>(() => DOC_KIND_META.find((k) => k.value === params.get("kind"))?.value ?? "receive");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [postingDate, setPostingDate] = useState(isoDay());

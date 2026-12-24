@@ -197,10 +197,76 @@ export function messageStatusVariant(status: string | null | undefined): BadgeVa
 }
 
 // ---- Website Config ----
-export type WebsiteFieldType = "switch" | "number" | "money" | "text" | "textarea" | "color" | "list" | "image" | "url" | "email" | "phone";
+export type WebsiteFieldType = "switch" | "number" | "money" | "text" | "textarea" | "color" | "list" | "image" | "url" | "email" | "phone" | "select" | "time" | "choices";
+
+// ARFAPOS Website Config (24 Dec 2026): the left menu in the spec's four groups, and the spec's own field names.
+export const WEBSITE_GROUPS: { key: string; label: string; sections: string[] }[] = [
+  { key: "storefront", label: "Storefront", sections: ["identity", "theme", "pages", "menu_slider", "documents", "footer"] },
+  { key: "business", label: "Business", sections: ["availability", "signups", "location", "branches", "delivery", "pricing"] },
+  { key: "reach", label: "Reach", sections: ["contact", "social", "whatsapp", "instagram", "seo"] },
+  { key: "advanced", label: "Advanced", sections: ["mobile_app", "system"] },
+];
+/** Labels the spec writes that the key name alone would not give. "section.key" wins over "key". */
+export const WEBSITE_FIELD_LABELS: Record<string, string> = {
+  "theme.style": "Theme", "pages.landing_page": "Landing Page", "pages.hero_background_key": "Hero Background Image", "pages.scrolling_band": "Scrolling band",
+  "footer.logo_shape": "Logo Container Shape", "footer.background_color": "Background Color", "footer.footer_width": "Footer Width",
+  "availability.web_order_start": "Web Order Numbers Start At", "availability.hours_per_day": "Different hours per day", "availability.online_ordering": "Online ordering",
+  "signups.require_approval": "Approve new registrations", "signups.forgot_password": "Forgot password", "signups.guest_orders": "Guest orders", "signups.customer_details": "Customer details",
+  "delivery.eta_minutes": "Estimated Delivery Time (minutes)", "delivery.pickup_eta_minutes": "Estimated Pickup Time (minutes)", "delivery.delivery_charge_minor": "Delivery Charge", "delivery.free_above_minor": "Free Delivery Above",
+  "pricing.tax_percent": "Tax Percentage", "pricing.delivery_fee_minor": "Delivery Fee", "pricing.min_order_minor": "Minimum Order Amount",
+  "contact.phone": "Support Phone", "contact.email": "Support Email", "contact.whatsapp": "WhatsApp Number",
+  "whatsapp.number": "Chat Number", "whatsapp.button_label": "Button Label", "whatsapp.greeting": "First Message", "whatsapp.position": "Where It Sits",
+  "instagram.reels": "Reels strip", "seo.title": "Meta Title", "seo.description": "Meta Description",
+  "mobile_app.app_look": "App look", "mobile_app.maintenance": "Maintenance Mode", "mobile_app.push_notifications": "Push notifications", "mobile_app.category_screen": "Category screen", "mobile_app.banner_key": "Banner picture",
+  "system.maintenance": "Maintenance Mode", "location.lat": "Latitude", "location.lng": "Longitude", "menu_slider.items": "Image links (one per line)",
+};
+/** Fixed choices: a select for one value, checkboxes (type "choices") for a list. */
+export const WEBSITE_OPTIONS: Record<string, { value: string; label: string }[]> = {
+  "theme.style": [{ value: "classic", label: "Classic" }, { value: "modern", label: "Modern" }],
+  "pages.landing_page": [{ value: "home", label: "Home" }, { value: "menu", label: "Menu" }],
+  "footer.logo_shape": [{ value: "circle", label: "Circle" }, { value: "rounded", label: "Rounded square" }, { value: "square", label: "Square" }],
+  "footer.footer_width": [{ value: "full", label: "Full width" }, { value: "contained", label: "Contained" }],
+  "availability.store_status": [{ value: "open", label: "Open" }, { value: "busy", label: "Busy" }, { value: "closed", label: "Closed" }],
+  "availability.order_types": [{ value: "dine_in", label: "Dine-in" }, { value: "takeaway", label: "Takeaway" }, { value: "delivery", label: "Delivery" }],
+  "availability.payment_methods": [{ value: "cash", label: "Cash on delivery" }, { value: "card", label: "Card" }, { value: "online", label: "Online payment" }],
+  "signups.customer_details": [{ value: "name", label: "Name" }, { value: "phone", label: "Phone" }, { value: "email", label: "Email" }, { value: "address", label: "Address" }],
+  "whatsapp.position": [{ value: "bottom_right", label: "Bottom right" }, { value: "bottom_left", label: "Bottom left" }],
+  "mobile_app.app_look": [{ value: "light", label: "Light" }, { value: "dark", label: "Dark" }, { value: "system", label: "Follow the phone" }],
+  "mobile_app.category_screen": [{ value: "grid", label: "Grid" }, { value: "list", label: "List" }],
+};
+/** Spec fields the storefront does not read yet. They are saved and shown with a hint so nobody waits for an effect. */
+export const WEBSITE_STORED_ONLY = new Set([
+  "theme.style", "pages.landing_page", "pages.hero_heading", "pages.hero_subtitle", "pages.hero_background_key", "pages.highlights", "pages.scrolling_band",
+  "menu_slider.image_1_key", "menu_slider.image_2_key", "menu_slider.image_3_key", "menu_slider.image_4_key", "menu_slider.image_5_key",
+  "footer.logo_shape", "footer.background_color", "footer.footer_width",
+  "availability.order_types", "availability.payment_methods", "availability.store_status", "availability.web_order_start", "availability.opening_time", "availability.closing_time", "availability.timezone", "availability.hours_per_day",
+  "signups.forgot_password", "signups.guest_orders", "signups.customer_details", "location.city", "location.state", "location.country", "location.postal_code",
+  "delivery.pickup_eta_minutes", "delivery.delivery_charge_minor", "pricing.currency_code", "pricing.currency_symbol", "pricing.tax_percent", "pricing.delivery_fee_minor", "pricing.min_order_minor",
+  "social.twitter", "whatsapp.position", "instagram.reels", "instagram.heading", "instagram.subheading",
+  "mobile_app.app_look", "mobile_app.maintenance", "mobile_app.announcement", "mobile_app.push_notifications", "mobile_app.category_screen", "mobile_app.banner_key",
+]);
+export const WEBSITE_STORED_ONLY_HINT = "Stored; the website does not use this yet";
+/** Order of the keys on a section screen: the spec's fields first, in the spec's order, then EasAlpha's extras. */
+export const WEBSITE_KEY_ORDER: Record<string, string[]> = {
+  pages: ["landing_page", "hero_heading", "hero_subtitle", "hero_background_key", "highlights", "scrolling_band"],
+  menu_slider: ["image_1_key", "image_2_key", "image_3_key", "image_4_key", "image_5_key"],
+  footer: ["logo_shape", "background_color", "footer_width"],
+  availability: ["order_types", "payment_methods", "store_status", "web_order_start", "opening_time", "closing_time", "timezone", "hours_per_day"],
+  signups: ["require_approval", "forgot_password", "guest_orders", "customer_details"],
+  location: ["address", "city", "state", "country", "postal_code", "lat", "lng"],
+  delivery: ["eta_minutes", "pickup_eta_minutes", "delivery_charge_minor", "free_above_minor"],
+  pricing: ["currency_code", "currency_symbol", "tax_percent", "delivery_fee_minor", "min_order_minor"],
+  contact: ["phone", "email", "whatsapp"], social: ["facebook", "instagram", "twitter", "tiktok"], whatsapp: ["number", "button_label", "greeting", "position"],
+  instagram: ["reels", "heading", "handle", "subheading"], seo: ["title", "description"],
+  mobile_app: ["app_look", "maintenance", "announcement", "push_notifications", "category_screen", "banner_key"], system: ["maintenance"],
+};
+export function orderedWebsiteKeys(section: string, keys: string[]): string[] {
+  const first = (WEBSITE_KEY_ORDER[section] ?? []).filter((k) => keys.includes(k));
+  return [...first, ...keys.filter((k) => !first.includes(k))];
+}
 
 export const WEBSITE_SECTION_LABELS: Record<string, string> = {
-  identity: "Store Identity", pages: "Pages", menu_slider: "Menu Slider", documents: "Documents", footer: "Footer", availability: "Availability", signups: "Customer Sign-ups",
+  identity: "Store Identity", theme: "Theme", pages: "Pages", menu_slider: "Menu Slider", documents: "Documents", footer: "Footer", availability: "Availability", signups: "Customer Sign-ups",
   location: "Location", branches: "Branches", delivery: "Delivery", pricing: "Pricing", contact: "Contact", social: "Social Media", whatsapp: "WhatsApp", instagram: "Instagram",
   seo: "SEO", mobile_app: "Mobile App", system: "System",
 };
@@ -209,19 +275,23 @@ export function websiteSectionLabel(section: string): string {
 }
 
 const LONG_TEXT_KEYS = new Set(["description", "greeting", "closed_message", "text", "terms", "privacy", "refund"]);
-const NUMBER_KEYS = new Set(["lat", "lng", "eta_minutes"]);
+const NUMBER_KEYS = new Set(["lat", "lng", "eta_minutes", "pickup_eta_minutes", "web_order_start", "tax_percent"]);
+const TEXTAREA_KEYS = new Set(["hero_subtitle", "announcement", "scrolling_band"]);
 const SOCIAL_SECTIONS = new Set(["social"]);
 
 /** Which control a section key gets. Decided from the key name first (so null defaults still get the right control), then from the value. */
 export function websiteFieldType(section: string, key: string, value: unknown): WebsiteFieldType {
-  if (key === "theme_color") return "color";
+  const options = WEBSITE_OPTIONS[`${section}.${key}`];
+  if (options) return Array.isArray(value) ? "choices" : "select";
+  if (key === "theme_color" || key.endsWith("_color")) return "color";
+  if (key.endsWith("_time")) return "time";
   if (key.endsWith("_minor")) return "money";
   if (key.endsWith("_key")) return "image";
   if (key.endsWith("_url") || key === "map_link" || SOCIAL_SECTIONS.has(section)) return "url";
   if (key === "email") return "email";
   if (key === "phone" || key === "number" || key === "whatsapp") return "phone";
   if (NUMBER_KEYS.has(key)) return "number";
-  if (LONG_TEXT_KEYS.has(key)) return "textarea";
+  if (LONG_TEXT_KEYS.has(key) || TEXTAREA_KEYS.has(key)) return "textarea";
   if (typeof value === "boolean") return "switch";
   if (Array.isArray(value)) return "list";
   if (typeof value === "number") return "number";
@@ -229,7 +299,9 @@ export function websiteFieldType(section: string, key: string, value: unknown): 
 }
 
 /** "theme_color" -> "Theme colour", "free_above_minor" -> "Free above", "android_url" -> "Android URL". */
-export function websiteFieldLabel(key: string): string {
+export function websiteFieldLabel(key: string, section?: string): string {
+  const given = (section && WEBSITE_FIELD_LABELS[`${section}.${key}`]) || WEBSITE_FIELD_LABELS[key];
+  if (given) return given;
   const words = key.replace(/_minor$/, "").replace(/_key$/, "").split("_").map((w) => (w === "url" || w === "seo" || w === "id" ? w.toUpperCase() : w));
   const label = words.join(" ");
   return label.charAt(0).toUpperCase() + label.slice(1).replace(/\bcolor\b/, "colour");

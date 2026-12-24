@@ -67,7 +67,7 @@ function RunPayroll() {
       <FilterBar>
         <MonthPicker value={month} onChange={setMonth} />
         <Input className="w-64" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Notes (optional)" aria-label="Notes" />
-        <Button onClick={generate} loading={generating} disabled={!!existing} title={existing ? `${existing.label} already exists for ${monthLabel(month)}` : undefined}><Play className="h-4 w-4" /> Generate payroll</Button>
+        <Button onClick={generate} loading={generating} disabled={!!existing} title={existing ? `${existing.label} already exists for ${monthLabel(month)}` : undefined}><Play className="h-4 w-4" /> Generate Payroll</Button>
         {existing ? <span className="text-sm text-fg-secondary">{monthLabel(month)} is already generated as {existing.label}. Cancel it to generate again.</span> : null}
       </FilterBar>
       <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">

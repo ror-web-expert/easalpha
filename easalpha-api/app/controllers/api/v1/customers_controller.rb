@@ -9,9 +9,10 @@ module Api
 
       # GET /customers?q=&status=&group_id=&with_balance=true
       def index
-        scope = Customer.active.includes(:group).order(:name)
-        scope = Customer.lookup(params[:q]).includes(:group).order(:name) if params[:q].present?
+        scope = Customer.active.includes(:group, :addresses).order(:name)
+        scope = Customer.lookup(params[:q]).includes(:group, :addresses).order(:name) if params[:q].present?
         scope = scope.where(status: params[:status]) if params[:status].present?
+        scope = scope.where(source: params[:source]) if params[:source].present? # ARFAPOS Source filter (In-store, Online)
         scope = scope.where(group_id: params[:group_id]) if params[:group_id].present?
         scope = scope.where("balance_minor > 0") if params[:with_balance] == "true"
         rows, cursor = paginate(scope)

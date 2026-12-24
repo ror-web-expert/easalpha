@@ -13,6 +13,8 @@ module Api
         scope = Product.where(archived_at: nil).includes(:variants, :product_prices, :product_modifier_groups, :barcodes, :tax_rate).order(:sort_order, :name)
         scope = scope.unscope(where: :archived_at).where.not(archived_at: nil) if archived
         scope = scope.where(category_id: params[:category_id]) if params[:category_id].present?
+        # ARFAPOS catalog: the Menu selector lists one menu's products (its categories' products).
+        scope = scope.where(category_id: Category.active.where(menu_id: params[:menu_id]).select(:id)) if params[:menu_id].present?
         scope = scope.where(is_favourite: true) if params[:favourites] == "true"
         scope = scope.where(active: true) unless params[:include_inactive] == "true" || archived
         scope = scope.where("products.name ILIKE :q OR products.sku ILIKE :q OR products.name_ur ILIKE :q OR products.id IN (SELECT product_id FROM product_barcodes WHERE code = :code)", q: ApplicationRecord.contains_pattern(params[:q]), code: params[:q].to_s.strip) if params[:q].present?

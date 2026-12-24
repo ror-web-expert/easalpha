@@ -13,6 +13,8 @@ module Api
         scope = scope.where(business_day: Date.parse(params[:from])..) if params[:from].present?
         scope = scope.where(business_day: ..Date.parse(params[:to])) if params[:to].present?
         scope = scope.where(kind: params[:kind]) if params[:kind].present?
+        scope = scope.where(ref_table: params[:ref_table].to_s.split(",")) if params[:ref_table].present? # ARFAPOS kind filter: "Paid to customers"
+        scope = scope.where.not(reversed_by_id: nil) if params[:reversed].present?
         scope = scope.where(id: JournalLine.where(gl_account_id: params[:account_id]).select(:journal_entry_id)) if params[:account_id].present?
         scope = scope.where("description ILIKE ?", ApplicationRecord.contains_pattern(params[:q])) if params[:q].present?
         rows, cursor = Paginator.call(scope, cursor: params[:cursor], limit: params[:limit], order_column: :posted_at)

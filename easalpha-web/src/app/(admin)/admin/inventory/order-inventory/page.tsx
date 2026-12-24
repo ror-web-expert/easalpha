@@ -4,30 +4,37 @@ import { PackageOpen, Pencil, Plus, Trash2 } from "lucide-react";
 import type { Branch, OrderType, PackagingRule, StockItem } from "@/lib/types";
 import { titleCase } from "@/lib/utils";
 import { PageHeader } from "@/components/admin/page";
+// SPEC Order Inventory: sections Delivery | Takeaway | Walk-in (EasAlpha adds Dine-in); button Add Item.
 import { useList, useRemove, useSave } from "@/components/admin/crud";
 import { ItemPicker } from "@/components/admin/stock";
-import { Badge, Button, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, Select, Table, TBody, TD, TH, THead, TR, orderTypeVariant } from "@/components/ui";
+import { Badge, Button, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, Select, Table, TBody, TD, TH, THead, TR, Tabs, orderTypeVariant } from "@/components/ui";
 
 const ORDER_TYPES: OrderType[] = ["dine_in", "takeaway", "delivery", "walk_in"];
+/** The spec's three sections first, in its order; dine-in is EasAlpha's extra. */
+const SECTIONS: { value: OrderType; label: string }[] = [{ value: "delivery", label: "Delivery" }, { value: "takeaway", label: "Takeaway" }, { value: "walk_in", label: "Walk-in" }, { value: "dine_in", label: "Dine-in" }];
 interface Form { id?: string; order_type: OrderType; item: StockItem | null; stock_item_id: string; item_name: string; quantity: string; branch_id: string }
 const blank: Form = { order_type: "takeaway", item: null, stock_item_id: "", item_name: "", quantity: "1", branch_id: "" };
 
 export default function PackagingPage() {
   const rules = useList<PackagingRule>("packaging_rules", "/packaging_rules");
   const branches = useList<Branch>("branches", "/branches");
+  const [section, setSection] = useState<OrderType>("delivery");
   const [form, setForm] = useState<Form | null>(null);
   const [removing, setRemoving] = useState<PackagingRule | null>(null);
   const save = useSave<Record<string, unknown>>(["packaging_rules"], (f) => (f.id ? `/packaging_rules/${f.id}` : "/packaging_rules"), { success: "Rule saved", onSuccess: () => setForm(null) });
   const remove = useRemove(["packaging_rules"], (id) => `/packaging_rules/${id}`, "Rule removed");
   const branchName = (id: string | null) => (id ? branches.data?.find((b) => b.id === id)?.name ?? "…" : "All branches");
+  const visible = rules.data?.filter((r) => r.order_type === section) ?? [];
+  const sectionLabel = SECTIONS.find((s) => s.value === section)?.label ?? titleCase(section);
   return (
     <>
-      <PageHeader icon={PackageOpen} title="Order Inventory" description="Boxes, bags and cutlery deducted once per order by order type, on top of the recipes. Mark the items as packaging items first." actions={<Button onClick={() => setForm(blank)}><Plus className="h-4 w-4" /> New rule</Button>} />
+      <PageHeader icon={PackageOpen} title="Order Inventory" description="Items deducted per order by order type, for example a delivery box. Boxes, bags and cutlery come off once per order on top of the recipes. Mark the items as packaging items first." actions={<Button onClick={() => setForm({ ...blank, order_type: section })}><Plus className="h-4 w-4" /> Add Item</Button>} />
+      <Tabs value={section} onChange={setSection} items={SECTIONS.map((s) => ({ value: s.value, label: s.label, count: rules.data?.filter((r) => r.order_type === s.value).length }))} className="mb-4" />
       {rules.isLoading ? <Loading /> : (
         <Table>
           <THead><tr><TH>Order type</TH><TH>Item</TH><TH right>Per order</TH><TH>Branch</TH><TH right></TH></tr></THead>
           <TBody>
-            {rules.data?.length ? rules.data.map((r) => (
+            {visible.length ? visible.map((r) => (
               <TR key={r.id}>
                 <TD><Badge variant={orderTypeVariant(r.order_type)}>{titleCase(r.order_type)}</Badge></TD>
                 <TD className="font-medium">{r.item_name}</TD>
@@ -38,7 +45,7 @@ export default function PackagingPage() {
                   <Button variant="ghost" size="icon-sm" aria-label="Remove" onClick={() => setRemoving(r)}><Trash2 className="h-4 w-4 text-danger" /></Button>
                 </TD>
               </TR>
-            )) : <EmptyRow colSpan={5}>No packaging rules. Add one per order type, e.g. one takeaway box per takeaway order.</EmptyRow>}
+            )) : <EmptyRow colSpan={5}>No items are deducted on {sectionLabel.toLowerCase()} orders yet. Add Item to deduct, for example, one box per order.</EmptyRow>}
           </TBody>
         </Table>
       )}

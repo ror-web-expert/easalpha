@@ -39,6 +39,7 @@ module Api
       def filtered
         scope = Review.all
         scope = scope.where(rating: params[:rating]) if params[:rating].present?
+        scope = scope.where("reviews.comment ILIKE :q OR reviews.customer_id IN (:ids)", q: "%#{Review.sanitize_sql_like(params[:q].to_s.strip)}%", ids: Customer.lookup(params[:q]).select(:id)) if params[:q].present?
         scope = scope.where(source: params[:source]) if params[:source].present?
         scope = scope.where(order_type: params[:order_type]) if params[:order_type].present?
         scope = scope.pending if params[:pending] == "true"

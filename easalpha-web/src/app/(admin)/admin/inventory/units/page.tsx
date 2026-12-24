@@ -3,11 +3,11 @@ import { useState } from "react";
 import { Ruler, Plus, Pencil, Archive, ArrowLeftRight } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Unit, UnitConversion, UnitKind } from "@/lib/types";
-import { PageHeader } from "@/components/admin/page";
+import { Cards, PageHeader } from "@/components/admin/page";
 import { useAction, useList, useRemove, useSave } from "@/components/admin/crud";
 import { useUnits } from "@/components/admin/stock";
 import { conversionPair, conversionProblem, conversionSentence, formatFactor } from "@/components/admin/inventory-helpers";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, Select, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, Select, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 
 interface Form { id?: string; code: string; name: string; kind: UnitKind; factor_to_base: string }
 const blank: Form = { code: "", name: "", kind: "count", factor_to_base: "1" };
@@ -19,6 +19,7 @@ export default function UnitsPage() {
   const [form, setForm] = useState<Form | null>(null);
   const [archiving, setArchiving] = useState<Unit | null>(null);
   const [conv, setConv] = useState({ from: "", to: "", factor: "" });
+  const [convOpen, setConvOpen] = useState(false);
   const save = useSave<Record<string, unknown>, Unit>(["units", "unit_conversions"], (f) => (f.id ? `/units/${f.id}` : "/units"), { onSuccess: () => setForm(null) });
   const remove = useRemove(["units", "unit_conversions"], (id) => `/units/${id}`, "Unit archived");
   const saveConversion = useAction<{ from_unit_id: string; to_unit_id: string; factor: string }, { data: UnitConversion[] }>(["unit_conversions", "units"], (body) => api("/unit_conversions", { method: "POST", body }), "Conversion saved in both directions");
@@ -28,10 +29,18 @@ export default function UnitsPage() {
   const toUnit = unitById(conv.to);
   const convProblem = conversionProblem(conv.from, conv.to, conv.factor);
   const pair = fromUnit && toUnit && !convProblem ? conversionPair(fromUnit.code, toUnit.code, conv.factor) : null;
-  const submitConversion = () => saveConversion.mutate({ from_unit_id: conv.from, to_unit_id: conv.to, factor: conv.factor.trim() }, { onSuccess: () => setConv({ from: "", to: "", factor: "" }) });
+  const submitConversion = () => saveConversion.mutate({ from_unit_id: conv.from, to_unit_id: conv.to, factor: conv.factor.trim() }, { onSuccess: () => { setConv({ from: "", to: "", factor: "" }); setConvOpen(false); } });
+  // SPEC Unit Management: cards Units count | Conversions count; buttons Add Unit | Add Conversion.
   return (
     <>
-      <PageHeader icon={Ruler} title="Unit Management" description="Stock is kept in base units (g, ml, pcs). Add purchase and pack units such as box, bottle, packet or custom ones like Pet12 and Pet6 with their factor to the base unit. Conversion factors are stored in each direction; recipes convert automatically and the ingredient picker only offers compatible units." actions={<Button onClick={() => setForm(blank)}><Plus className="h-4 w-4" /> New unit</Button>} />
+      <PageHeader icon={Ruler} title="Unit Management" description="Measurement units and conversion factors. Stock is kept in base units (g, ml, pcs). Add purchase and pack units such as box, bottle, packet or custom ones like Pet12 and Pet6 with their factor to the base unit. Conversion factors are stored in each direction; recipes convert automatically and the ingredient picker only offers compatible units." actions={<>
+        <Button onClick={() => setForm(blank)}><Plus className="h-4 w-4" /> Add Unit</Button>
+        <Button variant="secondary" onClick={() => setConvOpen(true)}><ArrowLeftRight className="h-4 w-4" /> Add Conversion</Button>
+      </>} />
+      <Cards>
+        <SummaryCard label="Units count" value={units.data?.length ?? 0} sub={`${units.data?.filter((u) => u.is_base).length ?? 0} base units`} />
+        <SummaryCard label="Conversions count" value={conversions.data?.length ?? 0} sub="Factors stored, both directions counted" />
+      </Cards>
       {units.isLoading ? <Loading /> : (
         <Table className="mb-5">
           <THead><tr><TH>Code</TH><TH>Name</TH><TH>Kind</TH><TH right>Factor to base</TH><TH /></tr></THead>
@@ -55,13 +64,7 @@ export default function UnitsPage() {
         <CardHeader><CardTitle className="flex items-center gap-2"><ArrowLeftRight className="h-4 w-4" /> Conversions</CardTitle><span className="text-xs text-fg-muted">{conversions.data?.length ?? 0} stored factors</span></CardHeader>
         <CardBody className="space-y-3">
           <p className="text-sm text-fg-secondary">Each factor is stored in both directions as its own row: saving 1 kg = 1000 g also stores 1 g = 0.001 kg. Pair custom units with the unit they contain, for example 1 pet12 = 12 btl.</p>
-          <div className="grid items-end gap-2 sm:grid-cols-[1fr_1fr_140px_auto]">
-            <Field label="From unit"><Select value={conv.from} onChange={(e) => setConv({ ...conv, from: e.target.value })}><option value="">Choose…</option>{units.data?.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.code})</option>)}</Select></Field>
-            <Field label="To unit"><Select value={conv.to} onChange={(e) => setConv({ ...conv, to: e.target.value })}><option value="">Choose…</option>{units.data?.filter((u) => u.id !== conv.from).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.code})</option>)}</Select></Field>
-            <Field label={`1 ${fromUnit?.code ?? "unit"} =`}><Input type="number" inputMode="decimal" min={0} step="any" className="tabular" value={conv.factor} onChange={(e) => setConv({ ...conv, factor: e.target.value })} placeholder={toUnit ? toUnit.code : "factor"} /></Field>
-            <Button onClick={submitConversion} loading={saveConversion.isPending} disabled={!!convProblem}>Save both directions</Button>
-          </div>
-          <p className="text-xs text-fg-muted">{pair ? `Stores ${pair[0]} and ${pair[1]}.` : convProblem && (conv.from || conv.to || conv.factor) ? convProblem : "Choose two units and the factor."}</p>
+          <Button variant="secondary" size="sm" onClick={() => setConvOpen(true)}><Plus className="h-4 w-4" /> Add Conversion</Button>
         </CardBody>
         {conversions.isLoading ? <Loading /> : (
           <Table>
@@ -79,6 +82,14 @@ export default function UnitsPage() {
           </Table>
         )}
       </Card>
+      <Dialog open={convOpen} onClose={() => setConvOpen(false)} title="Add conversion" size="sm" description="Saved in both directions: 1 kg = 1000 g also stores 1 g = 0.001 kg."
+        footer={<><Button variant="secondary" onClick={() => setConvOpen(false)}>Cancel</Button><Button onClick={submitConversion} loading={saveConversion.isPending} disabled={!!convProblem}>Save both directions</Button></>}>
+        <div className="space-y-3">
+          <Field label="From unit"><Select value={conv.from} onChange={(e) => setConv({ ...conv, from: e.target.value })}><option value="">Choose…</option>{units.data?.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.code})</option>)}</Select></Field>
+          <Field label="To unit"><Select value={conv.to} onChange={(e) => setConv({ ...conv, to: e.target.value })}><option value="">Choose…</option>{units.data?.filter((u) => u.id !== conv.from).map((u) => <option key={u.id} value={u.id}>{u.name} ({u.code})</option>)}</Select></Field>
+          <Field label={`1 ${fromUnit?.code ?? "unit"} =`} hint={pair ? `Stores ${pair[0]} and ${pair[1]}.` : convProblem && (conv.from || conv.to || conv.factor) ? convProblem : "Choose two units and the factor."}><Input type="number" inputMode="decimal" min={0} step="any" className="tabular" value={conv.factor} onChange={(e) => setConv({ ...conv, factor: e.target.value })} placeholder={toUnit ? toUnit.code : "factor"} /></Field>
+        </div>
+      </Dialog>
       <Dialog open={!!form} onClose={() => setForm(null)} title={form?.id ? "Edit unit" : "New unit"} size="sm" description={form?.id ? "Code and kind cannot change once created." : "Custom units such as Pet12 (a 12-bottle pack) or Pet6 are count units; set how many base pieces one holds, then add a conversion to the bottle unit below."}
         footer={<><Button variant="secondary" onClick={() => setForm(null)}>Cancel</Button><Button loading={save.isPending} disabled={!form?.name || !form?.code || !(Number(form?.factor_to_base) > 0)} onClick={submit}>Save</Button></>}>
         {form ? (

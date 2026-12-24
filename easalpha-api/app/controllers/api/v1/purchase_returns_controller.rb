@@ -2,15 +2,23 @@ module Api
   module V1
     class PurchaseReturnsController < BaseController
       before_action :authenticate!
-      before_action -> { require_permission!("PURCHASE_ORDERS", "PO_RETURN", "stock.view") }, only: %i[index show]
+      before_action -> { require_permission!("PURCHASE_ORDERS", "PO_RETURN", "stock.view") }, only: %i[index show summary]
       before_action -> { require_permission!("PO_RETURN") }, only: :create # SPEC: returns have their own permission
       before_action :read_only_guard!, only: :create
 
+      # GET /purchase_returns?supplier_id=&settlement=credit_note|cash_refund&q=&from=&to=  (SPEC: Date | Search | Type)
       def index
-        scope = PurchaseReturn.includes(:supplier).where(branch_id: current_branch.id).order(created_at: :desc)
-        scope = scope.where(supplier_id: params[:supplier_id]) if params[:supplier_id].present?
-        rows, cursor = paginate(scope)
+        rows, cursor = paginate(filtered.includes(:supplier).order(created_at: :desc))
         render_page(rows, cursor) { |r| SupplierSerializers.purchase_return(r) }
+      end
+
+      # GET /purchase_returns/summary  SPEC cards: Total Returns | Total Returned | Credit Notes | Cash Refunds, over the same filters.
+      def summary
+        scope = filtered
+        by_kind = scope.group(:settlement).sum(:amount_minor)
+        counts = scope.group(:settlement).count
+        render json: { total: scope.count, returned_minor: scope.sum(:amount_minor), credit_notes: counts["credit_note"] || 0, credit_notes_minor: by_kind["credit_note"] || 0,
+                       cash_refunds: counts["cash_refund"] || 0, cash_refunds_minor: by_kind["cash_refund"] || 0 }
       end
 
       def show = render(json: SupplierSerializers.purchase_return(PurchaseReturn.includes(:supplier, lines: %i[stock_item unit]).find(params[:id]), full: true))
@@ -23,6 +31,21 @@ module Api
       end
 
       private
+
+      def filtered
+        scope = PurchaseReturn.where(branch_id: current_branch.id, status: "posted")
+        scope = scope.where(supplier_id: params[:supplier_id]) if params[:supplier_id].present?
+        scope = scope.where(settlement: params[:settlement]) if params[:settlement].in?(%w[credit_note cash_refund])
+        scope = scope.where(returned_on: Date.parse(params[:from])..) if params[:from].present?
+        scope = scope.where(returned_on: ..Date.parse(params[:to])) if params[:to].present?
+        if params[:q].present?
+          q = ApplicationRecord.contains_pattern(params[:q])
+          number = params[:q].to_s.strip.sub(/\ARET-?/i, "")
+          scope = scope.where("purchase_returns.reason ILIKE :q OR purchase_returns.supplier_id IN (:sids) OR purchase_returns.number = :n",
+                              q: q, sids: Supplier.where("name ILIKE ?", q).select(:id), n: number.match?(/\A\d+\z/) ? number.to_i : -1)
+        end
+        scope
+      end
 
       def lines_param
         Array(params[:lines]).map { |l| l.respond_to?(:to_unsafe_h) ? l.to_unsafe_h.symbolize_keys : l.to_h.symbolize_keys }

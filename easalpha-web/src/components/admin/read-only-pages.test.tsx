@@ -55,7 +55,7 @@ describe("forms a role cannot save show read-only (P6)", () => {
     signIn(MANAGER);
     show(<LoyaltyPage />);
     expect((await screen.findAllByRole("note"))[0]).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create Rule" })).toBeDisabled();
   });
 
   it("Roles: an accountant sees the roles with nothing to change", async () => {

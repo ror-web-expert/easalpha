@@ -2,13 +2,23 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { SlidersHorizontal, ClipboardCheck, Bell, Eraser, RefreshCw } from "lucide-react";
+import { SlidersHorizontal, Bell, Eraser, RefreshCw, Warehouse } from "lucide-react";
 import { api, ApiError, errorMessage } from "@/lib/api";
 import type { InventorySettings, RebuildBalancesResult, StockDocument, StockResetResult } from "@/lib/types";
 import { PageHeader } from "@/components/admin/page";
 import { useSections } from "@/components/admin/stock";
 import { SettingsScreenCard, useSettings } from "@/components/admin/settings-screen";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, ConfirmDialog, Field, Input, KeyValue, Loading, PinDialog, Select, Switch } from "@/components/ui";
+
+/** One setting: its spec label and help on the left, the control on the right. */
+function SettingRow({ label, hint, badge, children }: { label: string; hint: string; badge?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="grid gap-2 py-3 first:pt-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-6">
+      <div><div className="flex items-center gap-2 text-sm font-medium">{label}{badge}</div><p className="text-xs text-fg-secondary">{hint}</p></div>
+      <div className="sm:justify-self-end">{children}</div>
+    </div>
+  );
+}
 import { toast } from "@/store/toast";
 
 export default function StockSettingsPage() {
@@ -74,39 +84,49 @@ export default function StockSettingsPage() {
     volume_display: form.volume_display, food_cost_target_percent: Number(form.food_cost_target_percent) || 0, require_recipe_to_live: form.require_recipe_to_live, deduct_stock_on_sale: form.deduct_stock_on_sale,
   });
   const alertKeys = settings.data?.groups.inventory?.screens["Stock Alerts"] ?? [];
+  // SPEC Inventory Settings, in the spec's order: Day lock | Stock counting is allowed | Allow manual movements below zero |
+  // Give stock back when an order is cancelled | Safety net for stock the till missed | Weights shown as | Volumes shown as | Sections.
+  // "Record wastage as an expense", "Counted items shown as" and "Pieces in a dozen" have no column yet (see the gap report).
   return (
     <>
-      <PageHeader icon={SlidersHorizontal} title="Inventory Settings" description="The rules every stock surface obeys: day lock, counting, negative stock on manual movements, return on cancellation, display units, alerts and resets." actions={<Button onClick={submit} loading={save.isPending}>Save</Button>} />
+      <PageHeader icon={SlidersHorizontal} title="Inventory Settings" description="Rules every stock action follows: day lock, counting, negative stock on manual movements, return on cancellation, the safety net, display units, sections, alerts and resets." actions={<Button onClick={submit} loading={save.isPending}>Save changes</Button>} />
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card className={form.counting_open ? "border-warning" : ""}>
-          <CardHeader><CardTitle className="flex items-center gap-2"><ClipboardCheck className="h-4 w-4" /> Stock counting</CardTitle>{form.counting_open ? <Badge variant="warning">open</Badge> : <Badge>closed</Badge>}</CardHeader>
-          <CardBody className="space-y-3">
-            <Switch checked={form.counting_open} onChange={toggleCounting} disabled={toggling} label={form.counting_open ? "Counting is open" : "Counting is closed"} />
-            <p className="text-sm text-fg-secondary">A global switch that closes counting entirely. Posted counts are untouched and every other action carries on. Open it before a stocktake, then close it so nobody posts a stale count later. The switch is logged in the audit trail.</p>
-          </CardBody>
-        </Card>
-        <Card className="lg:col-span-2">
-          <CardHeader><CardTitle>Rules</CardTitle></CardHeader>
-          <CardBody className="grid gap-4 sm:grid-cols-2">
-            <Field label="Day lock date" hint="No stock movement may be dated on or before this day, so a checked and closed day cannot change. Sales are exempt: an order on a locked day still deducts and a cancellation still returns stock."><Input type="date" value={form.day_lock_date ?? ""} onChange={(e) => set("day_lock_date", e.target.value || null)} /></Field>
-            <Field label="Food cost target (%)" hint="Used by recipe cost reports"><Input type="number" inputMode="decimal" min={0} max={100} step="0.5" className="tabular" value={form.food_cost_target_percent} onChange={(e) => set("food_cost_target_percent", Number(e.target.value))} /></Field>
-            <div className="space-y-3 sm:col-span-2">
-              <Switch checked={form.deduct_stock_on_sale} onChange={(v) => set("deduct_stock_on_sale", v)} label="Deduct stock on sale (recipes and packaging post once, when the order completes; the safety net sweeps missed orders)" />
-              <Switch checked={form.return_on_cancel} onChange={(v) => set("return_on_cancel", v)} label="Return stock on cancellation (off: staff record waste instead)" />
-              <Switch checked={form.allow_manual_below_zero} onChange={(v) => set("allow_manual_below_zero", v)} label="Allow negative on manual movements (off: a transfer, return or production that would go below zero is refused with the quantity on hand; sales and waste are always allowed)" />
-              <Switch checked={form.require_recipe_to_live} onChange={(v) => set("require_recipe_to_live", v)} label="Require a recipe before a product can go live" />
-            </div>
-          </CardBody>
-        </Card>
         <Card className="lg:col-span-3">
-          <CardHeader><CardTitle>Display units</CardTitle><span className="text-xs text-fg-muted">Separate from storage: 25,000 g reads as 25 kg while nothing stored changes</span></CardHeader>
-          <CardBody className="grid gap-4 sm:grid-cols-2">
-            <Field label="Weight" hint="Automatic shows kilograms from 1,000 g">
-              <Select value={form.weight_display} onChange={(e) => set("weight_display", e.target.value as InventorySettings["weight_display"])}><option value="auto">Automatic (g, kg from 1,000 g)</option><option value="g">Always grams</option><option value="kg">Always kilograms</option></Select>
-            </Field>
-            <Field label="Volume" hint="Automatic shows litres from 1,000 ml">
-              <Select value={form.volume_display} onChange={(e) => set("volume_display", e.target.value as InventorySettings["volume_display"])}><option value="auto">Automatic (ml, l from 1,000 ml)</option><option value="ml">Always millilitres</option><option value="l">Always litres</option></Select>
-            </Field>
+          <CardHeader><CardTitle>Rules</CardTitle></CardHeader>
+          <CardBody className="divide-y">
+            <SettingRow label="Day lock" hint="No stock movement may be dated on or before this day, so a checked and closed day cannot change. Sales are exempt: an order on a locked day still deducts and a cancellation still returns stock.">
+              <Input type="date" className="w-auto" value={form.day_lock_date ?? ""} onChange={(e) => set("day_lock_date", e.target.value || null)} aria-label="Day lock" />
+            </SettingRow>
+            <SettingRow label="Stock counting is allowed" hint="Saved at once, not with Save changes. Open it before a stocktake, then close it so nobody posts a stale count later; posted counts are untouched and the switch is logged in the audit trail." badge={form.counting_open ? <Badge variant="warning">open</Badge> : <Badge>closed</Badge>}>
+              <Switch checked={form.counting_open} onChange={toggleCounting} disabled={toggling} label={form.counting_open ? "Allowed" : "Not allowed"} />
+            </SettingRow>
+            <SettingRow label="Allow manual movements below zero" hint="Off: a transfer, return or production that would go below zero is refused with the quantity on hand. Sales and waste are always allowed.">
+              <Switch checked={form.allow_manual_below_zero} onChange={(v) => set("allow_manual_below_zero", v)} label={form.allow_manual_below_zero ? "Allowed" : "Refused"} />
+            </SettingRow>
+            <SettingRow label="Give stock back when an order is cancelled" hint="Off: staff record waste instead.">
+              <Switch checked={form.return_on_cancel} onChange={(v) => set("return_on_cancel", v)} label={form.return_on_cancel ? "Returned" : "Not returned"} />
+            </SettingRow>
+            <SettingRow label="Safety net for stock the till missed" hint="Recipes and packaging post once, when the order completes; the safety net sweeps orders the till missed and deducts them. Off: nothing is deducted on sale.">
+              <Switch checked={form.deduct_stock_on_sale} onChange={(v) => set("deduct_stock_on_sale", v)} label={form.deduct_stock_on_sale ? "On" : "Off"} />
+            </SettingRow>
+            <SettingRow label="Weights shown as" hint="Display only: 25,000 g reads as 25 kg while nothing stored changes.">
+              <Select className="w-auto" value={form.weight_display} onChange={(e) => set("weight_display", e.target.value as InventorySettings["weight_display"])} aria-label="Weights shown as"><option value="auto">Automatic (g, kg from 1,000 g)</option><option value="g">Always grams</option><option value="kg">Always kilograms</option></Select>
+            </SettingRow>
+            <SettingRow label="Volumes shown as" hint="Display only: 1,500 ml reads as 1.5 l.">
+              <Select className="w-auto" value={form.volume_display} onChange={(e) => set("volume_display", e.target.value as InventorySettings["volume_display"])} aria-label="Volumes shown as"><option value="auto">Automatic (ml, l from 1,000 ml)</option><option value="ml">Always millilitres</option><option value="l">Always litres</option></Select>
+            </SettingRow>
+            <SettingRow label="Sections" hint="The places stock is held: kitchen, warehouse, a tuck shop. Add, rename or archive them on the Sections page.">
+              <div className="flex flex-wrap items-center gap-2">
+                {sections.data?.map((s) => <Badge key={s.id} variant={s.is_default ? "primary" : "neutral"}>{s.name}</Badge>)}
+                <Link href="/admin/inventory/sections"><Button variant="secondary" size="sm"><Warehouse className="h-4 w-4" /> Manage sections</Button></Link>
+              </div>
+            </SettingRow>
+            <SettingRow label="Food cost target (%)" hint="EasAlpha: used by recipe cost reports to flag recipes over target.">
+              <Input type="number" inputMode="decimal" min={0} max={100} step="0.5" className="w-28 tabular" value={form.food_cost_target_percent} onChange={(e) => set("food_cost_target_percent", Number(e.target.value))} aria-label="Food cost target" />
+            </SettingRow>
+            <SettingRow label="Require a recipe before a product can go live" hint="EasAlpha: a product without a recipe cannot be switched on for sale.">
+              <Switch checked={form.require_recipe_to_live} onChange={(v) => set("require_recipe_to_live", v)} label={form.require_recipe_to_live ? "Required" : "Not required"} />
+            </SettingRow>
           </CardBody>
         </Card>
         {settings.isLoading ? (

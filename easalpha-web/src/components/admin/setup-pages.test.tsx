@@ -14,6 +14,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({ ...(await importOriginal<typeo
 import DealsPage from "@/app/(admin)/admin/products/deals/page";
 import ChecklistPage from "@/app/(admin)/admin/settings/checklist/page";
 import StoreProfilePage from "@/app/(admin)/admin/settings/store/page";
+import { CurrencyRegionSection } from "@/components/admin/settings-sections/store-profile";
 import StoreManagementPage from "@/app/(admin)/admin/settings/store-management/page";
 import ModulesPage from "@/app/(admin)/admin/settings/modules/page";
 import { StaffList } from "./staff-list";
@@ -59,16 +60,17 @@ describe("Setup checklist (S10)", () => {
 });
 
 describe("Store Profile (S3, S14)", () => {
+  // Country, currency and time zone live on General > Currency & Region since the ARFAPOS settings split (24 Dec 2026).
   it("has a Country field, the sign-up currencies and a time zone list, and a new country brings its currency and zone", async () => {
     handler = (path) => (path === "/business" ? { id: "biz", name: "QA Setup", legal_name: null, phone: null, email: null, country: "US", currency: "USD", time_zone: "America/New_York", plan: null, status: "trial", trial_days_left: 40, settings: {} } : { version: 1, groups: {} });
-    show(<StoreProfilePage />);
+    show(<CurrencyRegionSection />);
     const countrySelect = await screen.findByLabelText("Country");
     await waitFor(() => expect(countrySelect).toHaveValue("US"));
     const currencies = within(screen.getByLabelText("Currency")).getAllByRole("option").map((o) => o.getAttribute("value"));
     expect(currencies).toEqual(expect.arrayContaining(["PKR", "AED", "SAR", "USD", "GBP", "EUR", "INR"]));
     fireEvent.change(countrySelect, { target: { value: "PK" } });
     expect(screen.getByLabelText("Currency")).toHaveValue("PKR");
-    expect(screen.getByLabelText("Time zone")).toHaveValue("Asia/Karachi");
+    expect(screen.getByLabelText("Timezone")).toHaveValue("Asia/Karachi");
     expect(screen.getByText(/Branches on the old time zone move with it/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(calls().find((c) => c.path === "/business" && c.method === "PATCH")?.body).toMatchObject({ country: "PK", currency: "PKR", time_zone: "Asia/Karachi" }));
@@ -118,7 +120,7 @@ describe("Admin Staff (S16)", () => {
     handler = (path) => (path === "/roles" ? { data: roles } : { data: [] });
     const { container } = show(<StaffList staffType="admin" title="Admin Staff" description="Back-office users" icon={Shield} />);
     await waitFor(() => expect(container.querySelector("[data-sticky-last]")).not.toBeNull());
-    fireEvent.click(screen.getByRole("button", { name: /Add admin staff member/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Add Staff/ }));
     const role = await screen.findByLabelText("Role");
     await waitFor(() => expect(role).toHaveValue("r1"));
     expect(screen.queryByText(/cannot open the admin panel/)).toBeNull();

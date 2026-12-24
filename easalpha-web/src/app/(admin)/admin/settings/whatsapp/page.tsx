@@ -1,10 +1,11 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { MessageCircle, QrCode, Smartphone } from "lucide-react";
+import { MessageCircle, QrCode, RotateCcw, Save, Smartphone } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { SettingKey, WhatsappConnection, WhatsappProvider, WhatsappUsage } from "@/lib/types";
 import { formatDateTime } from "@/lib/dates";
+import { toast } from "@/store/toast";
 import { PageHeader } from "@/components/admin/page";
 import { useAction } from "@/components/admin/crud";
 import { SettingsScreenCard, SettingsVersion, useSettings } from "@/components/admin/settings-screen";
@@ -18,7 +19,7 @@ import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Loading, SummaryC
 // Above them, "Connect a phone": messages go out either through the Meta Cloud API (credentials in the card below) or
 // through a phone linked by QR, the way WhatsApp Web links a browser.
 
-type Tab = "templates" | "manual" | "bulk" | "logs";
+type Tab = "connection" | "auto_send" | "templates" | "advanced" | "api" | "manual" | "bulk" | "logs";
 const PROVIDER_KEY = "whatsapp.provider";
 const PAIRING = new Set<WhatsappConnection["status"]>(["qr", "connecting"]);
 
@@ -36,35 +37,90 @@ export default function WhatsappSettingsPage() {
   return <RequirePermission perms={["settings.manage"]}><WhatsappSettings /></RequirePermission>;
 }
 
+// ARFAPOS WhatsApp Settings (24 Dec 2026): tabs Connection, Auto-Send (per order type), Templates (preview, character
+// count), Advanced (Minimum delay, Maximum delay), WhatsApp API (Business Account ID, Phone Number ID, Access token,
+// Message templates, Send a test); header buttons Save Settings | Connect | Reset. EasAlpha's Manual Send, Bulk Send
+// and Send Logs tabs follow. Save Settings and Reset act on the settings card of the open tab.
 function WhatsappSettings() {
   const settings = useSettings();
-  const allKeys = settings.data?.groups.store?.screens["WhatsApp"] ?? [];
+  const screens = settings.data?.groups.store?.screens ?? {};
+  const allKeys = screens["WhatsApp"] ?? [];
   const providerKey = allKeys.find((k) => k.key === PROVIDER_KEY);
   const keys = allKeys.filter((k) => k.key !== PROVIDER_KEY);
   const master = keys.find((k) => k.key === "whatsapp.account.master_enabled")?.value === true;
   const usage = useQuery({ queryKey: ["whatsapp_usage"], queryFn: () => api<WhatsappUsage>("/whatsapp/usage") });
-  const [tab, setTab] = useState<Tab>("templates");
+  const [tab, setTab] = useState<Tab>("connection");
+  const pane = useRef<HTMLDivElement>(null);
+  const start = useAction<void, WhatsappConnection>(["whatsapp_connection"], () => api("/whatsapp/connection/start", { method: "POST", body: {} }));
+  const clickIn = (selector: string, nothing: string) => {
+    const btn = pane.current?.querySelector<HTMLButtonElement>(selector);
+    if (btn && !btn.disabled) btn.click(); else toast.info(nothing);
+  };
+  const connect = () => {
+    setTab("connection");
+    if ((providerKey?.value ?? "cloud") === "web") start.mutate(); else toast.info("Cloud API: enter the credentials under WhatsApp API", "Switch to Link a phone by QR under Connection to pair a phone.");
+  };
   const denied = noAccessFor(usage.error);
   if (denied) return denied;
   return (
     <>
-      <PageHeader icon={MessageCircle} title="WhatsApp Settings" description="Statements and receipts sent from the cashier desktop app. The master toggle switches off every send button everywhere." />
+      <PageHeader icon={MessageCircle} title="WhatsApp Settings" description="WhatsApp connection, auto-send and templates. Statements and receipts go out from the cashier desktop app; the master toggle switches off every send button everywhere."
+        actions={<>
+          <Button onClick={() => clickIn("[data-settings-save]", "Nothing to save on this tab")}><Save className="h-4 w-4" /> Save Settings</Button>
+          <Button variant="secondary" onClick={connect} loading={start.isPending}><Smartphone className="h-4 w-4" /> Connect</Button>
+          <Button variant="secondary" onClick={() => clickIn("[data-settings-reset]", "Nothing to reset on this tab")}><RotateCcw className="h-4 w-4" /> Reset</Button>
+        </>} />
       <SettingsVersion version={settings.data?.version} />
-      {settings.isLoading ? <Loading /> : (
-        <>
-          <ConnectPhoneCard providerKey={providerKey} className="mb-4" />
-          <div className="mb-6 grid gap-4 lg:grid-cols-3">
-            <SettingsScreenCard screen="WhatsApp" keys={keys} className="lg:col-span-2" />
-            <div className="grid gap-4">
-              <SummaryCard label="Messages this month" value={usage.data?.used ?? 0} sub={usage.data?.limit != null ? `of ${usage.data.limit} on the plan` : "No plan limit"} tone={usage.data?.limit != null && usage.data.used >= usage.data.limit ? "danger" : "info"} />
-              <SummaryCard label="Sending" value={master ? "On" : "Off"} sub={master ? "Send buttons are live" : "Every send button is disabled"} tone={master ? "success" : "warning"} />
+      {!master && !settings.isLoading ? <p className="mb-4 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-ink">Sending is switched off. Templates can still be edited; Manual Send and Bulk Send stay disabled until the master toggle under Connection is on.</p> : null}
+      <Tabs value={tab} onChange={setTab} className="mb-4" items={[
+        { value: "connection", label: "Connection" }, { value: "auto_send", label: "Auto-Send" }, { value: "templates", label: "Templates" }, { value: "advanced", label: "Advanced" }, { value: "api", label: "WhatsApp API" },
+        { value: "manual", label: "Manual Send" }, { value: "bulk", label: "Bulk Send" }, { value: "logs", label: "Send Logs" },
+      ]} />
+      <div ref={pane}>
+        {settings.isLoading ? <Loading /> : tab === "connection" ? (
+          <>
+            <ConnectPhoneCard providerKey={providerKey} className="mb-4" />
+            <div className="grid gap-4 lg:grid-cols-3">
+              <SettingsScreenCard screen="Sending" keys={keys} className="lg:col-span-2" showReset />
+              <div className="grid gap-4 self-start">
+                <SummaryCard label="Messages this month" value={usage.data?.used ?? 0} sub={usage.data?.limit != null ? `of ${usage.data.limit} on the plan` : "No plan limit"} tone={usage.data?.limit != null && usage.data.used >= usage.data.limit ? "danger" : "info"} />
+                <SummaryCard label="Sending" value={master ? "On" : "Off"} sub={master ? "Send buttons are live" : "Every send button is disabled"} tone={master ? "success" : "warning"} />
+              </div>
+            </div>
+          </>
+        ) : tab === "auto_send" ? (
+          <div className="grid gap-4 lg:grid-cols-3">
+            <SettingsScreenCard screen="Auto-Send by order type" keys={screens["WhatsApp Auto-Send"] ?? []} className="lg:col-span-2" showReset />
+            <Card className="self-start"><CardHeader><CardTitle>How auto-send works</CardTitle></CardHeader><CardBody className="text-sm text-fg-secondary">The receipt goes to the customer on the order as soon as it is paid, using the receipt template under Templates. Account statements on payment are under Connection, Sending.</CardBody></Card>
+          </div>
+        ) : tab === "templates" ? <TemplatesTab />
+        : tab === "advanced" ? (
+          <div className="grid gap-4 lg:grid-cols-3">
+            <SettingsScreenCard screen="Advanced" keys={screens["WhatsApp Advanced"] ?? []} className="lg:col-span-2" showReset />
+            <Card className="self-start"><CardHeader><CardTitle>Why a delay</CardTitle></CardHeader><CardBody className="text-sm text-fg-secondary">A bulk send waits a random time between the minimum and maximum between messages, so a linked phone is not flagged for sending too fast.</CardBody></Card>
+          </div>
+        ) : tab === "api" ? (
+          <div className="grid gap-4 lg:grid-cols-3">
+            <SettingsScreenCard screen="WhatsApp API" keys={screens["WhatsApp API"] ?? []} className="lg:col-span-2" showReset />
+            <div className="grid gap-4 self-start">
+              <Card>
+                <CardHeader><CardTitle>Message templates</CardTitle></CardHeader>
+                <CardBody className="space-y-3 text-sm text-fg-secondary">
+                  <p>The Cloud API only sends templates Meta has approved. Keep the names here the same as under Templates.</p>
+                  <Button variant="secondary" size="sm" onClick={() => setTab("templates")}>Open Templates</Button>
+                </CardBody>
+              </Card>
+              <Card>
+                <CardHeader><CardTitle>Send a test</CardTitle></CardHeader>
+                <CardBody className="space-y-3 text-sm text-fg-secondary">
+                  <p>Send one template to a customer of your choice and watch it under Send Logs.</p>
+                  <Button variant="secondary" size="sm" onClick={() => setTab("manual")} disabled={!master}>Send a test</Button>
+                </CardBody>
+              </Card>
             </div>
           </div>
-        </>
-      )}
-      {!master && !settings.isLoading ? <p className="mb-4 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-ink">Sending is switched off. Templates can still be edited; Manual Send and Bulk Send stay disabled until the master toggle is on.</p> : null}
-      <Tabs value={tab} onChange={setTab} className="mb-4" items={[{ value: "templates", label: "Templates" }, { value: "manual", label: "Manual Send" }, { value: "bulk", label: "Bulk Send" }, { value: "logs", label: "Send Logs" }]} />
-      {tab === "templates" ? <TemplatesTab /> : tab === "manual" ? <ManualSendTab disabled={!master} /> : tab === "bulk" ? <BulkSendTab disabled={!master} /> : <SendLogsTab />}
+        ) : tab === "manual" ? <ManualSendTab disabled={!master} /> : tab === "bulk" ? <BulkSendTab disabled={!master} /> : <SendLogsTab />}
+      </div>
     </>
   );
 }

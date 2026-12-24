@@ -1,10 +1,12 @@
 "use client";
-// SPEC Payroll settings hold two decisions: the salary calculation method (Actual Calendar Days vs Fixed Divisor, with
-// the Rs 30,000 worked example) and Require fingerprint to close shift. Below them, the Payroll Notifications switches
+// ARFAPOS Payroll Settings (24 Dec 2026): Save Settings; Salary Calculation Method (Actual Calendar Days or Fixed
+// Divisor 26, with the Rs 30,000 worked example), Fingerprint Attendance (require fingerprint to close shift) and
+// Advance Recovery (how advances come back: per-advance instalments, no business-wide setting is stored yet). Below them, the Payroll Notifications switches
 // (WhatsApp to staff when an advance, a wage or a salary is paid) from the settings store, with their own Save.
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Wallet2, CalendarDays, Divide, Fingerprint } from "lucide-react";
+import Link from "next/link";
+import { Wallet2, CalendarDays, Divide, Fingerprint, HandCoins } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { PayrollSettings, SalaryMethod } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
@@ -71,10 +73,10 @@ function PayrollSettingsForm() {
   const fixedDay = perDayMinor(ex.salary_minor, form.fixed_divisor);
   return (
     <>
-      <PageHeader icon={Wallet2} title="Payroll settings" description="How a day of salary is priced, whether a cashier must scan a fingerprint before closing a shift, and which pay messages staff get on WhatsApp." actions={<Button onClick={() => save.mutate(form)} loading={save.isPending} disabled={!divisorOk}>Save</Button>} />
+      <PageHeader icon={Wallet2} title="Payroll settings" description="How a day of salary is priced, whether a cashier must scan a fingerprint before closing a shift, and which pay messages staff get on WhatsApp." actions={<Button onClick={() => save.mutate(form)} loading={save.isPending} disabled={!divisorOk}>Save Settings</Button>} />
       <div className="space-y-4">
         <Card>
-          <CardHeader><div><CardTitle>1. Salary calculation method</CardTitle><p className="mt-0.5 text-xs text-fg-secondary">Prices a lost day, an unpaid leave day and an absence deduction. Every payroll run snapshots the method it used.</p></div></CardHeader>
+          <CardHeader><div><CardTitle>1. Salary Calculation Method</CardTitle><p className="mt-0.5 text-xs text-fg-secondary">Prices a lost day, an unpaid leave day and an absence deduction. Every payroll run snapshots the method it used.</p></div></CardHeader>
           <CardBody className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
               <MethodCard selected={form.salary_method === "calendar_days"} onSelect={() => setForm({ ...form, salary_method: "calendar_days" })} icon={CalendarDays} title="Actual Calendar Days">
@@ -110,12 +112,19 @@ function PayrollSettingsForm() {
           </CardBody>
         </Card>
         <Card>
-          <CardHeader><div><CardTitle className="flex items-center gap-2"><Fingerprint className="h-4 w-4" /> 2. Require fingerprint to close shift</CardTitle><p className="mt-0.5 text-xs text-fg-secondary">When on, a cashier must scan at the attendance reader before the till lets them close their shift.</p></div></CardHeader>
+          <CardHeader><div><CardTitle className="flex items-center gap-2"><Fingerprint className="h-4 w-4" /> 2. Fingerprint Attendance</CardTitle><p className="mt-0.5 text-xs text-fg-secondary">When on, a cashier must scan at the attendance reader before the till lets them close their shift.</p></div></CardHeader>
           <CardBody>
             <Switch checked={form.require_fingerprint_to_close_shift} onChange={(v) => setForm({ ...form, require_fingerprint_to_close_shift: v })} label={form.require_fingerprint_to_close_shift ? "Required: the shift close waits for a scan" : "Not required: shifts close without a scan"} />
           </CardBody>
         </Card>
-        <div className="flex justify-end"><Button onClick={() => save.mutate(form)} loading={save.isPending} disabled={!divisorOk}>Save</Button></div>
+        <Card>
+          <CardHeader><div><CardTitle className="flex items-center gap-2"><HandCoins className="h-4 w-4" /> 3. Advance Recovery</CardTitle><p className="mt-0.5 text-xs text-fg-secondary">How a salary advance comes back out of pay.</p></div></CardHeader>
+          <CardBody className="space-y-2 text-sm text-fg-secondary">
+            <p>Each advance carries its own monthly instalment, set when it is requested; an advance with no instalment is recovered in full from the next payslip. Run Payroll deducts the instalment from every payslip (and Pay Wages from every wage) until the outstanding amount reaches zero.</p>
+            <p>There is no business-wide recovery rule yet (for example a default instalment or a cap as a percent of salary); set the instalment per advance from <Link href="/admin/payroll/advances" className="text-primary hover:underline">Salary Advances</Link>.</p>
+          </CardBody>
+        </Card>
+        <div className="flex justify-end"><Button onClick={() => save.mutate(form)} loading={save.isPending} disabled={!divisorOk}>Save Settings</Button></div>
         <PayrollNotificationsCard />
       </div>
     </>

@@ -1,7 +1,8 @@
 // Pure helpers for the purchasing and supplier screens (SPEC "Purchasing, suppliers and expenses").
 // Kept free of React so they can be unit tested.
 import type { BadgeVariant } from "@/components/ui";
-import type { PoPaymentStatus, PriceVerdict, PurchaseOrderStatus, SupplierBalanceLabel, SupplierLedgerType, SupplierRow } from "@/lib/types";
+import type { PoPaymentStatus, PriceHistoryRow, PriceVerdict, PurchaseOrderStatus, SupplierBalanceLabel, SupplierLedgerType, SupplierRow } from "@/lib/types";
+import type { PriceHistorySort } from "@/lib/types-purchasing";
 import { formatMoney, formatUnitPrice } from "@/lib/money";
 
 // ---- Supplier balance direction (SPEC: To Pay, To Receive, Settled) ----
@@ -160,3 +161,14 @@ export function signedPercent(v: number | null | undefined): string {
 export const AGING_BUCKETS: { key: "current" | "31_60" | "61_90" | "over_90"; label: string }[] = [
   { key: "current", label: "Current (0-30 days)" }, { key: "31_60", label: "31-60 days" }, { key: "61_90", label: "61-90 days" }, { key: "over_90", label: "Over 90 days" },
 ];
+
+/** ARFAPOS Purchase Price History sort: needs a look keeps the API order (flagged first, then by spend). */
+export function sortPriceRows(rows: PriceHistoryRow[], sort: PriceHistorySort): PriceHistoryRow[] {
+  const out = [...rows];
+  switch (sort) {
+    case "name": return out.sort((a, b) => a.item.name.localeCompare(b.item.name));
+    case "spent": return out.sort((a, b) => b.spent_minor - a.spent_minor);
+    case "difference": return out.sort((a, b) => Math.abs(b.difference_percent ?? 0) - Math.abs(a.difference_percent ?? 0));
+    default: return out;
+  }
+}

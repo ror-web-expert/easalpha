@@ -33,7 +33,7 @@ module Api
           # ... or the waiter's name, so the till finds a waiter's open orders to add the next round.
           # ... the waiter's name (the till finds a waiter's open orders), or ARFAPOS Orders Management's table code and
           # customer name or phone.
-          else scope.left_joins(waiter: :user).left_joins(:customer).where("orders.till_serial ILIKE :q OR orders.guest_name ILIKE :q OR orders.notes ILIKE :q OR users.name ILIKE :q OR orders.table_code ILIKE :q OR customers.name ILIKE :q OR customers.phone ILIKE :q", q: ApplicationRecord.contains_pattern(q))
+          else scope.left_joins(waiter: :user).left_joins(:customer).left_joins(:dining_table).where("orders.till_serial ILIKE :q OR orders.guest_name ILIKE :q OR orders.notes ILIKE :q OR users.name ILIKE :q OR dining_tables.code ILIKE :q OR customers.name ILIKE :q OR customers.phone ILIKE :q", q: ApplicationRecord.contains_pattern(q))
           end
         end
         if params[:sort].present? && params[:sort] != "newest"

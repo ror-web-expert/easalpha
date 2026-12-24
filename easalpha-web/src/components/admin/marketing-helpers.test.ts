@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   averageRatingLabel, balanceLabel, balanceVariant, bestTier, daysSinceLastOrder, discountValueLabel, insertVariable, listToText, ratingWord, readableOn, renderTemplate,
-  slugify, sortTiers, templateVariables, textToList, unknownVariables, voucherBatchState, voucherExpiryLabel, voucherStatusLabel, voucherTerms, websiteFieldLabel, websiteFieldType,
+  slugify, sortTiers, templateVariables, textToList, unknownVariables, voucherBatchState, voucherExpiryLabel, voucherStatusLabel, voucherTerms, websiteFieldLabel, websiteFieldType, orderedWebsiteKeys, WEBSITE_GROUPS,
   websiteSectionLabel, withinDaysLabel,
 } from "./marketing-helpers";
 
@@ -122,6 +122,18 @@ describe("website config fields", () => {
     expect(websiteFieldType("identity", "description", null)).toBe("textarea");
     expect(websiteFieldType("contact", "email", null)).toBe("email");
     expect(websiteFieldType("whatsapp", "number", null)).toBe("phone");
+  });
+  it("ARFAPOS fields (24 Dec 2026): fixed choices, times and colours by key, spec labels and order", () => {
+    expect(websiteFieldType("theme", "style", "classic")).toBe("select");
+    expect(websiteFieldType("availability", "order_types", ["dine_in"])).toBe("choices");
+    expect(websiteFieldType("availability", "opening_time", null)).toBe("time");
+    expect(websiteFieldType("footer", "background_color", "#10294D")).toBe("color");
+    expect(websiteFieldType("pricing", "tax_percent", null)).toBe("number");
+    expect(websiteFieldLabel("style", "theme")).toBe("Theme");
+    expect(websiteFieldLabel("phone", "contact")).toBe("Support Phone");
+    expect(websiteFieldLabel("phone")).toBe("Phone");
+    expect(orderedWebsiteKeys("pricing", ["show_prices", "min_order_minor", "currency_code", "tax_percent"])).toEqual(["currency_code", "tax_percent", "min_order_minor", "show_prices"]);
+    expect(WEBSITE_GROUPS.map((g) => g.label)).toEqual(["Storefront", "Business", "Reach", "Advanced"]);
   });
   it("types the rest from the value", () => {
     expect(websiteFieldType("pages", "home", true)).toBe("switch");

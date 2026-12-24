@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Building2, CalendarClock, PackageX, Plus } from "lucide-react";
 import { api } from "@/lib/api";
@@ -7,13 +7,14 @@ import type { FixedAsset, FixedAssetsResponse, PaymentAccount } from "@/lib/type
 import { formatMoney } from "@/lib/money";
 import { formatDate, isoDay } from "@/lib/dates";
 import { useCan } from "@/store/auth";
-import { Cards, FilterBar, PageHeader } from "@/components/admin/page";
+import { Cards, FilterBar, PageHeader, SearchInput } from "@/components/admin/page";
 import { useAction, useSave } from "@/components/admin/crud";
 import { Badge, Button, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, Stat, SummaryCard, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
 import { accountLabel, isFixedAssetAccount, paidFromLabel, straightLineMonthly } from "@/components/admin/finance-helpers";
 import { useGlAccounts } from "@/components/admin/finance-widgets";
 
-// SPEC Fixed Assets with straight-line depreciation. Buying an asset posts the cost to its 15xx account and credits
+// ARFAPOS Fixed Assets (24 Dec 2026): Total Assets, Total Value and Depreciation cards (book value after them), Search
+// and Category (the asset account) filters with EasAlpha's status filter after, Add Asset. Straight-line depreciation. Buying an asset posts the cost to its 15xx account and credits
 // where the money came from; Depreciate posts the monthly charge up to a date; Dispose clears cost and accumulated
 // depreciation and books the proceeds.
 interface Form { name: string; gl_account_id: string; cost_minor: number; salvage_minor: number; purchased_on: string; useful_life_months: number; note: string; paid_from: string }
@@ -23,6 +24,8 @@ export default function FixedAssetsPage() {
   const can = useCan();
   const manage = can("settings.manage");
   const [status, setStatus] = useState("");
+  const [search, setSearch] = useState("");
+  const [category, setCategory] = useState("");
   const q = useQuery({ queryKey: ["fixed_assets", status], queryFn: () => api<FixedAssetsResponse>("/finance/fixed_assets", { query: { status } }) });
   const accounts = useGlAccounts("asset");
   const payAccounts = useQuery({ queryKey: ["payment_accounts"], queryFn: () => api<{ data: PaymentAccount[] }>("/payment_accounts"), select: (r) => r.data.filter((a) => a.active) });
@@ -34,18 +37,26 @@ export default function FixedAssetsPage() {
   const depM = useAction<{ id: string; through: string }>(keys, ({ id, through }) => api(`/finance/fixed_assets/${id}/depreciate`, { method: "POST", body: { through } }), "Depreciation posted");
   const disposeM = useAction<{ id: string; on: string; proceeds_minor: number; proceeds_account_id: string | null }>(keys, ({ id, ...b }) => api(`/finance/fixed_assets/${id}/dispose`, { method: "POST", body: b }), "Asset disposed");
   const assetAccounts = (accounts.data ?? []).filter(isFixedAssetAccount);
-  const rows = q.data?.data ?? [];
+  const allRows = useMemo(() => q.data?.data ?? [], [q.data]);
+  const categories = useMemo(() => [...new Set(allRows.map((a) => a.account))].sort(), [allRows]);
+  const needle = search.trim().toLowerCase();
+  const rows = allRows.filter((a) => (!category || a.account === category) && (!needle || `${a.name} ${a.note ?? ""} ${a.account}`.toLowerCase().includes(needle)));
   const t = q.data?.totals;
   const monthly = form ? straightLineMonthly(form.cost_minor, form.salvage_minor, form.useful_life_months) : 0;
   return (
     <>
-      <PageHeader icon={Building2} title="Fixed Assets" description="Equipment, furniture and vehicles on the books. Straight-line depreciation posts to 1590 Accumulated Depreciation." actions={manage ? <Button onClick={() => setForm(blank())}><Plus className="h-4 w-4" /> Add asset</Button> : null} />
+      <PageHeader icon={Building2} title="Fixed Assets" description="Equipment, furniture and vehicles on the books. Straight-line depreciation posts to 1590 Accumulated Depreciation." actions={manage ? <Button onClick={() => setForm(blank())}><Plus className="h-4 w-4" /> Add Asset</Button> : null} />
       <Cards>
-        <SummaryCard label="Cost" value={formatMoney(t?.cost_minor)} sub={`${rows.length} assets`} tone="primary" />
-        <SummaryCard label="Accumulated depreciation" value={formatMoney(t?.accumulated_minor)} tone="warning" />
-        <SummaryCard label="Book value" value={formatMoney(t?.book_value_minor)} tone="success" />
+        <SummaryCard label="Total Assets" value={allRows.length} sub={`${allRows.filter((a) => a.status === "active").length} active`} icon={Building2} tone="primary" />
+        <SummaryCard label="Total Value" value={formatMoney(t?.cost_minor)} sub="Cost of every asset listed" tone="info" />
+        <SummaryCard label="Depreciation" value={formatMoney(t?.accumulated_minor)} sub="Accumulated to date" tone="warning" />
+        <SummaryCard label="Book value" value={formatMoney(t?.book_value_minor)} sub="Cost less depreciation" tone="success" />
       </Cards>
-      <FilterBar><Select className="w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status"><option value="">All</option><option value="active">Active</option><option value="disposed">Disposed</option></Select></FilterBar>
+      <FilterBar>
+        <SearchInput value={search} onChange={setSearch} placeholder="Search assets" />
+        <Select className="w-auto" value={category} onChange={(e) => setCategory(e.target.value)} aria-label="Category"><option value="">All categories</option>{categories.map((c) => <option key={c} value={c}>{c}</option>)}</Select>
+        <Select className="w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status"><option value="">All statuses</option><option value="active">Active</option><option value="disposed">Disposed</option></Select>
+      </FilterBar>
       {q.isLoading ? <Loading /> : (
         <Table>
           <THead><tr><TH>Asset</TH><TH>Account</TH><TH>Purchased</TH><TH right>Cost</TH><TH right>Salvage</TH><TH right>Life</TH><TH right>Monthly</TH><TH right>Accumulated</TH><TH right>Book value</TH><TH>Depreciated through</TH><TH>Status</TH><TH right>Actions</TH></tr></THead>
@@ -70,12 +81,12 @@ export default function FixedAssetsPage() {
                   </> : null}
                 </TD>
               </TR>
-            )) : <EmptyRow colSpan={12}>No fixed assets yet</EmptyRow>}
+            )) : <EmptyRow colSpan={12}>{allRows.length ? "No assets match the filters" : "No fixed assets yet"}</EmptyRow>}
           </TBody>
         </Table>
       )}
 
-      <Dialog open={!!form} onClose={() => setForm(null)} title="Add asset" size="md"
+      <Dialog open={!!form} onClose={() => setForm(null)} title="Add Asset" size="md"
         footer={<><Button variant="secondary" onClick={() => setForm(null)}>Cancel</Button><Button loading={create.isPending} disabled={!form?.name || !form?.gl_account_id || !form?.cost_minor || !form?.useful_life_months || !form?.paid_from} onClick={() => form && create.mutate({ ...form, note: form.note || (null as unknown as string) })}>Add</Button></>}>
         {form ? (
           <div className="grid gap-3 sm:grid-cols-2">

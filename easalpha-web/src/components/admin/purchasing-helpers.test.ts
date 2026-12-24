@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adjustmentAmount, balanceLabel, balanceLabelFor, csvCell, ledgerTypeVariant, moneyPerUnit, outstandingOnOrder, paymentStatusFor, poActions, poPaymentLabel, signedPercent, suppliersCsv, toCsv, verdictVariant } from "./purchasing-helpers";
+import { adjustmentAmount, balanceLabel, balanceLabelFor, csvCell, ledgerTypeVariant, moneyPerUnit, outstandingOnOrder, paymentStatusFor, poActions, poPaymentLabel, signedPercent, sortPriceRows, suppliersCsv, toCsv, verdictVariant } from "./purchasing-helpers";
 import type { SupplierRow } from "@/lib/types";
 
 describe("supplier balance label", () => {
@@ -113,5 +113,17 @@ describe("moneyPerUnit", () => {
     expect(moneyPerUnit(0.4, "ml")).toBe("Rs 0.004 / ml");
     expect(moneyPerUnit(70_000, "kg")).toBe("Rs 700 / kg");
     expect(moneyPerUnit(null, "g")).toBe("-");
+  });
+});
+
+describe("purchase price history sort (ARFAPOS)", () => {
+  const row = (name: string, spent: number, diff: number | null, flagged = false) =>
+    ({ item: { id: name, name }, spent_minor: spent, difference_percent: diff, flagged }) as unknown as import("@/lib/types").PriceHistoryRow;
+  const rows = [row("Flour", 500, 5, true), row("Butter", 900, -30), row("Apples", 100, null)];
+  it("keeps the API order for needs a look and sorts by name, spend or the size of the gap", () => {
+    expect(sortPriceRows(rows, "needs_look").map((r) => r.item.name)).toEqual(["Flour", "Butter", "Apples"]);
+    expect(sortPriceRows(rows, "name").map((r) => r.item.name)).toEqual(["Apples", "Butter", "Flour"]);
+    expect(sortPriceRows(rows, "spent").map((r) => r.item.name)).toEqual(["Butter", "Flour", "Apples"]);
+    expect(sortPriceRows(rows, "difference").map((r) => r.item.name)).toEqual(["Butter", "Flour", "Apples"]);
   });
 });

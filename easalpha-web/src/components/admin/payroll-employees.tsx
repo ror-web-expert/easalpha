@@ -134,31 +134,41 @@ export function FingerprintBadge({ employee: e }: { employee: Pick<EmployeeFull,
   return <Badge variant="neutral">Not enrolled</Badge>;
 }
 
-export function DepartmentsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** The departments manager: an add box over the list. Shown inline on the Employees page's Departments tab and in the dialog. */
+export function DepartmentsPanel() {
   const departments = useDepartments();
   const [name, setName] = useState("");
   const add = useSave<{ name: string }>(["departments", "payroll_overview"], () => "/employees/departments", { onSuccess: () => setName(""), success: "Department added" });
   const remove = useRemove(["departments", "employees", "payroll_overview"], (id) => `/employees/departments/${id}`, "Department removed");
   return (
-    <Dialog open={open} onClose={onClose} title="Departments" description="Kitchen, Floor, Delivery, Admin. Removing one keeps its employees; they show as having no department." size="sm" footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
-      <div className="mb-3 flex gap-2"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="New department" onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) add.mutate({ name: name.trim() }); }} /><Button onClick={() => add.mutate({ name: name.trim() })} disabled={!name.trim()} loading={add.isPending}>Add</Button></div>
+    <>
+      <div className="mb-3 flex gap-2"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="New department" aria-label="New department" onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) add.mutate({ name: name.trim() }); }} /><Button onClick={() => add.mutate({ name: name.trim() })} disabled={!name.trim()} loading={add.isPending}>Add</Button></div>
       <Table>
         <THead><tr><TH>Department</TH><TH right>Employees</TH><TH right /></tr></THead>
         <TBody>
           {departments.data?.length ? departments.data.map((d) => <TR key={d.id}><TD>{d.name}</TD><TD right>{d.employees ?? 0}</TD><TD right><Button variant="ghost" size="icon-sm" onClick={() => remove.mutate(d.id)} aria-label={`Remove ${d.name}`}><Trash2 className="h-4 w-4" /></Button></TD></TR>) : <EmptyRow colSpan={3}>No departments yet.</EmptyRow>}
         </TBody>
       </Table>
+    </>
+  );
+}
+
+export function DepartmentsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Dialog open={open} onClose={onClose} title="Departments" description="Kitchen, Floor, Delivery, Admin. Removing one keeps its employees; they show as having no department." size="sm" footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+      <DepartmentsPanel />
     </Dialog>
   );
 }
 
-export function ComponentsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** The salary components manager. Shown inline on the Employees page's Salary Components tab and in the dialog. */
+export function ComponentsPanel() {
   const components = useSalaryComponents();
   const [form, setForm] = useState<{ name: string; kind: SalaryComponentKind; is_percent: boolean; default_amount_minor: number; percent: string }>({ name: "", kind: "earning", is_percent: false, default_amount_minor: 0, percent: "" });
   const add = useAction<typeof form>(["salary_components"], (f) => api("/employees/components", { method: "POST", body: { name: f.name.trim(), kind: f.kind, is_percent: f.is_percent, default_amount_minor: f.is_percent ? null : f.default_amount_minor, percent: f.is_percent && f.percent ? Number(f.percent) : null } }), "Component added");
   const remove = useRemove(["salary_components", "employees"], (id) => `/employees/components/${id}`, "Component removed");
   return (
-    <Dialog open={open} onClose={onClose} title="Salary components" description="Earnings (house rent, fuel, meal allowance) and deductions (EOBI, loan, uniform), fixed or a percent of base salary." size="md" footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+    <>
       <div className="mb-3 grid gap-2 sm:grid-cols-[1fr_auto_auto_1fr_auto]">
         <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Name" aria-label="Name" />
         <Select className="w-auto" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as SalaryComponentKind })} aria-label="Kind"><option value="earning">Earning</option><option value="deduction">Deduction</option></Select>
@@ -174,6 +184,14 @@ export function ComponentsDialog({ open, onClose }: { open: boolean; onClose: ()
           )) : <EmptyRow colSpan={5}>No components yet.</EmptyRow>}
         </TBody>
       </Table>
+    </>
+  );
+}
+
+export function ComponentsDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return (
+    <Dialog open={open} onClose={onClose} title="Salary components" description="Earnings (house rent, fuel, meal allowance) and deductions (EOBI, loan, uniform), fixed or a percent of base salary." size="md" footer={<Button variant="secondary" onClick={onClose}>Close</Button>}>
+      <ComponentsPanel />
     </Dialog>
   );
 }

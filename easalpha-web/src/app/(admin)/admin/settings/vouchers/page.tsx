@@ -4,17 +4,18 @@ import { useQuery } from "@tanstack/react-query";
 import { Ticket, Plus, Copy, Send, Trash2, Power } from "lucide-react";
 import { api } from "@/lib/api";
 import type { Customer, VoucherBatch, VoucherBatchDetail, VoucherKind } from "@/lib/types";
+import type { VoucherOverview } from "@/lib/types-settings-web";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { toast } from "@/store/toast";
-import { PageHeader } from "@/components/admin/page";
+import { Cards, PageHeader } from "@/components/admin/page";
 import { useAction, useList, useRemove, useSave } from "@/components/admin/crud";
 import { CustomerMultiSelect } from "@/components/admin/customers-picker";
 import { CASHIER_LIMIT_NOTE, voucherBatchState, voucherExpiryLabel, voucherStatusLabel, voucherStatusVariant, voucherTerms } from "@/components/admin/marketing-helpers";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, Sheet, Switch, Table, TBody, TD, TH, THead, TR, Tabs } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, Sheet, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Tabs } from "@/components/ui";
 import { ReadOnly } from "@/components/admin/read-only";
 
-// SPEC Vouchers: code batches with a value, a minimum spend and an expiry. Personal codes are generated per customer
+// ARFAPOS Vouchers (24 Dec 2026): cards Codes | Sent | Times used and New Batch. SPEC Vouchers: code batches with a value, a minimum spend and an expiry. Personal codes are generated per customer
 // and sent from the POS campaign screen, redeemable only by that customer. A public code is a single code posted on
 // social media, usable on any order until it expires or hits its usage limit.
 
@@ -28,6 +29,7 @@ function copy(code: string) {
 export default function VouchersPage() {
   const [kind, setKind] = useState<VoucherKind>("personal");
   const list = useList<VoucherBatch>("voucher_batches", "/voucher_batches", { kind });
+  const overview = useQuery({ queryKey: ["voucher_batches", "overview"], queryFn: () => api<VoucherOverview>("/vouchers/overview") });
   const [form, setForm] = useState<Form | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [removing, setRemoving] = useState<VoucherBatch | null>(null);
@@ -42,7 +44,12 @@ export default function VouchersPage() {
   const b = detail.data;
   return (
     <ReadOnly perms={["settings.manage", "MARKETING"]}>
-      <PageHeader icon={Ticket} title="Vouchers" description="Code batches with a value, a minimum spend and an expiry. Personal codes go to named customers; a public code is one code anyone can use until it expires or hits its limit." actions={<Button onClick={() => setForm({ ...blank, kind })}><Plus className="h-4 w-4" /> New batch</Button>} />
+      <PageHeader icon={Ticket} title="Vouchers" description="Code batches with a value, a minimum spend and an expiry. Personal codes go to named customers; a public code is one code anyone can use until it expires or hits its limit." actions={<Button onClick={() => setForm({ ...blank, kind })}><Plus className="h-4 w-4" /> New Batch</Button>} />
+      <Cards>
+        <SummaryCard label="Codes" value={overview.data?.codes ?? 0} sub="Issued across live batches" tone="primary" />
+        <SummaryCard label="Sent" value={overview.data?.sent ?? 0} sub="Delivered on WhatsApp" tone="info" />
+        <SummaryCard label="Times used" value={overview.data?.used ?? 0} sub="Redeemed on an order" tone="success" />
+      </Cards>
       <p className="mb-4 rounded-md bg-muted px-3 py-2 text-sm text-fg-secondary">{CASHIER_LIMIT_NOTE}</p>
       <Tabs value={kind} onChange={setKind} className="mb-4" items={[{ value: "personal", label: "Personal" }, { value: "public", label: "Public" }]} />
       {list.isLoading ? <Loading /> : (

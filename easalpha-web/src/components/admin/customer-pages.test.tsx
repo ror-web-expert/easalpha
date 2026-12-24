@@ -69,7 +69,7 @@ describe("New customer form", () => {
     vi.setSystemTime(new Date(2026, 9, 13, 0, 30)); // still 12 Oct for a branch whose day ends at 02:01
     const user = userEvent.setup();
     withClient(<CustomersPage />);
-    await user.click(screen.getByRole("button", { name: /New customer/ }));
+    await user.click(screen.getByRole("button", { name: /Add Customer/ }));
     const dialog = screen.getByRole("dialog");
     await user.type(within(dialog).getAllByRole("textbox")[0], "Sana Khan");
     await user.selectOptions(within(dialog).getByDisplayValue("Allowed, no limit"), "limit");
@@ -93,9 +93,10 @@ describe("New customer form", () => {
 
 describe("Customer Account page", () => {
   it("reads a limit of 0 as khata not allowed, not as no limit", async () => {
-    serve({ "/me": { modules: { customer_accounts: true, payroll: false } }, "/customers/c9/ledger": { customer: student, balance_minor: 0, entries: [], aging: { current: 0, "31_60": 0, "61_90": 0, over_90: 0, total: 0 } } });
+    serve({ "/me": { modules: { customer_accounts: true, payroll: false } }, "/settings": { version: 1, groups: {} }, "/customers/c9/ledger": { customer: student, balance_minor: 0, entries: [], aging: { current: 0, "31_60": 0, "61_90": 0, over_90: 0, total: 0 } } });
     const user = userEvent.setup();
     withClient(<CustomerAccountPage />);
+    await user.click(screen.getByRole("tab", { name: "Manual Send" })); // ARFAPOS tabs: Templates first, the account view under Manual Send
     await user.click(screen.getByRole("button", { name: "Pick Sana" }));
     expect(await screen.findByText("Khata not allowed")).toBeInTheDocument();
     expect(screen.queryByText("No credit limit")).toBeNull();

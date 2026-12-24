@@ -20,10 +20,23 @@ export interface ControlSpec { control: Control; options?: { value: string; labe
 const ORDER_TYPES = [
   { value: "dine_in", label: "Dine-in" }, { value: "takeaway", label: "Takeaway" }, { value: "delivery", label: "Delivery" }, { value: "walk_in", label: "Walk-in" },
 ];
+// ARFAPOS Customer Fields (24 Dec 2026): Gender, Category, Company name, Department and Roll no / Emp ID join EasAlpha's
+// four. The till asks the first four today; the rest are stored for it (STORED_ONLY says so under the control).
 const CUSTOMER_FIELDS = [
   { value: "name", label: "Name" }, { value: "phone", label: "Phone" }, { value: "email", label: "Email" }, { value: "address", label: "Address" },
+  { value: "gender", label: "Gender" }, { value: "category", label: "Category" }, { value: "company_name", label: "Company name" }, { value: "department", label: "Department" }, { value: "roll_no", label: "Roll no / Emp ID" },
 ];
+/** Keys the API stores and shows but nothing reads yet (ARFAPOS Store Settings, 24 Dec 2026): the control says so. */
+export const STORED_ONLY = new Set([
+  "store.language", "store.address", "pos.customer_fields", "pos.order_behavior.auto_print_order_types", "pos.order_behavior.token_receipt_order_types", "pos.notifications.toasts",
+  "pos.kds.history_hours", "pos.addons.enabled", "pos.estimates.enabled", "pos.pending_reminder.look_back_hours", "pos.receipt.print_business_name", "pos.receipt.show_loyalty_points",
+  "app.updates.automatic", "tax.pra.enabled", "tax.pra.default_pct_code", "inventory.stock_alerts.out_of_stock", "inventory.stock_alerts.expiry",
+  "security.expense_pin.require_expenses", "security.expense_pin.require_reports", "security.order_update_pin",
+  "whatsapp.auto_send.dine_in", "whatsapp.auto_send.takeaway", "whatsapp.auto_send.delivery", "whatsapp.auto_send.walk_in", "whatsapp.advanced.min_delay_seconds", "whatsapp.advanced.max_delay_seconds",
+  "whatsapp.api.business_account_id", "whatsapp.api.phone_number_id", "whatsapp.api.access_token",
+]);
 const SELECT_OPTIONS: [suffix: string, options: ControlSpec["options"]][] = [
+  ["store.language", [{ value: "en", label: "English" }, { value: "id", label: "Bahasa Indonesia" }, { value: "ur", label: "Urdu" }]],
   [".language", [{ value: "en", label: "English" }, { value: "ur", label: "Urdu" }]],
   [".mode", [{ value: "percent", label: "Percent" }, { value: "fixed", label: "Fixed amount" }]],
   [".environment", [{ value: "sandbox", label: "Sandbox" }, { value: "production", label: "Production" }]],
@@ -40,7 +53,7 @@ export const DEFAULT_METHODS: { value: string; label: string }[] = [
   { value: "cash", label: "Cash" }, { value: "card", label: "Card" }, { value: "easypaisa", label: "Easypaisa" }, { value: "jazzcash", label: "JazzCash" }, { value: "bank", label: "Bank transfer" }, { value: "khata", label: "Khata (account)" },
 ];
 /** String keys whose value is a secret the API masks as "set"; shown as a password field like a pin, any length. */
-const SECRET_SUFFIXES = [".access_code", ".bearer_token", ".token"];
+const SECRET_SUFFIXES = [".access_code", ".bearer_token", ".token", ".access_token"];
 
 /** Which control a key gets. Pure, so screens stay predictable and the mapping can be tested. */
 export function controlFor(key: Pick<SettingKey, "key" | "type">): ControlSpec {
@@ -50,7 +63,7 @@ export function controlFor(key: Pick<SettingKey, "key" | "type">): ControlSpec {
   if (key.type === "pin") return { control: "pin" };
   if (key.type === "json") {
     if (key.key === "pos.customer_fields") return { control: "checkbox-set", options: CUSTOMER_FIELDS };
-    if (key.key.endsWith(".order_types")) return { control: "checkbox-set", options: ORDER_TYPES };
+    if (key.key.endsWith("order_types")) return { control: "checkbox-set", options: ORDER_TYPES };
     return { control: "json" };
   }
   if (key.key.endsWith(".default_payment_method")) return { control: "payment-method", options: DEFAULT_METHODS };
@@ -104,7 +117,7 @@ function initial(keys: SettingKey[]) {
 }
 
 /** One screen: a card of controls with its own Save that PATCHes only the changed keys. */
-export function SettingsScreenCard({ screen, keys, className }: { screen: string; keys: SettingKey[]; className?: string }) {
+export function SettingsScreenCard({ screen, keys, className, showReset }: { screen: string; keys: SettingKey[]; className?: string; /** A Reset button beside Save that drops the unsaved edits (the WhatsApp page's header Reset clicks it). */ showReset?: boolean }) {
   const original = useMemo(() => initial(keys), [keys]);
   const [edited, setEdited] = useState<Record<string, unknown>>(original);
   const [jsonErrors, setJsonErrors] = useState<Record<string, string>>({});
@@ -134,7 +147,12 @@ export function SettingsScreenCard({ screen, keys, className }: { screen: string
     <Card className={className}>
       <CardHeader>
         <CardTitle>{screen}</CardTitle>
-        {canEdit ? <Button size="sm" onClick={onSave} loading={save.isPending} disabled={!dirty}>Save</Button> : <Badge variant="neutral">Read only</Badge>}
+        {canEdit ? (
+          <div className="flex items-center gap-1">
+            {showReset ? <Button size="sm" variant="ghost" data-settings-reset onClick={() => { setEdited(original); setJsonErrors({}); }} disabled={!dirty}>Reset</Button> : null}
+            <Button size="sm" data-settings-save onClick={onSave} loading={save.isPending} disabled={!dirty}>Save</Button>
+          </div>
+        ) : <Badge variant="neutral">Read only</Badge>}
       </CardHeader>
       <fieldset disabled={!canEdit} className="contents">
         <CardBody className="grid gap-4 sm:grid-cols-2">
@@ -151,7 +169,12 @@ export const useSettingKeys = create<{ shown: boolean; toggle: () => void }>((se
 
 export function KeyName({ k }: { k: string }) {
   const shown = useSettingKeys((s) => s.shown);
-  return shown ? <p className="mt-1 break-all font-mono text-[11px] text-fg-muted">{k}</p> : null;
+  return (
+    <>
+      {STORED_ONLY.has(k) ? <p className="mt-1 text-[11px] text-fg-muted">{k === "pos.customer_fields" ? "Gender, Category, Company name, Department and Roll no / Emp ID are stored; the till asks the first four." : "Stored; not yet used by the till."}</p> : null}
+      {shown ? <p className="mt-1 break-all font-mono text-[11px] text-fg-muted">{k}</p> : null}
+    </>
+  );
 }
 
 function SettingControl({ setting, value, onChange, error }: { setting: SettingKey; value: unknown; onChange: (v: unknown) => void; error?: string }) {
@@ -223,18 +246,17 @@ function SettingControl({ setting, value, onChange, error }: { setting: SettingK
         </div>
       );
     case "pin":
+      return <PinControl setting={setting} value={value} onChange={onChange} />;
     case "secret": {
       const isSet = setting.value === "set";
-      const pin = spec.control === "pin";
       return (
         <div>
           <div className="mb-1 flex items-center gap-2">
             <Label className="mb-0">{setting.label}</Label>
             {isSet ? <Badge variant="success">set</Badge> : <Badge>not set</Badge>}
           </div>
-          <Input type="password" autoComplete="new-password" inputMode={pin ? "numeric" : undefined} maxLength={pin ? 4 : undefined} pattern={pin ? "[0-9]{4}" : undefined}
-            placeholder={pin ? "4 digits" : "Enter a new value"} value={String(value ?? "")} onChange={(e) => onChange(pin ? e.target.value.replace(/\D/g, "").slice(0, 4) : e.target.value)} />
-          <p className="mt-1 text-xs text-fg-muted">{pin ? "Enter a new 4-digit PIN to replace it. " : "Enter a new value to replace it. "}Leaving this blank and saving keeps the current one.</p>
+          <Input type="password" autoComplete="new-password" placeholder="Enter a new value" value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} />
+          <p className="mt-1 text-xs text-fg-muted">Enter a new value to replace it. Leaving this blank and saving keeps the current one.</p>
           <KeyName k={setting.key} />
         </div>
       );
@@ -249,6 +271,33 @@ function SettingControl({ setting, value, onChange, error }: { setting: SettingK
         </div>
       );
   }
+}
+
+/** A PIN with its Confirm field (ARFAPOS Expense & Report PIN, Cashier PIN: New, Confirm, PIN Status). The new PIN
+ *  only counts as a change once both fields agree, so a half-typed pair never saves; blank keeps the stored PIN. */
+function PinControl({ setting, value, onChange }: { setting: SettingKey; value: unknown; onChange: (v: unknown) => void }) {
+  const [pin, setPin] = useState("");
+  const [confirm, setConfirm] = useState("");
+  // A save re-seeds the card with "" for every pin; clear both boxes with it.
+  useEffect(() => { if (value === "") { setPin(""); setConfirm(""); } }, [value]);
+  const digits = (v: string) => v.replace(/\D/g, "").slice(0, 4);
+  const emit = (p: string, c: string) => onChange(p.length === 4 && p === c ? p : "");
+  const mismatch = confirm !== "" && confirm !== pin;
+  const isSet = setting.value === "set";
+  return (
+    <div className="sm:col-span-2">
+      <div className="mb-1 flex items-center gap-2">
+        <Label className="mb-0">{setting.label}</Label>
+        <span className="text-xs text-fg-muted">PIN Status:</span>{isSet ? <Badge variant="success">set</Badge> : <Badge>not set</Badge>}
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label="New PIN"><Input type="password" autoComplete="new-password" inputMode="numeric" maxLength={4} pattern="[0-9]{4}" placeholder="4 digits" value={pin} onChange={(e) => { const p = digits(e.target.value); setPin(p); emit(p, confirm); }} /></Field>
+        <Field label="Confirm PIN" error={mismatch ? "The two PINs do not match" : undefined}><Input type="password" autoComplete="new-password" inputMode="numeric" maxLength={4} pattern="[0-9]{4}" placeholder="Same 4 digits" value={confirm} onChange={(e) => { const c = digits(e.target.value); setConfirm(c); emit(pin, c); }} /></Field>
+      </div>
+      <p className="mt-1 text-xs text-fg-muted">Enter the new 4-digit PIN twice to replace it. Leaving both blank and saving keeps the current one.</p>
+      <KeyName k={setting.key} />
+    </div>
+  );
 }
 
 /** A payment method's kind as people say it: "QR", not "Qr"; khata named as on the till (S13). */

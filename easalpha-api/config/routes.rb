@@ -24,6 +24,8 @@ Rails.application.routes.draw do
       patch "business", to: "business#update"
       resources :branches, only: %i[index show create update destroy]
       get "staff/sessions", to: "staff#sessions"
+      get "staff/cashier_sessions", to: "people#cashier_sessions"
+      post "staff/:id/revoke_sessions", to: "people#revoke_sessions"
       post "staff/sessions/:id/revoke", to: "staff#revoke_session"
       get "staff/invitations", to: "staff#invitations"
       post "staff/invitations/:id/resend", to: "staff#resend_invitation"
@@ -68,6 +70,9 @@ Rails.application.routes.draw do
       resources :notifications, only: :index do
         member { post :read }
       end
+      get "notifications/feed", to: "notification_feed#index"
+      post "notifications/clear_all", to: "notification_feed#clear_all"
+      delete "notifications/:id", to: "notification_feed#destroy"
 
       resources :menus, only: %i[index show create update destroy] do
         collection { post :reorder }
@@ -167,6 +172,15 @@ Rails.application.routes.draw do
       post "voucher_batches/:id/issue", to: "marketing#issue"
       get "vouchers", to: "marketing#vouchers"
       get "loyalty/redemption_options", to: "marketing#redemption_options"
+      get "loyalty/overview", to: "marketing_overview#loyalty"
+      get "loyalty/customers", to: "marketing_overview#loyalty_customers"
+      get "loyalty/history", to: "marketing_overview#loyalty_history"
+      get "vouchers/overview", to: "marketing_overview#vouchers"
+      get "feedback/settings", to: "feedback#settings"
+      patch "feedback/settings", to: "feedback#update_settings"
+      get "feedback", to: "feedback#index"
+      get "public/feedback/:slug", to: "public_feedback#show"
+      post "public/feedback/:slug", to: "public_feedback#create"
       post "loyalty/redemption_options", to: "marketing#create_option"
       patch "loyalty/redemption_options/:id", to: "marketing#update_option"
       delete "loyalty/redemption_options/:id", to: "marketing#destroy_option"
@@ -240,6 +254,7 @@ Rails.application.routes.draw do
       end
       get "customers/aging", to: "customer_ledger#aging"
       get "customers/duplicates", to: "customers#duplicates"
+      get "customers/duplicate_groups", to: "people#customer_duplicates"
       get "customers/:id/adjustments", to: "customer_accounts#adjustments"
       post "customers/:id/adjustments", to: "customer_accounts#create_adjustment"
       post "customers/:id/charges", to: "customer_accounts#create_charge"
@@ -369,6 +384,10 @@ Rails.application.routes.draw do
           post :dispose
         end
       end
+      # ARFAPOS finance and payroll ledgers (24 Dec 2026)
+      %w[account_ledger journal_summary equity_transactions cash_flow].each { |r| get "finance/#{r}", to: "finance_ledgers##{r}" }
+      get "payment_accounts/:id/verify", to: "finance_ledgers#verify_account"
+      get "payroll/ledger_entries", to: "payroll_ledgers#entries"
       get "reports/branches", to: "finance#branches"
       get "reports/foodpanda", to: "finance#foodpanda_report"
       get "integrations/foodpanda", to: "finance#foodpanda"
@@ -441,6 +460,7 @@ Rails.application.routes.draw do
       resources :delivery_zones, only: %i[index create update destroy] do
         collection { get :quote }
       end
+      get "riders/summary", to: "people#rider_summary"
       resources :riders, only: %i[index show create update destroy] do
         member do
           post :float
@@ -497,7 +517,8 @@ Rails.application.routes.draw do
       resources :goods_receipts, only: %i[index show create] do
         member { post :cancel }
       end
-      resources :purchase_returns, only: %i[index show create]
+      resources :purchase_returns, only: %i[index show create] do collection { get :summary } end
+      get "supplier_ledger", to: "supplier_ledger#index" # ARFAPOS Supplier Ledger across suppliers
       %w[summary aging suggestions forecast prices report price_history].each { |r| get "purchasing/#{r}", to: "purchasing##{r}" }
 
       # Stock (Phase 2)
@@ -549,6 +570,7 @@ Rails.application.routes.draw do
       post "stock/deduction_health/:order_id/retry", to: "stock#retry_deduction"
       post "stock/safety_net/run", to: "stock#safety_net_run"
       post "stock/rebuild_balances", to: "stock#rebuild_balances"
+      %w[daily_sheet ledger ledger_totals consumption waste valuation prep_batches deduction_summary].each { |r| get "inventory_reports/#{r}", to: "inventory_reports##{r}" } && post("inventory_reports/ai_stock_forecast", to: "inventory_reports#ai_stock_forecast") # ARFAPOS Inventory Reports (24 Dec 2026)
       get "inventory_settings", to: "inventory_settings#show"
       patch "inventory_settings", to: "inventory_settings#update"
       post "inventory_settings/counting", to: "inventory_settings#counting"

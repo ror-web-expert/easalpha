@@ -11,20 +11,37 @@ module Reports
     SHEET_COLUMNS = { "in" => %w[receive transfer_in production_in opening], "out" => %w[transfer_out production_out supplier_return], "waste" => %w[waste],
                       "sale" => %w[sale sale_return packaging], "adjusted" => %w[adjustment count] }.freeze
 
-    def levels(section_id: nil, q: nil, low_only: false)
+    # SPEC Stock in Hand: quantity per item and section. With as_of the quantities are rebuilt from the ledger up to
+    # that business day (at today's average cost); last_change is the newest ledger entry per item, one grouped query.
+    def levels(section_id: nil, q: nil, low_only: false, as_of: nil)
       items = StockItem.active.includes(:base_unit).order(:name)
       items = items.where("stock_items.name ILIKE :q OR stock_items.sku ILIKE :q OR stock_items.category ILIKE :q", q: ApplicationRecord.contains_pattern(q)) if q.present?
-      levels = StockLevel.where(stock_item_id: items.map(&:id))
-      levels = levels.where(stock_section_id: section_id) if section_id.present?
-      by_item = levels.group_by(&:stock_item_id)
+      ids = items.map(&:id)
+      by_item = levels_by_item(ids, section_id: section_id, as_of: as_of)
+      last_change = StockLedgerEntry.where(stock_item_id: ids).group(:stock_item_id).maximum(:occurred_at)
       rows = items.map do |i|
         ls = by_item[i.id] || []
-        qty = ls.sum(&:quantity)
+        qty = ls.sum { |l| l[:quantity] }
         { item: StockSerializers.item(i), quantity: fmt(qty), value_minor: (qty * i.avg_cost_minor_per_base).round, below_minimum: i.minimum_qty.positive? && qty < i.minimum_qty,
-          negative: qty.negative?, sections: ls.map { |l| { section_id: l.stock_section_id, quantity: l.quantity.to_s, value_minor: (l.quantity * i.avg_cost_minor_per_base).round } } }
+          negative: qty.negative?, last_change_at: last_change[i.id],
+          sections: ls.map { |l| { section_id: l[:section_id], quantity: l[:quantity].to_s, value_minor: (l[:quantity] * i.avg_cost_minor_per_base).round } } }
       end
       rows = rows.select { |r| r[:below_minimum] || r[:negative] } if low_only
-      { rows: rows, total_value_minor: rows.sum { |r| r[:value_minor] }, negative_count: rows.count { |r| r[:negative] }, below_minimum_count: rows.count { |r| r[:below_minimum] } }
+      { rows: rows, total_value_minor: rows.sum { |r| r[:value_minor] }, negative_count: rows.count { |r| r[:negative] }, below_minimum_count: rows.count { |r| r[:below_minimum] },
+        negative_value_minor: rows.select { |r| r[:negative] }.sum { |r| r[:value_minor] }, items_count: rows.size, archived_count: StockItem.where.not(archived_at: nil).count, as_of: as_of }
+    end
+
+    # { item_id => [{ section_id:, quantity: }] } from the cached levels, or from the ledger up to a business day.
+    def levels_by_item(ids, section_id: nil, as_of: nil)
+      if as_of
+        entries = StockLedgerEntry.where(stock_item_id: ids).where("business_day <= ?", as_of)
+        entries = entries.where(stock_section_id: section_id) if section_id.present?
+        entries.group(:stock_item_id, :stock_section_id).sum(:quantity).each_with_object(Hash.new { |h, k| h[k] = [] }) { |((item_id, sec_id), qty), h| h[item_id] << { section_id: sec_id, quantity: qty } }
+      else
+        levels = StockLevel.where(stock_item_id: ids)
+        levels = levels.where(stock_section_id: section_id) if section_id.present?
+        levels.group_by(&:stock_item_id).transform_values { |ls| ls.map { |l| { section_id: l.stock_section_id, quantity: l.quantity } } }
+      end
     end
 
     # One branch's levels (its sections), for the branch views.

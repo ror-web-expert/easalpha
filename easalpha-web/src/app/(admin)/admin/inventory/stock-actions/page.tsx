@@ -1,28 +1,31 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { FileStack, Plus } from "lucide-react";
+import { FileStack, Plus, RefreshCw } from "lucide-react";
 import type { StockDocument } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
-import { usePagedList } from "@/lib/hooks";
-import { FilterBar, LoadMore, PageHeader } from "@/components/admin/page";
+import { usePagedList, useDebounced } from "@/lib/hooks";
+import { DateRangePicker, FilterBar, LoadMore, PageHeader, SearchInput, useBusinessToday, type DateRange } from "@/components/admin/page";
 import { sectionName, useSections } from "@/components/admin/stock";
 import { staffName, useStaff } from "@/components/admin/phase3";
 import { DOC_KIND_META, DOC_STATUSES } from "@/components/admin/inventory-helpers";
 import { DocKindBadge, DocStatusBadge } from "@/components/admin/inventory-document";
-import { Button, EmptyRow, Input, Loading, Select, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
+import { Button, EmptyRow, Loading, Select, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 
-// SPEC Stock Actions: a document register. Every movement is a numbered document with a type, a status and a posting date.
+// SPEC Stock Actions: a document register. Filters Search | Type | Status | Section | Date; buttons New | Refresh.
+// Every movement is a numbered document with a type, a status and a posting date.
 export default function StockActionsPage() {
+  const today = useBusinessToday();
+  const [q, setQ] = useState("");
+  const dq = useDebounced(q);
   const [kind, setKind] = useState("");
   const [status, setStatus] = useState("");
   const [section, setSection] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  const [range, setRange] = useState<DateRange>({ from: today, to: today });
   const sections = useSections();
   const staff = useStaff();
-  const list = usePagedList<StockDocument>(["stock_documents"], "/stock_documents", { kind, status, section_id: section, from, to });
+  const list = usePagedList<StockDocument>(["stock_documents"], "/stock_documents", { q: dq, kind, status, section_id: section, from: range.from, to: range.to });
   const who = (id: string | null) => (staff.isError ? "-" : staffName(staff.data, id));
   const sectionsOf = (d: StockDocument) => {
     const f = d.from_section_id ? sectionName(sections.data, d.from_section_id) : null;
@@ -32,14 +35,16 @@ export default function StockActionsPage() {
   };
   return (
     <>
-      <PageHeader icon={FileStack} title="Stock Actions" description="Every stock movement is a numbered document with a type, a status and a posting date. Drafts can be edited; posted documents are voided with reversing entries, never deleted." actions={<Link href="/admin/inventory/stock-actions/new"><Button><Plus className="h-4 w-4" /> New stock action</Button></Link>} />
+      <PageHeader icon={FileStack} title="Stock Actions" description="Every stock document, numbered: receive, transfer, waste, adjust, count. Drafts can be edited; posted documents are voided with reversing entries, never deleted." actions={<>
+        <Link href="/admin/inventory/stock-actions/new"><Button><Plus className="h-4 w-4" /> New</Button></Link>
+        <Button variant="secondary" onClick={() => list.refetch()} loading={list.isFetching && !list.isFetchingNextPage}><RefreshCw className="h-4 w-4" /> Refresh</Button>
+      </>} />
       <FilterBar>
+        <SearchInput value={q} onChange={setQ} placeholder="Search number, reason or invoice" />
         <Select className="w-auto" value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Type"><option value="">All types</option>{DOC_KIND_META.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</Select>
         <Select className="w-auto" value={status} onChange={(e) => setStatus(e.target.value)} aria-label="Status"><option value="">Any status</option>{DOC_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}</Select>
         <Select className="w-auto" value={section} onChange={(e) => setSection(e.target.value)} aria-label="Section"><option value="">All sections</option>{sections.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
-        <Input type="date" className="w-auto" value={from} onChange={(e) => setFrom(e.target.value)} aria-label="From" />
-        <span className="text-xs text-fg-muted">to</span>
-        <Input type="date" className="w-auto" value={to} onChange={(e) => setTo(e.target.value)} aria-label="To" />
+        <DateRangePicker value={range} onChange={setRange} />
       </FilterBar>
       {list.isLoading ? <Loading /> : (
         <Table>
@@ -61,7 +66,7 @@ export default function StockActionsPage() {
                 <TD className="text-fg-secondary">{who(d.by_membership_id)}</TD>
                 <TD className="whitespace-nowrap text-fg-secondary">{formatDateTime(d.created_at)}</TD>
               </TR>
-            )) : <EmptyRow colSpan={9}>No stock actions match. Receive goods, record waste or post an opening balance to start.</EmptyRow>}
+            )) : <EmptyRow colSpan={9}>No stock actions in this range. Widen the dates, or receive goods, record waste or post an opening balance to start.</EmptyRow>}
           </TBody>
         </Table>
       )}

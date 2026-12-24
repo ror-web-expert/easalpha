@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Globe, ExternalLink, Copy, MessageCircle, Smartphone } from "lucide-react";
+import { Globe, ExternalLink, Copy, MessageCircle, Smartphone, Save } from "lucide-react";
 import { api } from "@/lib/api";
 import type { WebsiteConfig, WebsiteSections } from "@/lib/types";
 import { PageHeader } from "@/components/admin/page";
@@ -13,9 +13,9 @@ import { QrCode } from "@/components/qr-code";
 import { toast } from "@/store/toast";
 import { ReadOnly } from "@/components/admin/read-only";
 
-// SPEC Website Config: Store Identity, Pages, Menu Slider, Documents, Footer, Availability, Customer Sign-ups, Location,
-// Branches, Delivery, Pricing, Contact, Social Media, WhatsApp, Instagram, SEO, Mobile App and System. Each section
-// saves on its own (PATCH /website_config merges key by key); slug and Published save from the header.
+// ARFAPOS Website Config (24 Dec 2026): one page, a left menu in four groups (Storefront, Business, Reach, Advanced) and
+// one Save Changes button that sends every section with unsaved edits (PATCH /website_config merges key by key).
+// Slug and Published save from their own controls.
 
 export default function WebsiteConfigPage() {
   const q = useQuery({ queryKey: ["website_config"], queryFn: () => api<WebsiteConfig>("/website_config") });
@@ -26,22 +26,27 @@ export default function WebsiteConfigPage() {
   const serverSlug = q.data?.slug ?? "";
   useEffect(() => { if (!slugDirty) setSlug(serverSlug); }, [serverSlug, slugDirty]);
   const sections = q.data?.section_names ?? Object.keys(q.data?.sections ?? {});
-  const saveSection = useAction<{ section: string; values: Record<string, unknown> }, WebsiteConfig>(["website_config"], ({ section: s, values }) => api("/website_config", { method: "PATCH", body: { sections: { [s]: values } } }), "Section saved");
+  const saveAll = useAction<WebsiteSections, WebsiteConfig>(["website_config"], (changed) => api("/website_config", { method: "PATCH", body: { sections: changed } }), "Changes saved");
   const saveHeader = useAction<{ slug?: string; published?: boolean }, WebsiteConfig>(["website_config"], (body) => api("/website_config", { method: "PATCH", body: { ...body, sections: {} } }), "Saved");
   const serverValues = useMemo(() => q.data?.sections[section] ?? {}, [q.data, section]);
   const values = useMemo(() => ({ ...serverValues, ...(edits[section] ?? {}) }), [serverValues, edits, section]);
   const dirtySections = useMemo(() => new Set(Object.keys(edits).filter((s) => Object.keys(edits[s]).some((k) => JSON.stringify(edits[s][k]) !== JSON.stringify(q.data?.sections[s]?.[k])))), [edits, q.data]);
   const setValue = (key: string, v: unknown) => setEdits((e) => ({ ...e, [section]: { ...(e[section] ?? {}), [key]: v } }));
-  const onSave = () => {
-    const changed: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(edits[section] ?? {})) if (JSON.stringify(v) !== JSON.stringify(serverValues[k])) changed[k] = v;
-    saveSection.mutate({ section, values: changed }, { onSuccess: () => setEdits((e) => { const n = { ...e }; delete n[section]; return n; }) });
+  const onSaveAll = () => {
+    const changed: WebsiteSections = {};
+    for (const s of dirtySections) {
+      const keys: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(edits[s] ?? {})) if (JSON.stringify(v) !== JSON.stringify(q.data?.sections[s]?.[k])) keys[k] = v;
+      if (Object.keys(keys).length) changed[s] = keys;
+    }
+    saveAll.mutate(changed, { onSuccess: () => setEdits({}) });
   };
   const published = q.data?.published === true;
   if (q.isLoading || !q.data) return <Loading />;
   return (
     <ReadOnly>
-      <PageHeader icon={Globe} title="Website Config" description="The storefront builder: one screen per section. Save each section as you go; Published controls whether the site answers at all." actions={<>
+      <PageHeader icon={Globe} title="Website Config" description="Online ordering website settings: one screen per section, saved together with Save Changes. Published controls whether the site answers at all." actions={<>
+        <Button onClick={onSaveAll} loading={saveAll.isPending} disabled={!dirtySections.size}><Save className="h-4 w-4" /> Save Changes{dirtySections.size > 1 ? ` (${dirtySections.size} sections)` : ""}</Button>
         {slug ? <a href={`/store/${slug}`} target="_blank" rel="noreferrer"><Button variant="secondary"><ExternalLink className="h-4 w-4" /> View storefront</Button></a> : null}
       </>} />
       <Card className="mb-4">
@@ -61,7 +66,7 @@ export default function WebsiteConfigPage() {
       {published && serverSlug ? <CustomerAppCard slug={serverSlug} name={String(q.data.sections.identity?.name ?? "") || "your restaurant"} /> : null}
       <div className="grid gap-4 lg:grid-cols-[220px_1fr]">
         <SectionList sections={sections} value={section} onChange={setSection} dirty={dirtySections} />
-        <SectionForm section={section} values={values} onChange={setValue} onSave={onSave} saving={saveSection.isPending} dirty={dirtySections.has(section)} />
+        <SectionForm section={section} values={values} onChange={setValue} dirty={dirtySections.has(section)} />
       </div>
     </ReadOnly>
   );

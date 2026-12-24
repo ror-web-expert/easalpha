@@ -2,20 +2,24 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Vault, ArrowDownToLine, ArrowUpFromLine, Fuel, SlidersHorizontal, HandCoins, FileDown } from "lucide-react";
+import { Vault, ArrowDownToLine, ArrowUpFromLine, Fuel, SlidersHorizontal, HandCoins, FileDown, Bike, Landmark } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { Rider, RiderMovementKind, RiderSettlement, RiderStatement, SettlementPreview } from "@/lib/types";
+import type { RiderSummary } from "@/lib/types-people";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 import { exportTablePdf, rangeLabel, slugify } from "@/lib/pdf";
 import { useCan } from "@/store/auth";
-import { Cards, DateRangePicker, FilterBar, PageHeader, type DateRange } from "@/components/admin/page";
+import { Cards, DateRangePicker, FilterBar, PageHeader, SearchInput, useBusinessToday, type DateRange } from "@/components/admin/page";
 import { CategoryOptions, MOVEMENT_LABELS, movementVariant, useExpenseCategories, useRiders } from "@/components/admin/delivery";
 import { RIDER_PERMS, lifetimeRemaining, vaultStatementPdf } from "@/components/admin/riders-helpers";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyRow, EmptyState, Field, Input, Loading, MoneyInput, Select, Stat, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Checkbox, Dialog, EmptyRow, EmptyState, Field, Input, Loading, MoneyInput, Select, Stat, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 
+// ARFAPOS Rider Vault (24 Dec 2026): cards Out With Riders | Issued | Returned | Spent | Adjustment | what the chosen rider holds
+// (then EasAlpha's Open deliveries and Movements shown); Date | Search riders | Show riders holding nothing; Manage Riders | Adjust |
+// Spend | Return | Issue Cash | Accounts, with EasAlpha's PDF and Settle after. The totals come from GET /riders/summary for the dates.
 type MoveKind = Exclude<RiderMovementKind, "settle">;
 interface MoveForm { kind: MoveKind; amount_minor: number; reason: string; category_id: string }
 const MOVES: { kind: MoveKind; label: string; icon: typeof ArrowDownToLine; hint: string; cta: string }[] = [
@@ -30,14 +34,23 @@ export default function RiderVaultPage() {
   const qc = useQueryClient();
   const riders = useRiders();
   const [riderId, setRiderId] = useState("");
-  const [range, setRange] = useState<DateRange>({ from: "", to: "" });
+  const today = useBusinessToday();
+  const [range, setRange] = useState<DateRange>({ from: today, to: today });
+  const [q, setQ] = useState("");
+  const [showEmpty, setShowEmpty] = useState(false);
   const [move, setMove] = useState<MoveForm | null>(null);
   const [settling, setSettling] = useState(false);
   const [busy, setBusy] = useState(false);
   const cats = useExpenseCategories();
-  const all = useMemo(() => riders.data ?? [], [riders.data]);
-  useEffect(() => { if (!riderId && all.length) setRiderId(all.find((r) => r.float_minor > 0)?.id ?? all[0].id); }, [all, riderId]);
+  const everyone = useMemo(() => riders.data ?? [], [riders.data]);
+  const holding = useMemo(() => everyone.filter((r) => r.float_minor !== 0), [everyone]);
+  // The pick list hides riders holding nothing unless asked for; when nobody holds cash it shows everyone.
+  const needle = q.trim().toLowerCase();
+  const all = useMemo(() => (showEmpty || !holding.length ? everyone : holding).filter((r) => !needle || r.name.toLowerCase().includes(needle) || (r.phone ?? "").includes(needle)), [everyone, holding, showEmpty, needle]);
+  useEffect(() => { if ((!riderId || !all.some((r) => r.id === riderId)) && all.length) setRiderId(all.find((r) => r.float_minor > 0)?.id ?? all[0].id); }, [all, riderId]);
   const rider = all.find((r) => r.id === riderId);
+  const summary = useQuery({ queryKey: ["rider_summary", range], enabled: !!(range.from && range.to), queryFn: () => api<RiderSummary>("/riders/summary", { query: { from: range.from, to: range.to } }) });
+  const vault = summary.data?.cards;
   const statement = useQuery({ queryKey: ["rider_statement", riderId, range], enabled: !!riderId, queryFn: () => api<RiderStatement>(`/riders/${riderId}/statement`, { query: { from: range.from && range.to ? range.from : "", to: range.from && range.to ? range.to : "" } }) });
   const refresh = () => ["riders", "rider", "rider_statement", "rider_preview", "rider_settlements", "expenses", "accounts"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
   const canMove = can(...RIDER_PERMS.vault);
@@ -51,7 +64,8 @@ export default function RiderVaultPage() {
     finally { setBusy(false); }
   };
   const rows = statement.data?.rows ?? [];
-  const totalFloat = all.reduce((a, r) => a + r.float_minor, 0);
+  const totalFloat = everyone.reduce((a, r) => a + r.float_minor, 0);
+  const openMove = (kind: MoveKind) => setMove({ kind, amount_minor: 0, reason: "", category_id: "" });
   const ranged = !!(range.from && range.to);
   const opening = statement.data?.opening_minor ?? 0;
   const exportPdf = () => {
@@ -72,24 +86,39 @@ export default function RiderVaultPage() {
     <>
       <PageHeader icon={Vault} title="Rider Vault" description="Company cash riders are holding, with Issue, Return, Spend and Adjust movements and a per-rider statement. Settle at the end of the shift to take back cash collected and float."
         actions={<>
+          <Link href="/admin/riders/manage"><Button variant="secondary"><Bike className="h-4 w-4" /> Manage Riders</Button></Link>
+          {canMove ? <>
+            <Button variant="secondary" disabled={!rider} onClick={() => openMove("adjust")}><SlidersHorizontal className="h-4 w-4" /> Adjust</Button>
+            <Button variant="secondary" disabled={!rider} onClick={() => openMove("spend")}><Fuel className="h-4 w-4" /> Spend</Button>
+            <Button variant="secondary" disabled={!rider} onClick={() => openMove("return")}><ArrowUpFromLine className="h-4 w-4" /> Return</Button>
+            <Button disabled={!rider} onClick={() => openMove("issue")}><ArrowDownToLine className="h-4 w-4" /> Issue Cash</Button>
+          </> : null}
+          <Link href="/admin/finance/payment-accounts"><Button variant="secondary"><Landmark className="h-4 w-4" /> Accounts</Button></Link>
           <Button variant="secondary" onClick={exportPdf} disabled={!rider || !rows.length}><FileDown className="h-4 w-4" /> PDF</Button>
-          {canMove ? <Button disabled={!rider} onClick={() => setSettling(true)}><HandCoins className="h-4 w-4" /> Settle</Button> : null}
+          {canMove ? <Button variant="secondary" disabled={!rider} onClick={() => setSettling(true)}><HandCoins className="h-4 w-4" /> Settle</Button> : null}
         </>} />
       <Cards>
-        <SummaryCard label="Float held by all riders" value={formatMoney(totalFloat)} sub={`${all.filter((r) => r.float_minor > 0).length} riders holding cash`} tone="warning" />
-        <SummaryCard label={rider ? `${rider.name} holds` : "Rider float"} value={formatMoney(rider?.float_minor ?? 0)} sub={rider?.temporary ? lifetimeRemaining(rider) : rider ? titleCase(rider.status) : "Pick a rider"} tone={rider && rider.float_minor > 0 ? "info" : "neutral"} />
+        <SummaryCard label="Out With Riders" value={formatMoney(totalFloat)} sub={`${holding.length} rider${holding.length === 1 ? "" : "s"} holding cash now`} tone="warning" />
+        <SummaryCard label="Issued" value={formatMoney(vault?.issued_minor)} sub={ranged ? rangeLabel(range.from, range.to) : "Pick dates"} tone="info" />
+        <SummaryCard label="Returned" value={formatMoney(vault?.returned_minor)} tone="success" />
+        <SummaryCard label="Spent" value={formatMoney(vault?.spent_minor)} tone="neutral" />
+        <SummaryCard label="Adjustment" value={formatMoney(vault?.adjustment_minor)} tone="neutral" />
+        <SummaryCard label={rider ? `${rider.name} holds` : "Rider holds"} value={formatMoney(rider?.float_minor ?? 0)} sub={rider?.temporary ? lifetimeRemaining(rider) : rider ? titleCase(rider.status) : "Pick a rider"} tone={rider && rider.float_minor > 0 ? "info" : "neutral"} />
         <SummaryCard label="Open deliveries" value={rider?.open_deliveries ?? 0} sub="Not yet delivered or failed" tone="neutral" />
         <SummaryCard label="Movements shown" value={rows.length} sub={ranged ? `${rangeLabel(range.from, range.to)} · brought forward ${formatMoney(opening)}` : "All time"} tone="neutral" />
       </Cards>
       <FilterBar>
+        <DateRangePicker value={range} onChange={setRange} />
+        {range.from || range.to ? <Button variant="ghost" size="sm" onClick={() => setRange({ from: "", to: "" })}>All time</Button> : null}
+        <SearchInput value={q} onChange={setQ} placeholder="Search riders" className="sm:w-56" />
+        <Checkbox label="Show riders holding nothing" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} />
         <Select className="w-auto min-w-56" value={riderId} onChange={(e) => setRiderId(e.target.value)} aria-label="Rider">
           {!all.length ? <option value="">No riders</option> : null}
           {all.map((r) => <option key={r.id} value={r.id}>{r.name}{r.temporary ? " (temporary)" : ""} · {formatMoney(r.float_minor)}</option>)}
         </Select>
-        <DateRangePicker value={range} onChange={setRange} />
-        {range.from || range.to ? <Button variant="ghost" size="sm" onClick={() => setRange({ from: "", to: "" })}>All time</Button> : null}
       </FilterBar>
-      {!riders.isLoading && !all.length ? <EmptyState icon={Vault} title="No riders" hint="Add a rider first, then issue float from here." action={<Link href="/admin/riders/manage"><Button>Manage Riders</Button></Link>} /> : null}
+      {!riders.isLoading && !everyone.length ? <EmptyState icon={Vault} title="No riders" hint="Add a rider first, then issue float from here." action={<Link href="/admin/riders/manage"><Button>Manage Riders</Button></Link>} /> : null}
+      {!riders.isLoading && everyone.length && !all.length ? <EmptyState icon={Vault} title="No rider matches" hint="Clear the search or tick Show riders holding nothing." /> : null}
       {rider ? (
         <div className="grid gap-4 lg:grid-cols-[280px_1fr]">
           <div className="space-y-3">
@@ -100,7 +129,7 @@ export default function RiderVaultPage() {
                   <div className="min-w-0 flex-1">
                     <div className="font-medium">{m.label}</div>
                     <p className="text-xs text-fg-secondary">{m.hint}</p>
-                    {canMove ? <Button size="sm" variant="secondary" className="mt-2" onClick={() => setMove({ kind: m.kind, amount_minor: 0, reason: "", category_id: "" })}>{m.cta}</Button> : null}
+                    {canMove ? <Button size="sm" variant="secondary" className="mt-2" onClick={() => openMove(m.kind)}>{m.cta}</Button> : null}
                   </div>
                 </div>
               </Card>

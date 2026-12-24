@@ -33,7 +33,7 @@ describe("SPEC sidebar", () => {
 
   it("greys out exactly the spec screens not built yet", () => {
     const soon = NAV.flatMap((g) => g.items.filter((i) => i.soon).map((i) => i.label));
-    expect(soon).toEqual(["Prep Batches", "Customer Feedback"]);
+    expect(soon).toEqual([]);
   });
 
   it("puts Branding right after Store in Settings", () => {

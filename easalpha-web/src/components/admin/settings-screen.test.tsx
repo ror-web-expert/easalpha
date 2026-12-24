@@ -58,7 +58,8 @@ describe("controlFor", () => {
 
   it("renders customer fields and order types as checkbox sets", () => {
     expect(controlFor(k("pos.customer_fields", "json")).control).toBe("checkbox-set");
-    expect(controlFor(k("pos.customer_fields", "json")).options?.map((o) => o.value)).toEqual(["name", "phone", "email", "address"]);
+    // ARFAPOS Customer Fields (24 Dec 2026): Gender, Category, Company name, Department, Roll no / Emp ID after EasAlpha's four.
+    expect(controlFor(k("pos.customer_fields", "json")).options?.map((o) => o.value)).toEqual(["name", "phone", "email", "address", "gender", "category", "company_name", "department", "roll_no"]);
     expect(controlFor(k("charges.service_charge.order_types", "json")).control).toBe("checkbox-set");
   });
 

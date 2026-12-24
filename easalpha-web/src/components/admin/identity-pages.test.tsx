@@ -85,10 +85,10 @@ describe("the staff screens (P1, P6, P7)", () => {
     vi.mocked(api).mockImplementation((async (path: string) => (path === "/staff" ? { data: [member] } : { data: [] })) as typeof api);
     show(<StaffList staffType="cashier" title="Cashiers" description="Till staff." icon={Users} />);
     expect(await screen.findByText("Bilal")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Add cashier/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Add Cashier/ })).toBeNull();
     expect(screen.queryByRole("combobox", { name: /Role for/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Set PIN" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Deactivate" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
     expect(vi.mocked(api).mock.calls.map(([p]) => p)).not.toContain("/staff/invitations");
   });
 
@@ -105,7 +105,7 @@ describe("the staff screens (P1, P6, P7)", () => {
     const waiting = await screen.findByRole("region", { name: "Waiting to join" });
     expect(within(waiting).getByText("Ali")).toBeTruthy();
     expect(within(waiting).getByText("+923331234567")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: /Add cashier/ }));
+    await user.click(screen.getByRole("button", { name: /Add Cashier/ }));
     await user.type(screen.getByLabelText("Name"), "Ali");
     await user.click(screen.getByRole("button", { name: "Add" }));
     await waitFor(() => expect(vi.mocked(api).mock.calls.some(([p, o]) => p === "/staff" && (o as { method?: string })?.method === "POST")).toBe(true));

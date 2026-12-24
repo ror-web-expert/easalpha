@@ -1,37 +1,57 @@
 "use client";
+// AI Stock Forecast to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): purchasing recommendations from sales
+// history. Filters Date Range | Location | Forecast For (1, 3, 7, 14, 30 days) | Budget Rule (optional); button Run
+// Forecast. The results table and cards are EasAlpha's own (the spec did not run it).
 import { useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { Play, Sparkles } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { AiInsight, AiStockForecastPayload } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/dates";
 import { formatBaseQty } from "@/lib/units";
-import { Cards } from "@/components/admin/page";
+import { Cards, FilterBar } from "@/components/admin/page";
 import { ReportShell } from "@/components/admin/report-shell";
 import { urgencyLabel, urgencyTone } from "@/components/admin/report-helpers";
-import { Badge, Button, Card, CardBody, EmptyRow, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
+import { useBranches } from "@/components/admin/phase3";
+import { useAuthStore } from "@/store/auth";
+import { Badge, Button, Card, CardBody, EmptyRow, MoneyInput, Select, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { toast } from "@/store/toast";
+
+const LOOKBACKS = [7, 14, 30, 60, 90];
+const HORIZONS = [1, 3, 7, 14, 30];
 
 export default function AiStockForecastPage() {
   const qc = useQueryClient();
-  const [refreshing, setRefreshing] = useState(false);
+  const branches = useBranches();
+  const sessionBranch = useAuthStore((s) => s.branchId ?? s.session?.branch?.id ?? null);
+  const [lookback, setLookback] = useState(30);
+  const [branch, setBranch] = useState("");
+  const [days, setDays] = useState(7);
+  const [budget, setBudget] = useState(0);
+  const [running, setRunning] = useState(false);
   const q = useQuery({ queryKey: ["report", "ai_stock_forecast"], queryFn: () => api<AiInsight<AiStockForecastPayload>>("/reports/ai_stock_forecast") });
-  const refresh = async () => {
-    setRefreshing(true);
+  const run = async () => {
+    setRunning(true);
     try {
-      const fresh = await api<AiInsight<AiStockForecastPayload>>("/reports/ai_stock_forecast", { query: { refresh: "true" } });
+      const fresh = await api<AiInsight<AiStockForecastPayload>>("/inventory_reports/ai_stock_forecast", { method: "POST", body: { lookback_days: lookback, forecast_days: days, budget_minor: budget || null, branch_id: branch || null } });
       qc.setQueryData(["report", "ai_stock_forecast"], fresh);
-      toast.success("Forecast refreshed", `${fresh.payload.summary.critical} critical, ${fresh.payload.summary.soon} soon`);
-    } catch (e) { toast.error("Could not refresh", errorMessage(e)); } finally { setRefreshing(false); }
+      toast.success("Forecast ran", `${fresh.payload.summary.critical} critical, ${fresh.payload.summary.soon} soon`);
+    } catch (e) { toast.error("Could not run the forecast", errorMessage(e)); } finally { setRunning(false); }
   };
   const p = q.data?.payload;
   const rows = p?.rows ?? [];
   return (
-    <ReportShell icon={Sparkles} title="AI Stock Forecast" description="AI Stock Forecast reads recent usage and says what will run out, when, and what to order to cover the coming week. Advisory only."
+    <ReportShell icon={Sparkles} title="AI Stock Forecast" description="Reads recent usage and says what will run out, when, and what to order to cover the days ahead. Advisory only."
       loading={q.isLoading} error={q.isError} onRetry={() => q.refetch()}
-      actions={<Button variant="soft" onClick={refresh} loading={refreshing}><RefreshCw className="h-4 w-4" /> Refresh forecast</Button>}
+      actions={<Button onClick={run} loading={running}><Play className="h-4 w-4" /> Run Forecast</Button>}
+      filters={<FilterBar>
+        <Select className="w-auto" value={lookback} onChange={(e) => setLookback(Number(e.target.value))} aria-label="Date Range">{LOOKBACKS.map((n) => <option key={n} value={n}>Date Range: last {n} days</option>)}</Select>
+        <Select className="w-auto" value={branch || sessionBranch || ""} onChange={(e) => setBranch(e.target.value)} aria-label="Location">{branches.data?.map((b) => <option key={b.id} value={b.id}>Location: {b.name}</option>)}</Select>
+        <Select className="w-auto" value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Forecast For">{HORIZONS.map((n) => <option key={n} value={n}>Forecast For: {n} {n === 1 ? "day" : "days"}</option>)}</Select>
+        <label className="flex items-center gap-2 text-sm text-fg-secondary">Budget Rule (optional) <MoneyInput className="w-40" value={budget} onChange={setBudget} aria-label="Budget Rule" /></label>
+      </FilterBar>}
       exportData={{
         name: "ai-stock-forecast", landscape: true, subtitle: p ? `${p.lookback_days} days of usage, ${p.forecast_days} days ahead` : undefined,
         columns: [{ header: "Item", key: "name" }, { header: "SKU", key: "sku" }, { header: "Daily usage", key: "daily", align: "right" }, { header: "On hand", key: "on_hand", align: "right" }, { header: "Days left", key: "days_left", align: "right" }, { header: "Needed", key: "needed", align: "right" }, { header: "Order", key: "order_qty", align: "right" }, { header: "Est. cost", key: "cost", align: "right" }, { header: "Supplier", key: "supplier" }, { header: "Urgency", key: "urgency" }, { header: "Note", key: "note" }],

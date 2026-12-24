@@ -1,11 +1,14 @@
 "use client";
 import { cloneElement, forwardRef, isValidElement, type InputHTMLAttributes, type KeyboardEvent, type LabelHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { CalendarDays } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { MONEY_SCAN_GUARD, createScanGuard, keyTime, type ScanGuard } from "@/lib/barcode";
 
 // Material Design 3 outlined text field (dense 40px): outline border, extra-small (4px) corners,
 // Body Large input text, 2px primary outline on focus.
-const base = "flex w-full rounded-[4px] border border-border-strong bg-transparent px-3 text-base text-fg transition-[border-color,box-shadow] placeholder:text-fg-muted hover:border-fg focus-visible:border-primary focus-visible:shadow-[inset_0_0_0_1px_var(--primary)] focus-visible:outline-none disabled:opacity-40";
+// Theme pass of 24 Dec 2026: 10 px corners and a card fill so a field reads as one family with the cards and
+// tabs, a navy border on hover and a 3 px navy halo on focus (the same ring the buttons use), no 2 px inset.
+const base = "flex w-full rounded-[10px] border border-border-strong/70 bg-card px-3 text-base text-fg shadow-[0_1px_0_rgba(11,31,58,0.03)] transition-[border-color,box-shadow,background-color] placeholder:text-fg-muted hover:border-primary/70 focus-visible:border-primary focus-visible:shadow-[0_0_0_3px_var(--primary-soft)] focus-visible:outline-none disabled:opacity-40";
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(({ className, ...props }, ref) => (
   props.type === "date" ? <DateInput ref={ref} className={className} {...props} /> : <input ref={ref} className={cn(base, "h-10", className)} {...props} />
@@ -36,7 +39,7 @@ const DateInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElem
   return (
     <span className={cn("relative", inline ? "inline-flex" : "flex w-full")}>
       <input ref={setRefs} {...props}
-        className={cn(base, "h-10 text-transparent focus:text-fg [&::-webkit-datetime-edit]:text-inherit", "peer", className)}
+        className={cn(base, "h-10 pr-9 text-transparent focus:text-fg [&::-webkit-datetime-edit]:text-inherit [&::-webkit-calendar-picker-indicator]:opacity-0", "peer", className)}
         onChange={(e) => { if (!controlled) setUncontrolled(e.target.value); onChange?.(e); }}
         onPointerDown={(e) => {
           onPointerDown?.(e);
@@ -48,6 +51,7 @@ const DateInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElem
       <span aria-hidden className={cn("pointer-events-none absolute inset-y-0 left-0 right-8 flex items-center overflow-hidden whitespace-nowrap px-3 peer-focus:invisible", small ? "text-xs" : "text-base", value ? "text-fg" : "text-fg-muted", props.disabled && "opacity-40")}>
         {value ? formatDay(value) : "Pick a date"}
       </span>
+      <CalendarDays aria-hidden className="pointer-events-none absolute right-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-primary/70 peer-focus:text-primary" />
     </span>
   );
 });
