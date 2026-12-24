@@ -3,7 +3,8 @@ import { pageMetadata } from "@/components/site/seo";
 import Link from "next/link";
 import { ArrowRight, Banknote, BookOpen, CloudOff, Languages, MessageCircle, Monitor, Receipt, ShoppingBag, Tablet, ChefHat, Bike, Globe, LayoutDashboard, Bell, Zap } from "lucide-react";
 import { SiteShell } from "@/components/site/shell";
-import { BrowserFrame, CARD, Container, CtaBand, Eyebrow, FaqList, FeatureRow, PhoneFrame, PrimaryLink, Reassurance, SecondaryLink, Section, SectionHeading, SHOTS, TILE_NAVY, TILE_ORANGE } from "@/components/site/sections";
+import { BrowserFrame, CARD, Container, CtaBand, Eyebrow, FaqList, FeatureRow, Marquee, PhoneFrame, PrimaryLink, Reassurance, SecondaryLink, Section, SectionHeading, SHOTS, TILE_NAVY, TILE_ORANGE } from "@/components/site/sections";
+import { Showcase, type Slide } from "@/components/site/showcase";
 import { Reveal } from "@/components/site/reveal";
 import { Counter } from "@/components/site/counter";
 import { LangBox, Txt } from "@/components/site/txt";
@@ -22,6 +23,17 @@ const STATS = [
   { to: 58, label: "permissions", sub: "granted per user" },
   { to: 7, label: "screens for your team", sub: "till to rider app" },
   { to: 1, label: "flat price", sub: "any currency, no per-order fees" },
+];
+
+const TICKER = ["Works offline", "Kitchen display", "Recipe stock deduction", "Khata ledgers", "FBR and PRA e-invoicing", "WhatsApp receipts", "Rider app", "Fingerprint attendance", "Payroll", "27 reports", "QR table ordering", "Storefront website", "Every branch in one account"];
+
+const SLIDES: Slide[] = [
+  { label: "Till", title: "The till your cashier opens every morning", text: "New Order, today's active orders and quick actions on one home screen.", shot: SHOTS.tillHome },
+  { label: "Payment", title: "Payment in two taps", text: "Cash, card, EasyPaisa, JazzCash or khata, with discount and tip on the same page.", shot: SHOTS.tillPay },
+  { label: "Kitchen", title: "Tickets per station with timers", text: "The kitchen display shows what to cook next and how long each ticket has waited.", shot: SHOTS.kitchen },
+  { label: "Stock", title: "Stock in hand, by section", text: "Quantities and values that move by themselves as orders complete.", shot: SHOTS.stock },
+  { label: "Finance", title: "Every payment account in one place", text: "Cash, bank and wallet balances with each movement behind them.", shot: SHOTS.finance },
+  { label: "Reports", title: "Revenue for every day of the month", text: "The sales calendar shows good days and slow days at a glance.", shot: SHOTS.calendar },
 ];
 
 const QUOTES = [
@@ -136,6 +148,14 @@ export default function HomePage() {
         </div>
       </Section>
 
+      <Marquee items={TICKER} />
+
+      {/* Showcase slider */}
+      <Section tone="teal" id="screens">
+        <SectionHeading eyebrow="See it working" title="Real screens, not mock-ups" text="Six screens your team uses every day. They change by themselves; pick a tab to stay on one." />
+        <Reveal from="zoom" className="mt-12"><Showcase slides={SLIDES} /></Reveal>
+      </Section>
+
       {/* Tour */}
       <Section id="tour" tone="tint">
         <SectionHeading eyebrow="Product tour" title="Everything a restaurant runs on, in one account" titleKey="sec.tour" text="Not a till with add-ons. Sales, kitchen, stock, purchasing, money, people and customers share one database, so every number ties out." />
@@ -173,7 +193,7 @@ export default function HomePage() {
       </Section>
 
       {/* Surfaces */}
-      <Section tone="tint" id="surfaces">
+      <Section id="surfaces">
         <div className="grid items-center gap-14 lg:grid-cols-[1.2fr_1fr]">
           <div>
             <SectionHeading align="left" eyebrow="Seven surfaces, one account" title="Every screen your staff touch" titleKey="sec.surfaces" text="Each surface has its own login and permissions, and all of them write to the same orders, stock and accounts." />
@@ -201,7 +221,7 @@ export default function HomePage() {
       </Section>
 
       {/* Pricing preview */}
-      <Section id="pricing">
+      <Section id="pricing" tone="sand">
         <SectionHeading eyebrow="Pricing" title="Simple monthly plans in rupees" titleKey="sec.pricing" text={`Every plan starts with a ${TRIAL_DAYS}-day free trial. Pay yearly and get two months free.`} />
         <div className="mt-12"><PricingTable compact /></div>
         <p className="mt-10 text-center text-slate-600">Full comparison and billing questions on the <Link href="/pricing" className="py-3 font-semibold text-[#0B1F3A] underline decoration-[#FF7A1A] decoration-2 underline-offset-4 hover:text-[#C2410C]">pricing page</Link>.</p>
@@ -225,7 +245,7 @@ export default function HomePage() {
       </Section>
 
       {/* Restaurant types */}
-      <Section id="restaurant-types" tone="tint">
+      <Section id="restaurant-types" tone="teal">
         <SectionHeading eyebrow="Your kind of restaurant" title="One system, set up for the way you serve" text="Cafes, fast food counters, pizza shops, fine dining, cloud kitchens, BBQ restaurants, juice bars, bakeries and factory canteens each use the same account differently. Each page shows the screens and settings that matter for that business, in Pakistan or anywhere else." />
         <ul className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {TYPE_GUIDES.map((g, i) => (

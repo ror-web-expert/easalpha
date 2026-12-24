@@ -14,12 +14,34 @@ export function Container({ className, children }: { className?: string; childre
   return <div className={cn("mx-auto w-full max-w-6xl px-4 sm:px-6", className)}>{children}</div>;
 }
 
-export function Section({ id, className, tone = "white", children, ...rest }: { id?: string; className?: string; tone?: "white" | "tint" | "navy"; children: React.ReactNode } & Record<`data-${string}`, string>) {
-  const tones = { white: "bg-white", tint: "bg-[#F4F7FB]", navy: "bg-[#0B1F3A] text-white [--heading-color:#fff]" };
+export type Tone = "white" | "tint" | "navy" | "teal" | "sand";
+const TONES: Record<Tone, string> = { white: "sec-white", tint: "sec-tint", teal: "sec-teal", sand: "sec-sand", navy: "sec-navy bg-[#0B1F3A] text-white [--heading-color:#fff]" };
+
+/** A page section. Every tone carries its own background (globals.css .sec-*): dots and glows on white, a fine grid on
+ *  tint, diagonal lines on teal, warm dots on sand, the deep band on navy, each with one slow drifting blob. */
+export function Section({ id, className, tone = "white", children, ...rest }: { id?: string; className?: string; tone?: Tone; children: React.ReactNode } & Record<`data-${string}`, string>) {
   return (
-    <section id={id} {...rest} className={cn("scroll-mt-20 py-20 sm:py-24 lg:py-28", tones[tone], className)}>
+    <section id={id} {...rest} className={cn("sec scroll-mt-20 py-20 sm:py-24 lg:py-28", TONES[tone], className)}>
       <Container>{children}</Container>
     </section>
+  );
+}
+
+/** A band of feature names that slides left for ever (CSS only; the second copy is hidden from readers). */
+export function Marquee({ items }: { items: string[] }) {
+  const row = (hidden?: boolean) => (
+    <ul aria-hidden={hidden} className="flex shrink-0 items-center gap-3 pr-3">
+      {items.map((t) => (
+        <li key={t} className="flex items-center gap-2.5 whitespace-nowrap rounded-full border border-white/15 bg-white/10 px-4 py-2 text-sm font-semibold text-white">
+          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[#FF7A1A]" />{t}
+        </li>
+      ))}
+    </ul>
+  );
+  return (
+    <div className="overflow-hidden bg-[#0B1F3A] py-5 [--heading-color:#fff]">
+      <div className="marquee">{row()}{row(true)}</div>
+    </div>
   );
 }
 
@@ -114,7 +136,7 @@ export function PhoneFrame({ shot, sizes, className, priority }: { shot: Shot; s
 export function FeatureRow({ eyebrow, title, text, bullets, shot, flip, href = "/features", hrefLabel, id, caption }: { eyebrow: string; title: string; text: string; bullets: string[]; shot: Shot; flip?: boolean; href?: string; hrefLabel?: string; id?: string; caption?: string }) {
   return (
     <div id={id} className="grid scroll-mt-24 items-center gap-10 lg:grid-cols-2 lg:gap-16">
-      <Reveal className={cn("min-w-0", flip && "lg:order-2")}>
+      <Reveal from={flip ? "right" : "left"} className={cn("min-w-0", flip && "lg:order-2")}>
         <Eyebrow>{eyebrow}</Eyebrow>
         <h3 className="mt-3 text-[28px] font-extrabold leading-[1.1] tracking-[-0.02em] text-[#0B1F3A] sm:text-[34px]">{title}</h3>
         <p className="mt-4 text-[17px] leading-[1.6] text-slate-600 sm:text-lg">{text}</p>
@@ -128,7 +150,7 @@ export function FeatureRow({ eyebrow, title, text, bullets, shot, flip, href = "
         </ul>
         {href ? <Link href={href} className="mt-6 inline-flex items-center gap-1.5 font-semibold text-[#0B1F3A] hover:underline max-md:-mb-2 max-md:mt-4 max-md:min-h-11">{hrefLabel ?? `More about ${eyebrow.toLowerCase()}`}<ArrowRight className="h-4 w-4 text-[#FF7A1A]" /></Link> : null}
       </Reveal>
-      <Reveal delay={120} className={cn("relative min-w-0", flip && "lg:order-1")}>
+      <Reveal from={flip ? "left" : "right"} delay={120} className={cn("relative min-w-0", flip && "lg:order-1")}>
         <BrowserFrame shot={shot} sizes="(max-width: 1024px) 100vw, 560px" />
         {caption ? <span className="absolute -bottom-3 left-6 rounded-full bg-[#0B1F3A] px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg ring-1 ring-white/20 [--heading-color:#fff]">{caption}</span> : null}
       </Reveal>
@@ -221,22 +243,42 @@ export function HeroStack({ chips }: { chips: { icon: React.ComponentType<{ clas
   );
 }
 
+/** Six looks for the inner-page banner, so no two neighbouring pages open the same way: background run, glow colours,
+ *  pattern and the shape of the edge into the page. Dark ends are kept deep enough for the orange eyebrow (4.5:1). */
+const MOODS = [
+  { bg: "bg-linear-to-br from-[#0B1F3A] to-[#0a3a42]", a: "bg-[#FF7A1A]/25", b: "bg-[#FF7A1A]/15", pat: "hero-pat-dots", lines: true, edge: "M0 80 C 360 0 1080 0 1440 80 Z" },
+  { bg: "bg-linear-to-br from-[#0B1F3A] to-[#0c3358]", a: "bg-[#22D3EE]/20", b: "bg-[#FF7A1A]/15", pat: "hero-pat-grid", lines: false, edge: "M0 80 V40 C 240 0 480 80 720 40 S 1200 0 1440 40 V80 Z" },
+  { bg: "bg-linear-to-tr from-[#0B1F3A] to-[#1d2747]", a: "bg-[#FF7A1A]/35", b: "bg-[#2DD4BF]/15", pat: "hero-pat-stripes", lines: false, edge: "M0 80 L1440 0 V80 Z" },
+  { bg: "bg-linear-to-bl from-[#0a3a42] to-[#0B1F3A]", a: "bg-[#2DD4BF]/20", b: "bg-[#FF7A1A]/20", pat: "hero-pat-dots", lines: false, edge: "M0 0 C 360 80 1080 80 1440 0 V80 H0 Z" },
+  { bg: "bg-linear-to-b from-[#071426] to-[#10294D]", a: "bg-[#3B82F6]/25", b: "bg-[#FF7A1A]/12", pat: "hero-pat-stars", lines: true, edge: "M0 80 L720 12 L1440 80 Z" },
+  { bg: "bg-linear-to-r from-[#0B1F3A] via-[#0d2c47] to-[#0a3a42]", a: "bg-[#2DD4BF]/18", b: "bg-[#22D3EE]/12", pat: "hero-pat-grid", lines: true, edge: "M0 0 L1440 80 H0 Z" },
+] as const;
+export type Mood = 0 | 1 | 2 | 3 | 4 | 5;
+const moodOf = (title: string): Mood => ([...title].reduce((n, c) => n + c.charCodeAt(0), 0) % MOODS.length) as Mood;
+
 /**
  * Banner for inner pages: breadcrumb, eyebrow, title and text on the left; a visual on the right (a screenshot frame,
- * a HeroStack of chips, or anything else). The same navy, orange glow, dots and diagonals as the home hero, and a
- * curved white edge into the page so the band does not end in a hard line. The fixed header sits over it.
+ * a HeroStack of chips, or anything else). `mood` picks one of six looks; left out, it is derived from the title so
+ * every page keeps its own look between visits. The fixed header sits over it.
  */
-export function PageHero({ eyebrow, title, text, children, visual, crumb }: { eyebrow: string; title: string; text?: string; children?: React.ReactNode; visual?: React.ReactNode; crumb?: string }) {
+export function PageHero({ eyebrow, title, text, children, visual, crumb, mood }: { eyebrow: string; title: string; text?: string; children?: React.ReactNode; visual?: React.ReactNode; crumb?: string; mood?: Mood }) {
+  const m = MOODS[mood ?? moodOf(title)];
   return (
     <section className="relative overflow-hidden bg-[#0B1F3A] pb-24 pt-28 text-white sm:pt-36 lg:pb-28 [--heading-color:#fff]">
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-linear-to-br from-[#0B1F3A] to-[#0a3a42]" />
-      <div aria-hidden className="pointer-events-none absolute -right-40 -top-48 h-[34rem] w-[34rem] rounded-full bg-[#FF7A1A]/25 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute -bottom-48 -left-40 h-[28rem] w-[28rem] rounded-full bg-[#FF7A1A]/15 blur-3xl" />
-      <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.08] [background-image:radial-gradient(white_1px,transparent_1px)] [background-size:24px_24px]" />
-      <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.07]" viewBox="0 0 1440 600" preserveAspectRatio="none" fill="none" stroke="white" strokeWidth="1">
-        <path d="M-100 700 L500 -100" /><path d="M300 700 L900 -100" /><path d="M700 700 L1300 -100" /><path d="M1100 700 L1700 -100" />
-        <circle cx="500" cy="-100" r="3" fill="white" /><circle cx="380" cy="280" r="3" fill="white" /><circle cx="1180" cy="200" r="3" fill="white" />
-      </svg>
+      <div aria-hidden className={cn("pointer-events-none absolute inset-0", m.bg)} />
+      <div aria-hidden className={cn("pointer-events-none absolute -right-40 -top-48 h-[34rem] w-[34rem] animate-[sec-drift_26s_ease-in-out_infinite_alternate] rounded-full blur-3xl motion-reduce:animate-none", m.a)} />
+      <div aria-hidden className={cn("pointer-events-none absolute -bottom-48 -left-40 h-[28rem] w-[28rem] rounded-full blur-3xl", m.b)} />
+      <div aria-hidden className={cn("pointer-events-none absolute inset-0", m.pat)} />
+      {m.lines ? (
+        <svg aria-hidden className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.07]" viewBox="0 0 1440 600" preserveAspectRatio="none" fill="none" stroke="white" strokeWidth="1">
+          <path d="M-100 700 L500 -100" /><path d="M300 700 L900 -100" /><path d="M700 700 L1300 -100" /><path d="M1100 700 L1700 -100" />
+          <circle cx="500" cy="-100" r="3" fill="white" /><circle cx="380" cy="280" r="3" fill="white" /><circle cx="1180" cy="200" r="3" fill="white" />
+        </svg>
+      ) : (
+        <svg aria-hidden className="pointer-events-none absolute right-0 top-1/2 h-[140%] w-[60%] -translate-y-1/2 opacity-[0.08]" viewBox="0 0 600 600" fill="none" stroke="white" strokeWidth="1">
+          <circle cx="420" cy="300" r="120" /><circle cx="420" cy="300" r="200" /><circle cx="420" cy="300" r="280" strokeDasharray="4 8" /><circle cx="420" cy="300" r="360" />
+        </svg>
+      )}
       <Container className={cn("relative grid items-center gap-12", visual ? "lg:grid-cols-[1.1fr_0.9fr] lg:gap-10" : "")}>
         <div className={cn("min-w-0 max-w-2xl", !visual && "mx-auto text-center")}>
           <nav aria-label="Breadcrumb" className={cn("flex items-center gap-1.5 text-xs font-medium text-white/60", !visual && "justify-center")}>
@@ -252,7 +294,7 @@ export function PageHero({ eyebrow, title, text, children, visual, crumb }: { ey
         {visual ? <div className="relative min-w-0">{visual}</div> : null}
       </Container>
       <svg aria-hidden className="pointer-events-none absolute bottom-0 left-0 h-10 w-full text-white sm:h-14" viewBox="0 0 1440 80" preserveAspectRatio="none" fill="currentColor">
-        <path d="M0 80 C 360 0 1080 0 1440 80 Z" />
+        <path d={m.edge} />
       </svg>
     </section>
   );

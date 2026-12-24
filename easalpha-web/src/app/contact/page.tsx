@@ -17,7 +17,7 @@ export default async function ContactPage() {
   return (
     <SiteShell>
       <JsonLd data={[breadcrumbs("Contact", "/contact"), localBusiness(contact)]} />
-      <PageHero eyebrow="Contact" title="Talk to a person" text="WhatsApp is fastest. We answer in English and Urdu, 24 hours a day, seven days a week."
+      <PageHero mood={3} eyebrow="Contact" title="Talk to a person" text="WhatsApp is fastest. We answer in English and Urdu, 24 hours a day, seven days a week."
         visual={<HeroStack chips={[{ icon: MessageCircle, title: "WhatsApp", text: contact.whatsappDisplay }, { icon: Mail, title: "Email", text: contact.email }, { icon: Clock, title: "Hours", text: contact.hours }]} />} />
       <Container className="grid gap-12 py-20 lg:grid-cols-[1fr_1.4fr] lg:py-28">
         <div className="min-w-0 space-y-5">

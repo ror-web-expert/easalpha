@@ -26,7 +26,7 @@ export default function PricingPage() {
   return (
     <SiteShell>
       <JsonLd data={[pricingProduct(), breadcrumbs("Pricing", "/pricing")]} />
-      <PageHero eyebrow="Pricing" title="Plans that grow with your restaurant" text={`Prices in rupees or dollars, no per-order fees, and every plan starts with a ${TRIAL_DAYS}-day free trial. No card needed to begin.`} 
+      <PageHero mood={2} eyebrow="Pricing" title="Plans that grow with your restaurant" text={`Prices in rupees or dollars, no per-order fees, and every plan starts with a ${TRIAL_DAYS}-day free trial. No card needed to begin.`} 
         visual={<HeroStack chips={[{ icon: CalendarCheck, title: `${TRIAL_DAYS}-day free trial`, text: "every plan, every feature" }, { icon: Banknote, title: "PKR or USD", text: "no per-order fees" }, { icon: BadgeCheck, title: "Cancel any time", text: "no contract, no card to start" }]} />} />
       <Section className="pt-16 sm:pt-20 lg:pt-24">
         <PricingTable />

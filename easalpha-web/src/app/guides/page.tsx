@@ -35,7 +35,7 @@ export default function GuidesPage() {
   return (
     <SiteShell>
       <JsonLd data={[breadcrumbs("Guides", "/guides"), itemList("EasAlpha guides", GUIDES.map((g) => ({ name: g.title, url: `/${g.slug}` })))]} />
-      <PageHero crumb="Guides" eyebrow="Guides" title="What to check before you buy a restaurant POS" text="Specific guides written from the product as it is today, not from a roadmap: buying questions, each kind of food business, each feature, restaurants in Pakistan, and fair comparisons with other systems. Each ends with a FAQ."
+      <PageHero mood={5} crumb="Guides" eyebrow="Guides" title="What to check before you buy a restaurant POS" text="Specific guides written from the product as it is today, not from a roadmap: buying questions, each kind of food business, each feature, restaurants in Pakistan, and fair comparisons with other systems. Each ends with a FAQ."
         visual={<HeroStack chips={[{ icon: Receipt, title: "Tax filing", text: "FBR, PRA and the receipt" }, { icon: CloudOff, title: "Power cuts", text: "what still works offline" }, { icon: ChefHat, title: "Kitchen", text: "tickets per station with timers" }]} />} />
       <Container className="py-16 lg:py-24">
         <GuideText className="mx-0">
