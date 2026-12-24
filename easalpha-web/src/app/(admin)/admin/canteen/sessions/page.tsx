@@ -1,6 +1,6 @@
 "use client";
 // Meal Sessions: the windows a worker may take one meal in (Breakfast 07:00 to 10:00, Lunch, Dinner), per branch.
-// One meal per session (docs/09-canteen.md): the "Meals per worker" field took 2 and changed nothing, so it is gone and
+// One meal per session (docs/FLOWS.md): the "Meals per worker" field took 2 and changed nothing, so it is gone and
 // the form always sends 1, which also repairs a session saved with more (6 Nov 2026 review, canteen-payroll#8).
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";

@@ -34,7 +34,7 @@ module PermissionPreset
   # A senior cashier: the Cashier's till access plus what its extra SPEC codes imply.
   SUPERVISOR = (SUPERVISOR_SPEC + easalpha_codes_of("cashier")).uniq.freeze
   # The Manager role exactly: every SPEC code but PAYROLL and every EasAlpha code but payroll, settings and billing
-  # (docs/01-features.md section 10, as RoleTemplate builds it).
+  # (docs/FLOWS.md section 10, as RoleTemplate builds it).
   MANAGER = RoleTemplate::TEMPLATES.fetch("manager")[:permissions].dup.freeze
 
   ALL = { "cashier" => { name: "Cashier", codes: CASHIER }, "supervisor" => { name: "Supervisor", codes: SUPERVISOR }, "manager" => { name: "Manager", codes: MANAGER } }.freeze

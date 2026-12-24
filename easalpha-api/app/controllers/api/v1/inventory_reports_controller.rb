@@ -1,6 +1,6 @@
 module Api
   module V1
-    # Inventory Reports to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md, "Inventory Reports"). Every report
+    # Inventory Reports to the ARFAPOS spec (docs/FLOWS.md, "Inventory Reports"). Every report
     # answers on the branch's business day with the same permissions as the stock reports in StockController.
     class InventoryReportsController < BaseController
       before_action :authenticate!

@@ -1,5 +1,5 @@
 "use client";
-// Valuation & COGS to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): stock value at average cost. Cards
+// Valuation & COGS to the ARFAPOS spec (docs/FLOWS.md): stock value at average cost. Cards
 // Stock value | Items in stock | Short value | Items with stock but no cost; filters Stock as of date | Section; tabs
 // By section, By category, Items, Cost of sales; buttons Refresh | CSV | PDF; By section SECTION | ITEMS IN STOCK |
 // VALUE | SHARE | SHORT. EasAlpha's COGS, revenue and gross margin cards follow the spec's.

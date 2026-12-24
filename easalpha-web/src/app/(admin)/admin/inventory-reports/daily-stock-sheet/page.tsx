@@ -1,5 +1,5 @@
 "use client";
-// Daily Stock Sheet to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): per-item movement for one day in one
+// Daily Stock Sheet to the ARFAPOS spec (docs/FLOWS.md): per-item movement for one day in one
 // section. Cards Items | Moved | Sale cost | Waste | Closing stock value | Below zero count; filters Section | Day with
 // previous and next | Sort | Search | Only items that moved; buttons Refresh | CSV | Print sheet.
 import { useMemo, useState } from "react";

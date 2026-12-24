@@ -1,5 +1,5 @@
 "use client";
-// ARFAPOS Orders Management card and chart layouts, beside the table (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md).
+// ARFAPOS Orders Management card and chart layouts, beside the table (docs/FLOWS.md).
 import type { OrderSummary, OrdersSummary, Rider } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/dates";

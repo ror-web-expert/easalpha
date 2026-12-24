@@ -1,5 +1,5 @@
 "use client";
-// Deduction Health to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): checks that sales take stock out the
+// Deduction Health to the ARFAPOS spec (docs/FLOWS.md): checks that sales take stock out the
 // way they should. Cards Orders | Completed | Orders needing a look; filters Date | Check an order by number; tabs
 // Problems, Audit (every order), Unit check; buttons Check again | Advanced tester | Run now | Check | Why? | Retry
 // deduction; problem list ORDER | TYPE | TIME | AMOUNT | actions. EasAlpha's safety-net card and status buckets stay.

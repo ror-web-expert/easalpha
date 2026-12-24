@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# Owner's ask of 8 Dec 2026 (docs/WAITER-ORDERS-PLAN-2026-12.md): one till, many waiters. The till picks the waiter
+# Owner's ask of 8 Dec 2026 (docs/FLOWS.md): one till, many waiters. The till picks the waiter
 # (SPEC Order Taker) on each order; the order carries them to the kitchen ticket, the Orders screen, the receipt and
 # the Order Takers report, and a type the owner marked refuses to go without one.
 RSpec.describe "Waiter (Order Taker) on every order", type: :request do

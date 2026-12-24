@@ -1,5 +1,5 @@
 "use client";
-// Waste & Adjustments to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): stock thrown away, corrected or
+// Waste & Adjustments to the ARFAPOS spec (docs/FLOWS.md): stock thrown away, corrected or
 // found by counts. Cards Waste | Adjusted down | Adjusted up | Entries; filters Date | Section | Kind | Search; tabs
 // Entries, By reason, By item; buttons Refresh | CSV. The spec saw no entries, so the table headings are EasAlpha's.
 import { useState } from "react";

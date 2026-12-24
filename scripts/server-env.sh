@@ -11,7 +11,7 @@
 #
 # Keep the file (a password manager is the right place): it is the only copy of these secrets off the server.
 # Restoring the old server's data with its old .env instead? Use that file and only change COMPOSE_FILE.
-# Afterwards, by hand in the file: SMTP_* (mail), PADDLE_WEBHOOK_SECRET, SENTRY_DSN, ANALYTICS_ID (docs/DEPLOY.md).
+# Afterwards, by hand in the file: SMTP_* (mail), PADDLE_WEBHOOK_SECRET, SENTRY_DSN, ANALYTICS_ID (docs/OPERATIONS.md).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

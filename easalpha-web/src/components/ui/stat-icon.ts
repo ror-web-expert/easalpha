@@ -57,7 +57,7 @@ const RULES: [RegExp, LucideIcon, StatTone][] = [
   [/^open$/i, Hourglass, "warning"],
   [/completion rate/i, Gauge, "success"],
   [/sessions$/i, Clock, "info"],
-  // ARFAPOS report tiles (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md)
+  // ARFAPOS report tiles (docs/FLOWS.md)
   [/net impact/i, Scale, "primary"],
   [/most active/i, Flame, "info"],
   [/complimentary/i, Gift, "neutral"],

@@ -132,7 +132,7 @@ function SellScreen() {
   const deliveryAddress = useDeliveryAddress({ onChooseCustomer: () => setCustomerOpen(true), currency });
   const perms = session?.permissions;
   const staffType = session?.membership?.staff_type;
-  // Settings, Point of Sale, Order Taker (docs/WAITER-ORDERS-PLAN-2026-12.md): one till, many waiters. The till picks
+  // Settings, Point of Sale, Order Taker (docs/FLOWS.md): one till, many waiters. The till picks
   // the waiter who took the order; a type the owner marked goes nowhere without one. The picker lists the branch's
   // active order takers from the till's own staff list, so it works offline.
   const staff = useStaffStore((s) => s.staff);
@@ -291,7 +291,7 @@ function SellScreen() {
     patch({ customer: c, ...afterCustomerChange(cart, c.id) });
     if (cart.order_type === "delivery" && (addressId || (!typedAddress(cart) && (!same || !cart.address_id)))) void deliveryAddress.forCustomer(c, addressId ?? (same ? cart.address_id : null));
   };
-  // Simple mode (docs/simple-mode/screens): the whole till swaps to the screen designs - the menu page, the
+  // Simple mode (docs/FLOWS.md): the whole till swaps to the screen designs - the menu page, the
   // choose-size page, the payment page and the confirmation page are full screens of their own, never popups.
   const simple = settingBool(settings ?? {}, "pos.simple_mode", false);
   // Simple mode's tile reads "Unpaid, pay later" (04-payment.html) and always keeps the order open.
@@ -478,7 +478,7 @@ function SellScreen() {
     if (!res.ok) toastPrintFailed("Could not print", res);
   };
   /**
-   * Simple mode phase 3 (docs/simple-mode): the waiter's order slip prints by itself when an order is placed, and an
+   * Simple mode phase 3 (docs/FLOWS.md): the waiter's order slip prints by itself when an order is placed, and an
    * add-on slip, with only the new items and the same token, when items are added to a running order. Gated by the
    * kitchen_ticket_print setting and a reachable printer, like the receipt; a failed print never blocks the order.
    */
@@ -780,7 +780,7 @@ function SellScreen() {
   const detailPane = selOrder ? (
     <OrderDetail order={selOrder} actions={orderActions} onBack={() => setSelOrder(null)} onAddItems={(o) => void addItemsTo(o)} onTakePayment={openQuickPay} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} palette={palette} />
   ) : null;
-  // Simple mode (docs/simple-mode/screens/02..05): the New-order page with the big photo menu, and over it the
+  // Simple mode (docs/FLOWS.md/02..05): the New-order page with the big photo menu, and over it the
   // choose-size page, the payment page and the ORDER CONFIRMED page - full screens, never popups.
   if (simple) {
     return (

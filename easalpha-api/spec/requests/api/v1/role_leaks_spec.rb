@@ -3,7 +3,7 @@ require Rails.root.join("db/migrate/20261107100000_correct_role_permission_leaks
 
 # QA of 6 Nov 2026, P2: the default Manager held payroll through the SPEC code PAYROLL, and the default Cashier sent a
 # campaign, because Permission.expand ticked every SPEC code a role's EasAlpha codes cover and customers.manage covers
-# MARKETING_CAMPAIGN. A role never gains what docs/01-features.md section 10 keeps from it.
+# MARKETING_CAMPAIGN. A role never gains what docs/FLOWS.md section 10 keeps from it.
 RSpec.describe "Roles never gain what they were meant to lack", type: :request do
   let!(:owner) { signup_business }
   let(:biz) { owner.business }

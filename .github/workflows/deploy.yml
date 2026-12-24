@@ -1,5 +1,5 @@
 # Deploy to the production server (ubuntu-host: an office VM behind NAT, reached over Tailscale; the site comes in
-# through a Cloudflare Tunnel). Short reference: DEPLOY.md; the whole runbook: docs/DEPLOY.md.
+# through a Cloudflare Tunnel). Short reference: DEPLOY.md; the whole runbook: docs/OPERATIONS.md.
 #
 # When it runs:
 #   - After every successful image build: images.yml calls it, so a push to main goes ci (tests) -> images (build,

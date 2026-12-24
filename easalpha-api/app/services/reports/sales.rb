@@ -69,7 +69,7 @@ module Reports
                             voids: all.where(status: "voided").joins(:voids).where(voids: { by_membership_id: mid }).count } }.sort_by { |r| -r[:revenue_minor] }
     end
 
-    # SPEC Order Takers, "orders punched per order taker". Since 8 Dec 2026 (docs/WAITER-ORDERS-PLAN-2026-12.md, D3) an
+    # SPEC Order Takers, "orders punched per order taker". Since 8 Dec 2026 (docs/FLOWS.md, D3) an
     # order is credited to the waiter the till picked on it, else to who punched it, so one cashier punching for the whole
     # floor no longer takes every sale. Sales by the one revenue rule; items are the sold lines; open bills are the
     # period's open orders and what is still due on them (the money a waiter has yet to bring to the till); voids too.

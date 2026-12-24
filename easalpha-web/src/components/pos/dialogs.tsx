@@ -17,7 +17,7 @@ import { CustomerSearch } from "./customer-search";
 import { ReceivePaymentDialog } from "./receive-payment";
 import { avatarTint, initials } from "./simple-chrome";
 
-/** The big orange button of the simple till (docs/simple-mode/tokens.css): one clear next step. */
+/** The big orange button of the simple till (docs/FLOWS.md): one clear next step. */
 const CTA = "flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl bg-cta px-4 text-base font-bold text-white transition hover:brightness-110 disabled:opacity-50";
 /** A soft tile for a second choice: tinted icon chip, label, and a line under it. */
 function ChoiceTile({ icon, tint, label, sub, onClick }: { icon: React.ReactNode; tint: string; label: string; sub?: string; onClick: () => void }) {
@@ -159,7 +159,7 @@ export function TablePicker({ open, onClose, tables, current, onPick, onRefresh 
 }
 
 /**
- * The waiter who took the order (docs/WAITER-ORDERS-PLAN-2026-12.md): the branch's active order takers as tiles, the
+ * The waiter who took the order (docs/FLOWS.md): the branch's active order takers as tiles, the
  * recently picked first, with a search for a long list. "No waiter" only when the order type does not need one.
  */
 export function WaiterPicker({ open, onClose, options, current, allowNone, onPick, onRefresh }: { open: boolean; onClose: () => void; options: OrderTakerOption[]; current: string | null; allowNone: boolean; onPick: (w: OrderTakerOption | null) => void; onRefresh?: () => void }) {

@@ -1,5 +1,5 @@
 module Reports
-  # The ARFAPOS report catalogue (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md, Reports): one method per report, returning
+  # The ARFAPOS report catalogue (docs/FLOWS.md, Reports): one method per report, returning
   # exactly the cards, charts and tables the spec lists. Every figure is by business day and follows Reports::Revenue
   # (sales on their day, refunds on theirs); money in minor units. Lists are capped so a busy month stays quick.
   module Arfapos

@@ -1,5 +1,5 @@
 "use client";
-// Simple mode chrome (docs/simple-mode/screens): every simple-mode screen is a full page with its own navy header,
+// Simple mode chrome (docs/FLOWS.md): every simple-mode screen is a full page with its own navy header,
 // never a popup. The Home screen carries the identity bar with the clock; every other screen carries a back button,
 // a title and its own actions, exactly as the screen designs lay them out.
 import { useEffect, useMemo, useState } from "react";
@@ -14,7 +14,7 @@ import { ORDER_TYPE_LABELS } from "@/lib/pos-rules";
 import type { OrderType } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-/** Soft badge pairs from docs/simple-mode/tokens.css: which colour means what. */
+/** Soft badge pairs from docs/FLOWS.md: which colour means what. */
 export const TYPE_BADGE: Record<string, string> = {
   walk_in: "bg-orange-100 text-orange-800",
   dine_in: "bg-blue-100 text-blue-800",

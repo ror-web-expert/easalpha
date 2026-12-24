@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NAV } from "./nav";
 
-// The sidebar follows docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md: the 16 spec groups in the owner's order, spec titles first in
+// The sidebar follows docs/FLOWS.md: the 16 spec groups in the owner's order, spec titles first in
 // each group, then the EasAlpha extras; Canteen (an extra group) before Settings.
 describe("SPEC sidebar", () => {
   it("has the 16 spec groups in the owner's order, plus Canteen before Settings", () => {

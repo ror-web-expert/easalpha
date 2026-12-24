@@ -15,7 +15,7 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { SimpleHomeHeader, SimplePill, statusBadge, typeBadgeClass, typeLabel } from "@/components/pos/simple-chrome";
 
-// Simple mode Home (docs/simple-mode/screens/01-home.html): after the PIN the cashier lands here. One big New Order
+// Simple mode Home (docs/FLOWS.md/01-home.html): after the PIN the cashier lands here. One big New Order
 // tile (F1), the day's active orders as a table, and the quick actions. Off-switch or classic mode: /pos.
 //
 // Changed at the owner's request, 22 Dec 2026: the table shows five orders and scrolls for the rest; the quick actions

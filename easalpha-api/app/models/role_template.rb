@@ -1,7 +1,7 @@
 # The seven default roles, created for every new business. The owner can copy and edit them.
 module RoleTemplate
   ALL_CODES = Permission.grantable_codes
-  # docs/01-features.md section 10: a Manager has no payroll, settings or billing.
+  # docs/FLOWS.md section 10: a Manager has no payroll, settings or billing.
   MANAGER_LACKS = %w[payroll.manage billing.manage settings.manage].freeze
 
   # Every grantable code but `lacking`, and but the SPEC codes that would bring any of it back: PAYROLL implies

@@ -22,7 +22,7 @@ export function ReceiptDialog({ receipt, change, onClose, onNew, offline }: { re
   const router = useRouter();
   const settings = useCatalogStore((s) => s.catalog?.business.settings);
   const branding = receiptSettings(settings, receipt);
-  // Simple mode phase 5 (docs/simple-mode/screens/05-order-confirmed.html): the big token number and its buttons.
+  // Simple mode phase 5 (docs/FLOWS.md/05-order-confirmed.html): the big token number and its buttons.
   const simple = settingBool((settings ?? {}) as never, "pos.simple_mode", false);
   const printSlip = async () => {
     if (!receipt) return;

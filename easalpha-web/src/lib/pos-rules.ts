@@ -31,7 +31,7 @@ export function customerRequired(settings: Settings, orderType: OrderType): bool
   return settingBool(settings, `pos.customer_required.${orderType}`, false);
 }
 
-/** Settings, Point of Sale, Order Taker (docs/WAITER-ORDERS-PLAN-2026-12.md): the type needs the waiter who took it. */
+/** Settings, Point of Sale, Order Taker (docs/FLOWS.md): the type needs the waiter who took it. */
 export const ORDER_TYPE_LABELS: Record<OrderType, string> = { dine_in: "Dine-in", takeaway: "Takeaway", delivery: "Delivery", walk_in: "Walk-in" };
 
 export function orderTakerRequired(settings: Settings, orderType: OrderType): boolean {

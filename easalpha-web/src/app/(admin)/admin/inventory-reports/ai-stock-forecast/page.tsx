@@ -1,5 +1,5 @@
 "use client";
-// AI Stock Forecast to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): purchasing recommendations from sales
+// AI Stock Forecast to the ARFAPOS spec (docs/FLOWS.md): purchasing recommendations from sales
 // history. Filters Date Range | Location | Forecast For (1, 3, 7, 14, 30 days) | Budget Rule (optional); button Run
 // Forecast. The results table and cards are EasAlpha's own (the spec did not run it).
 import { useState } from "react";

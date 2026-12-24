@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The ledger and money-path items of the 6 Nov 2026 review (docs/REVIEW-2026-11-06.md): expected cash from the drawer
+# The ledger and money-path items of the 6 Nov 2026 review (docs/PLAN.md): expected cash from the drawer
 # ledger, offline khata over the limit, refunds and late payments dated to the day the money moved, dated collections,
 # the day lock on every money entry, drawer drops and payouts, expense voids, automatic vouchers, refund status, the
 # customer's order count and the payment id scoped to its order.

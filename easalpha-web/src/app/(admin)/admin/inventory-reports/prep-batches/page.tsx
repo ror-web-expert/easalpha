@@ -1,5 +1,5 @@
 "use client";
-// Prep Batches to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): what the kitchen made against what each
+// Prep Batches to the ARFAPOS spec (docs/FLOWS.md): what the kitchen made against what each
 // recipe says one batch makes. Filters Date (Last 7 Days) | Recipe; tabs By recipe, All batches; buttons Refresh | CSV.
 import { useState } from "react";
 import Link from "next/link";

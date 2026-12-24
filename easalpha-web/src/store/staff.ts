@@ -1,5 +1,5 @@
 "use client";
-// The branch's staff as the till knows them, for the waiter picker (docs/WAITER-ORDERS-PLAN-2026-12.md). The sync pull
+// The branch's staff as the till knows them, for the waiter picker (docs/FLOWS.md). The sync pull
 // sends every member of the branch (sync/changes.rb staff_payload) and the till keeps the list in its database, so the
 // picker works with no internet; online, opening the picker asks GET /staff for the active order takers as well, so a
 // till that downloaded its catalogue a moment ago is not waiting for the first pull.

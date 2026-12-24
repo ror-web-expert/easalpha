@@ -1,5 +1,5 @@
 "use client";
-// Stock Ledger to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): every stock movement with who and which
+// Stock Ledger to the ARFAPOS spec (docs/FLOWS.md): every stock movement with who and which
 // document. Cards Movements | Sales value; filters Date | Section | Item | Who | Document no | Search | chips | Show
 // transfers once; buttons Refresh | CSV (all rows) | PDF; ledger DATE | SECTION | ITEM | TYPE | QUANTITY |
 // BEFORE > AFTER | COST | DOCUMENT | WHO | REASON / DISH / NOTE.

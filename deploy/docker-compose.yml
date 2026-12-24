@@ -32,7 +32,7 @@ services:
     restart: unless-stopped
     # bin/start: migrations, seeds and the Row-Level Security policies, then Puma (as the easalpha_app role when
     # EASALPHA_APP_DB_PASSWORD is set, so the policies apply; a superuser ignores them). Unset, every start prints a
-    # WARNING and /api/v1/health answers "rls": false (docs/DEPLOY.md, "Row-Level Security").
+    # WARNING and /api/v1/health answers "rls": false (docs/OPERATIONS.md, "Row-Level Security").
     command: bin/start api
     environment: &api_env
       RAILS_ENV: production
@@ -92,7 +92,7 @@ services:
         NEXT_PUBLIC_CABLE_URL: ${API_PUBLIC_URL}/cable
     environment:
       # Cookieless analytics on the public site, served to the browser by /api/analytics: ANALYTICS_PROVIDER=umami with the website id
-      # in ANALYTICS_ID, or plausible with the site domain. Empty means no tracker is loaded. See docs/DEPLOY.md.
+      # in ANALYTICS_ID, or plausible with the site domain. Empty means no tracker is loaded. See docs/OPERATIONS.md.
       ANALYTICS_PROVIDER: ${ANALYTICS_PROVIDER:-}
       ANALYTICS_ID: ${ANALYTICS_ID:-}
       ANALYTICS_SRC: ${ANALYTICS_SRC:-}
@@ -114,8 +114,8 @@ services:
     volumes: ["wasessions:/app/sessions"]
 
   # Nightly backup of the database, uploads and linked WhatsApp phones into ./backups (BACKUP_DIR), kept BACKUP_KEEP_DAYS.
-  # One-off: docker compose run --rm backup now. Restore steps: docs/DEPLOY.md. Copy the folder off the server with the
-  # host cron in docs/DEPLOY.md ("Backup"): a backup on the same disk is only half a backup, and the shared server took
+  # One-off: docker compose run --rm backup now. Restore steps: docs/OPERATIONS.md. Copy the folder off the server with the
+  # host cron in docs/OPERATIONS.md ("Backup"): a backup on the same disk is only half a backup, and the shared server took
   # its backups down with it in Nov 2026. BACKUP_COPY_CMD runs in this postgres:16 container, which has no rclone,
   # rsync, ssh or curl, so it cannot do that copy.
   backup:

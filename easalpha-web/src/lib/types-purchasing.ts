@@ -1,4 +1,4 @@
-// ARFAPOS Purchasing and Suppliers pages (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md, 24 Dec 2026). Shapes from the
+// ARFAPOS Purchasing and Suppliers pages (docs/FLOWS.md, 24 Dec 2026). Shapes from the
 // purchase_returns#summary, supplier_ledger#index and suppliers#all_payments responses.
 import type { ID, SupplierLedgerLine, SupplierPaymentRow } from "@/lib/types";
 

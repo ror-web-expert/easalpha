@@ -3,7 +3,7 @@ module Reports
   module Commissions
     module_function
 
-    # order_taker: the waiter picked on the till, else who punched (Revenue :order_taker, docs/WAITER-ORDERS-PLAN D3);
+    # order_taker: the waiter picked on the till, else who punched (Revenue :order_taker, docs/FLOWS.md D3);
     # waiter: strictly the waiter field, so a rule for waiters never pays a cashier who punched without picking one.
     ROLES = { "order_taker" => :order_taker, "waiter" => :waiter_membership_id, "cashier" => :completed_by_membership_id, "rider" => :rider_id }.freeze
     READERS = { order_taker: :order_taker_membership_id }.freeze

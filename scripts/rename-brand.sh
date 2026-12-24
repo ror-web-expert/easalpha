@@ -3,7 +3,7 @@
 # servio -> easalpha), then the folders servio-api, servio-web, servio-desktop, servio-whatsapp and lib/servio.
 # Skipped: docs/archive (history), screenshots, binaries, and the workspace path "company-servio".
 # Reversible: the tag "pre-rename" marks the state before; `git checkout pre-rename -- . && git clean -fd` undoes it.
-# Afterwards (see docs/DEPLOY.md and the PR notes): rename the local dev databases, rebuild images, re-create ~/easalpha on the server.
+# Afterwards (see docs/OPERATIONS.md and the PR notes): rename the local dev databases, rebuild images, re-create ~/easalpha on the server.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [ -n "$(git status --porcelain | grep -v rename-brand.sh)" ]; then

@@ -1,6 +1,6 @@
 # Deploying EasAlpha: the short version
 
-The whole runbook (moving servers, backups, restore, daily operations) is [docs/DEPLOY.md](docs/DEPLOY.md).
+The whole runbook (moving servers, backups, restore, daily operations) is [docs/OPERATIONS.md](docs/OPERATIONS.md).
 
 ## How a change reaches easalpha.com
 

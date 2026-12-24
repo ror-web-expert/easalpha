@@ -1,6 +1,6 @@
 "use client";
 // SPEC Rider Reports (Riders group) and Delivery Riders (Reports group) are the same report in two places: delivery
-// performance, fees and rider efficiency over a period (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md), with EasAlpha's pay,
+// performance, fees and rider efficiency over a period (docs/FLOWS.md), with EasAlpha's pay,
 // cash-collected and float figures underneath.
 import { useState } from "react";
 import Link from "next/link";

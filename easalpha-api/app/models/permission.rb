@@ -1,6 +1,6 @@
 # Permission registry: the only source of valid codes.
 #
-# Two families live here. SPEC codes (UPPER_SNAKE, from docs/SPEC.md "The permission set") carry a module, a surface
+# Two families live here. SPEC codes (UPPER_SNAKE, from docs/FLOWS.md "The permission set") carry a module, a surface
 # (software = desktop POS, app = tablet, both) and a restriction flag. EasAlpha codes (dotted) are the earlier set that
 # the controllers check. Each SPEC code lists the EasAlpha codes it implies, so granting a SPEC code keeps every existing
 # check working; the reverse holds when all of a SPEC code's implied EasAlpha codes are granted.

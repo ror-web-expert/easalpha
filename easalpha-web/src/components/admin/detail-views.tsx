@@ -1,5 +1,5 @@
 "use client";
-// ARFAPOS "Detail views" (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md, 24 Dec 2026): the drawers and popups that open from a
+// ARFAPOS "Detail views" (docs/FLOWS.md, 24 Dec 2026): the drawers and popups that open from a
 // list row. Each one shows the spec's header, cards, tabs and CAPS table headings over EasAlpha's own data and colours.
 import { useMemo, useState } from "react";
 import Link from "next/link";

@@ -6,7 +6,7 @@
 #   DEPLOY_HOST=<server ip> scripts/github-setup.sh  # other defaults below; override with env vars, e.g. REPO=myorg/easalpha
 #
 # Moving to a new server is the same command with the new address: it points the secrets at it, installs the deploy key
-# there and checks it (docs/DEPLOY.md, "Moving to a new server"). Running it again changes nothing else.
+# there and checks it (docs/OPERATIONS.md, "Moving to a new server"). Running it again changes nothing else.
 #
 # Secrets set:   DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS, DEPLOY_PATH, DEPLOY_DOWNLOADS_PATH, and
 #                TS_OAUTH_CLIENT_ID and TS_OAUTH_SECRET when given (a server only the tailnet reaches: the deploy joins it

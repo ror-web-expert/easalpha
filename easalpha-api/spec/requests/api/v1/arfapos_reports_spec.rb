@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# The ARFAPOS report catalogue (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): every report answers for a period, by business
+# The ARFAPOS report catalogue (docs/FLOWS.md): every report answers for a period, by business
 # day, and the totals agree with the orders placed.
 RSpec.describe "ARFAPOS reports", type: :request do
   let!(:owner) { signup_business }

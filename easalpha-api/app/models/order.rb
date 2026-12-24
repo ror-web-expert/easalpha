@@ -52,7 +52,7 @@ class Order < ApplicationRecord
   # A refunded or voided order owes nothing: its reprint never reads BALANCE DUE (QA T8).
   def due_minor = status.in?(%w[voided refunded]) ? 0 : [ total_minor - paid_minor, 0 ].max
   def label = serial ? "##{serial}" : (till_serial || "draft")
-  # Who the sale is credited to in the Order Takers report and the order-taker commission (docs/WAITER-ORDERS-PLAN,
+  # Who the sale is credited to in the Order Takers report and the order-taker commission (docs/FLOWS.md,
   # D3): the waiter picked on the till when there is one, else whoever punched the order.
   def order_taker_membership_id = waiter_membership_id || taken_by_membership_id
   def waiter_name = waiter&.user&.name

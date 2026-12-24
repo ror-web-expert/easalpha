@@ -1,4 +1,4 @@
-// ARFAPOS Inventory pages (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md, 24 Dec 2026): fields the stock endpoints grew for them.
+// ARFAPOS Inventory pages (docs/FLOWS.md, 24 Dec 2026): fields the stock endpoints grew for them.
 import type { StockLevelRow, StockLevelsReport } from "@/lib/types";
 
 /** A Stock in Hand row with the newest ledger entry per item (SPEC "LAST CHANGE"). */

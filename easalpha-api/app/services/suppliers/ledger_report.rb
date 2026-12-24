@@ -1,5 +1,5 @@
 module Suppliers
-  # ARFAPOS Supplier Ledger (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): every supplier's transactions in one list with
+  # ARFAPOS Supplier Ledger (docs/FLOWS.md): every supplier's transactions in one list with
   # the cards Total Opening Balance, Total Purchases, Total Payments and Net Balance. Lines come from Ledger.entries
   # so each keeps its own supplier's running balance; the type and date filters narrow what is listed and what the
   # purchase and payment cards add up, the opening and net balances are the suppliers' standing figures.

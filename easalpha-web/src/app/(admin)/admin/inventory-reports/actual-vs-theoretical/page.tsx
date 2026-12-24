@@ -1,5 +1,5 @@
 "use client";
-// Actual vs Theoretical to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): recipe usage compared with
+// Actual vs Theoretical to the ARFAPOS spec (docs/FLOWS.md): recipe usage compared with
 // physical stock counts. Filters Date | Section | Search; buttons Refresh | CSV | Count items | See what sales used.
 // The spec saw no counts, so the table is EasAlpha's own.
 import { useState } from "react";

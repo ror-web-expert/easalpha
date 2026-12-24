@@ -1,6 +1,6 @@
 require "rails_helper"
 
-# ARFAPOS Inventory Reports (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): daily sheet, ledger, consumption, waste,
+# ARFAPOS Inventory Reports (docs/FLOWS.md): daily sheet, ledger, consumption, waste,
 # valuation, prep batches and the deduction summary, each with its cards computed on the server.
 RSpec.describe "Inventory reports", type: :request do
   let!(:owner) { signup_business }

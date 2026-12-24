@@ -22,7 +22,7 @@ import { avatarTint, initials } from "./simple-chrome";
  * With no internet (or when the server cannot be reached) it searches the customers saved on this till instead, by the
  * same rules (offline-customers.ts), so a canteen or hostel till can still find a student and put the sale on khata.
  */
-export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact, simple }: { onPick: (c: Customer) => void; onAddNew?: (query: string) => void; autoFocus?: boolean; className?: string; /** Inside the cart - no hint or recent list, shorter results. */ compact?: boolean; /** Simple mode (docs/simple-mode/screens/08-customer-in-cart.html): the Customer labelled box, MATCHES, Due badges and the dashed Add new customer. */ simple?: boolean }) {
+export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact, simple }: { onPick: (c: Customer) => void; onAddNew?: (query: string) => void; autoFocus?: boolean; className?: string; /** Inside the cart - no hint or recent list, shorter results. */ compact?: boolean; /** Simple mode (docs/FLOWS.md/08-customer-in-cart.html): the Customer labelled box, MATCHES, Due badges and the dashed Add new customer. */ simple?: boolean }) {
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
   // The text Enter was pressed on before its results arrived.

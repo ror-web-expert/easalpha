@@ -1,5 +1,5 @@
 "use client";
-// ARFAPOS spec "Menus" (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): one card per menu with its name, a Hidden online badge,
+// ARFAPOS spec "Menus" (docs/FLOWS.md): one card per menu with its name, a Hidden online badge,
 // the created date and the category count; Add Menu | Edit | Delete | Show on website & app toggle.
 import { useState } from "react";
 import { UtensilsCrossed, Plus, Pencil, Trash2, LayoutGrid, CalendarDays } from "lucide-react";

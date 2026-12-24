@@ -290,7 +290,7 @@ describe("a waiter's Pay (roles QA, 6 Nov 2026)", () => {
   });
 });
 
-describe("the waiter on an order (docs/WAITER-ORDERS-PLAN-2026-12.md)", () => {
+describe("the waiter on an order (docs/FLOWS.md)", () => {
   it("refuses to open the payment screen on a takeaway without a waiter when the setting is on, and the picker fixes it", async () => {
     h.catalog.business.settings = { "pos.order_taker.required.takeaway": true };
     render(<PosPage />);

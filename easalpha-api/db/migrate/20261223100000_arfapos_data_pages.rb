@@ -1,4 +1,4 @@
-# ARFAPOS admin spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md), data pages phase: selling areas (counters with their own
+# ARFAPOS admin spec (docs/FLOWS.md), data pages phase: selling areas (counters with their own
 # categories and staff, a till belongs to one), purchasers (the people who buy, named on each purchase order) and
 # membership cards (card types with an automatic discount at the till, cards held by customers).
 class ArfaposDataPages < ActiveRecord::Migration[8.0]

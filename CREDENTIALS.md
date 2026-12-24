@@ -1,6 +1,6 @@
 # EasAlpha: local logins and URLs
 
-Demo data for local testing only. Updated 11 Oct 2026. These are the base seed values (`db:seed`). After `bin/rails demo:rich` or `scripts/dev-up.sh` the extra devices and PINs (kitchen 3333, rider 2222, one-use pairing codes) are listed in `docs/TESTING-GUIDE.md`.
+Demo data for local testing only. Updated 11 Oct 2026. These are the base seed values (`db:seed`). After `bin/rails demo:rich` or `scripts/dev-up.sh` the extra devices and PINs (kitchen 3333, rider 2222, one-use pairing codes) are listed in `docs/OPERATIONS.md`.
 
 ## URLs
 

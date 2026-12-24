@@ -1,5 +1,5 @@
 module InventoryReports
-  # Stock Ledger to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): every movement with the document it came
+  # Stock Ledger to the ARFAPOS spec (docs/FLOWS.md): every movement with the document it came
   # from, the staff member who moved it and the dish a sale deducted for. Filters are the spec's chips.
   module Ledger
     module_function

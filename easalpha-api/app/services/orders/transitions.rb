@@ -288,7 +288,7 @@ module Orders
       raise Api::Errors::Unprocessable.new("customer.required", "A customer must be selected on #{order.order_type.tr('_', '-')} orders") if required
     end
 
-    # Settings, Point of Sale, Order Taker (docs/WAITER-ORDERS-PLAN-2026-12.md): a till order of a type the owner marked
+    # Settings, Point of Sale, Order Taker (docs/FLOWS.md): a till order of a type the owner marked
     # goes nowhere without its waiter. Guest orders (QR, website, aggregators) have no waiter to pick; the cashier may
     # add one when accepting. Checked here, so an order queued offline without one is refused at push, as a customer is.
     def require_order_taker!(order)

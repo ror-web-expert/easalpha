@@ -52,7 +52,7 @@ interface Props {
   cart: Cart; currency?: string; settings?: Record<string, unknown>;
   onQty: (key: string, q: number) => void; onEditLine: (l: CartLine) => void; onOverride: (l: CartLine) => void; onRemove: (key: string) => void;
   onCustomer: () => void; onTable: () => void; onNotes: () => void; onStaffMeal: () => void;
-  /** The waiter who took the order (F6); waiterRequired marks the button red while none is picked (docs/WAITER-ORDERS-PLAN-2026-12.md). */
+  /** The waiter who took the order (F6); waiterRequired marks the button red while none is picked (docs/FLOWS.md). */
   onWaiter?: () => void; waiterRequired?: boolean;
   onHold: () => void; onSend: () => void; onPay: () => void; onNew: () => void; busy?: boolean; canOverride: boolean; /** The role lacks prices.override: a manager PIN is asked for on save. */ overrideNeedsPin?: boolean; /** Opens the bill preview (review 3.10). */ onPreview?: () => void;
   /** SPEC "Editing a Reopened Order": false hides the remove-line control (DELETE_ORDER_ITEM) or the quantity-decrease control (MODIFY_REOPEN_DECREASE_QTY). */

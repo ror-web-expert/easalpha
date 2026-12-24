@@ -172,7 +172,7 @@ module Demo
     def setup_people!
       @manager = member_for("manager", "Demo Manager") || create_member!("manager", "Demo Manager", "9999")
       @cashier = member_for("cashier", "Demo Cashier") || create_member!("cashier", "Demo Cashier", "1111")
-      # Two waiters (SPEC Order Takers) the till picks on each order (docs/WAITER-ORDERS-PLAN-2026-12.md); the payroll
+      # Two waiters (SPEC Order Takers) the till picks on each order (docs/FLOWS.md); the payroll
       # employees of the same names are the HR side of them.
       @waiters = [ [ "Usman Tariq", "4444" ], [ "Zeeshan Haider", "5555" ] ].map do |name, pin|
         Membership.active.joins(:role, :user).find_by(roles: { system_key: "waiter" }, users: { name: name }) || create_member!("waiter", name, pin)

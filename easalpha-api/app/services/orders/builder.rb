@@ -191,7 +191,7 @@ module Orders
       self
     end
 
-    # The order's story says who moved a sent order from one waiter to another (docs/WAITER-ORDERS-PLAN, D5), and the
+    # The order's story says who moved a sent order from one waiter to another (docs/FLOWS.md, D5), and the
     # table follows, so the floor plan names the waiter now serving it.
     def record_order_taker_change!(from_id)
       to_id = order.waiter_membership_id
@@ -248,7 +248,7 @@ module Orders
       raise Api::Errors::Conflict.new("customer.deactivated", "#{customer.name} is deactivated") if customer.status == "deactivated"
     end
 
-    # The waiter the till picked (docs/WAITER-ORDERS-PLAN-2026-12.md) must be an active member allowed at this branch: a
+    # The waiter the till picked (docs/FLOWS.md) must be an active member allowed at this branch: a
     # till offline for a while may still list someone deactivated since. Who they are is not restricted here (a waiter
     # on a tablet picks themselves); the till's picker lists the branch's order takers.
     def validate_order_taker!

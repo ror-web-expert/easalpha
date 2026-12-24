@@ -15,7 +15,7 @@ export interface NavItem { href: string; label: string; icon: LucideIcon; perms?
 /** flat: items render at the top level with no group header (the SPEC's four standalone screens). */
 export interface NavGroup { label: string; icon: LucideIcon; items: NavItem[]; flat?: boolean }
 
-// The sidebar follows docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md: the 16 spec groups in the owner's order (Dashboard, Products,
+// The sidebar follows docs/FLOWS.md: the 16 spec groups in the owner's order (Dashboard, Products,
 // Orders, Expenses, Inventory, Inventory Reports, Purchasing, Suppliers, Customers, Staff, Finance, Payroll, Reports,
 // Riders, Tables, Settings) with the spec page titles, each spec item before the EasAlpha extras of its group; Canteen,
 // an extra group, sits before Settings. soon = a spec screen not built yet (greyed, no link).

@@ -38,13 +38,13 @@ interface Props {
   onTaxChoice?: (choice: TaxChoiceInput) => Promise<void>;
   /** SPEC discounts: vouchers, loyalty points and redemption options, applied on the server. Online only. */
   onDiscount?: DiscountRunner;
-  /** Simple mode phase 5 (docs/simple-mode/screens/04-payment.html): the Unpaid tile places or completes the order
+  /** Simple mode phase 5 (docs/FLOWS.md/04-payment.html): the Unpaid tile places or completes the order
    *  with nothing paid, as the client's POS does, for roles the direct-unpaid setting allows. */
   onUnpaid?: () => void; unpaidLabel?: string;
   /** Khata without a customer: the cashier searches and attaches the customer here, without leaving payment. Also
    *  fills in the account figures of a customer that came with a saved order. */
   onCustomer?: (c: CartCustomer) => void;
-  /** Simple mode (docs/simple-mode/screens/04-payment.html): the whole screen is a page of its own, not a popup. */
+  /** Simple mode (docs/FLOWS.md/04-payment.html): the whole screen is a page of its own, not a popup. */
   simple?: boolean;
 }
 
@@ -471,7 +471,7 @@ function Section({ id, title, summary, open, onToggle, icon, children }: { id: s
   );
 }
 
-/** The soft tile icon for a payment method, by its kind (docs/simple-mode/screens/04-payment.html). */
+/** The soft tile icon for a payment method, by its kind (docs/FLOWS.md/04-payment.html). */
 export function methodTileIcon(m: PaymentMethod, i: number): { icon: React.ReactNode; tint: string } {
   const wallets = ["bg-teal-100 text-teal-800", "bg-rose-100 text-rose-800"];
   switch (m.kind) {

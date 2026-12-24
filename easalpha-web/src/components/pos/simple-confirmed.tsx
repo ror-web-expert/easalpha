@@ -1,5 +1,5 @@
 "use client";
-// Simple mode phase 5 (docs/simple-mode/screens/05-order-confirmed.html): the full confirmation screen, not a popup.
+// Simple mode phase 5 (docs/FLOWS.md/05-order-confirmed.html): the full confirmation screen, not a popup.
 // The token number fills a navy block so the cashier can read it to the customer across the counter; under it the
 // order's facts, then the five buttons the screen design carries.
 import { useEffect, useId, useRef, useState } from "react";

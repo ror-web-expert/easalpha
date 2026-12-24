@@ -4,7 +4,7 @@
 # It installs Docker Engine and Compose v2 from Docker's own apt repository (not the snap: the old server's snap Docker
 # hid /tmp and kept its data under /var/snap), lets the deploy user run docker, caps container log files, installs
 # rclone for the off-server backup copy, and makes ~/easalpha. Running it again changes nothing. Written 26 Nov 2026
-# for the move to the office VM (docs/DEPLOY.md, "Moving to a new server").
+# for the move to the office VM (docs/OPERATIONS.md, "Moving to a new server").
 set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo: sudo bash $0"; exit 1; }
 DEPLOY_USER="${1:-${SUDO_USER:-}}"

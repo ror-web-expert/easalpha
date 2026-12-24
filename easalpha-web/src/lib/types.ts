@@ -593,7 +593,7 @@ export interface BusinessOverview {
   top_products: ItemRow[]; recent_orders: OrderSummary[]; low_stock: { id: ID; name: string; quantity: string; minimum_qty: string; unit: string | null }[]; pending_payments: OrderSummary[];
 }
 
-/** GET /reports/arfapos/:report (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md, Reports). */
+/** GET /reports/arfapos/:report (docs/FLOWS.md, Reports). */
 export interface ArfaSales { from: string; to: string; cards: { revenue_minor: number; orders: number; customers: number; average_order_minor: number; products_sold: number; deals_sold: number }; by_day: ByDayRow[]; by_hour: ByHourRow[]; by_type: Record<string, number>; by_payment_method: Record<string, number>; top: ItemRow[]; products: ItemRow[]; deals: ItemRow[] }
 export interface ArfaGrandDetail {
   payments_received: { id: ID; date: string; customer: string | null; customer_id: ID | null; method: string | null; note: string | null; amount_minor: number }[];

@@ -1,5 +1,5 @@
 "use client";
-// ARFAPOS "Order Taker Reports" (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md) on the waiter's daily sheet: the till picks the waiter
+// ARFAPOS "Order Taker Reports" (docs/FLOWS.md) on the waiter's daily sheet: the till picks the waiter
 // who took each order, so rows count the waiter's orders whoever rang them up. Defaults to today, the owner's closing question.
 import { useState } from "react";
 import { ClipboardSignature } from "lucide-react";

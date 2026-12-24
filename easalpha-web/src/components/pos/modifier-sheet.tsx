@@ -15,7 +15,7 @@ import { lineAmount } from "@/lib/pricing";
 import type { Cart } from "@/store/cart";
 import { ShoppingCart } from "lucide-react";
 
-interface Props { product: Product | null; deal: Deal | null; catalog: Catalog; orderType: string; onClose: () => void; onAdd: (line: Omit<CartLine, "key">) => void; editing?: CartLine | null; /** Pre-select this variant (Quick Add items name one). */ initialVariantId?: string | null; /** Start on this quantity (a scanned pack or a scale label's weight). */ initialQuantity?: number | null; /** Simple mode (docs/simple-mode/screens/03-choose-size.html): a full page of its own, not a popup. */ simple?: boolean; /** The order so far, for the simple page's side panel. */ cart?: Cart; /** A scanned code opened it (its late Enter is the scanner's). */ openedByScan?: boolean }
+interface Props { product: Product | null; deal: Deal | null; catalog: Catalog; orderType: string; onClose: () => void; onAdd: (line: Omit<CartLine, "key">) => void; editing?: CartLine | null; /** Pre-select this variant (Quick Add items name one). */ initialVariantId?: string | null; /** Start on this quantity (a scanned pack or a scale label's weight). */ initialQuantity?: number | null; /** Simple mode (docs/FLOWS.md/03-choose-size.html): a full page of its own, not a popup. */ simple?: boolean; /** The order so far, for the simple page's side panel. */ cart?: Cart; /** A scanned code opened it (its late Enter is the scanner's). */ openedByScan?: boolean }
 
 /** How long after a scanned character, or after the page opened, an Enter is still the scanner's (as in pos/scanner.tsx). */
 const SCAN_END_MS = 300;

@@ -18,7 +18,7 @@ pnpm start          # compiles TypeScript to dist/ and launches Electron
 pnpm test           # encoder and settings unit tests (node:test)
 ```
 
-The window loads `${webUrl}/setup`: a machine that is already set up is forwarded to its own screen (till, kitchen display, token screen...); a new machine asks the owner or manager to sign in once and choose what it is (see `docs/SETUP.md` section 3). "Set up this device again" in the EasAlpha menu re-runs that choice. `webUrl` defaults to http://localhost:3000 and is read from `settings.json` in the Electron user-data folder (Linux `~/.config/easalpha-desktop/settings.json`, Windows `%APPDATA%\easalpha-desktop\settings.json`). It can be changed from EasAlpha > Printers in the app menu.
+The window loads `${webUrl}/setup`: a machine that is already set up is forwarded to its own screen (till, kitchen display, token screen...); a new machine asks the owner or manager to sign in once and choose what it is (see `docs/OPERATIONS.md` section 3). "Set up this device again" in the EasAlpha menu re-runs that choice. `webUrl` defaults to http://localhost:3000 and is read from `settings.json` in the Electron user-data folder (Linux `~/.config/easalpha-desktop/settings.json`, Windows `%APPDATA%\easalpha-desktop\settings.json`). It can be changed from EasAlpha > Printers in the app menu.
 
 If `pnpm start` prints `bad option: --...` the shell has `ELECTRON_RUN_AS_NODE=1` set (some editor terminals do this); run `env -u ELECTRON_RUN_AS_NODE pnpm start`.
 
@@ -31,7 +31,7 @@ pnpm dist:mac       # macOS .dmg and .zip, Intel and Apple Silicon -> release/ (
 pnpm dist:dir       # unpacked folder only, for a quick check
 ```
 
-Building the Windows installer on Linux needs Wine for the NSIS step; electron-builder prints what is missing. The `desktop` GitHub Actions workflow (`.github/workflows/desktop.yml`) builds all three on every change to this folder and attaches them to a GitHub Release on a `v*` tag; see `docs/SETUP.md` section 3 and 4. The app icon is `build/icon.png` (copied from `easalpha-web/public/icon-512.png`). App id `com.easalpha.pos`, product name "EasAlpha POS".
+Building the Windows installer on Linux needs Wine for the NSIS step; electron-builder prints what is missing. The `desktop` GitHub Actions workflow (`.github/workflows/desktop.yml`) builds all three on every change to this folder and attaches them to a GitHub Release on a `v*` tag; see `docs/OPERATIONS.md` section 3 and 4. The app icon is `build/icon.png` (copied from `easalpha-web/public/icon-512.png`). App id `com.easalpha.pos`, product name "EasAlpha POS".
 
 ## Self-update
 

@@ -187,7 +187,7 @@ export default function ShiftPage() {
   );
 }
 
-/** The waiters' day so far (docs/WAITER-ORDERS-PLAN-2026-12.md): orders taken, settled revenue and the bills still open. */
+/** The waiters' day so far (docs/FLOWS.md): orders taken, settled revenue and the bills still open. */
 function WaitersTodayCard({ rows, currency }: { rows: NonNullable<MyTill["order_takers_today"]>; currency: string | undefined }) {
   return (
     <Card>

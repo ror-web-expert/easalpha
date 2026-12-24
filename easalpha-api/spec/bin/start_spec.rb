@@ -22,7 +22,7 @@ RSpec.describe "bin/start" do
   it "warns loudly in production without the app role's password, and still starts" do
     out, err, status = start("api", { "RAILS_ENV" => "production", "EASALPHA_APP_DB_PASSWORD" => "", "PGUSER" => "postgres" })
     expect(status).to be_success
-    expect(err).to include("WARNING: EASALPHA_APP_DB_PASSWORD is not set", "Row-Level", "\"rls\": false", "docs/DEPLOY.md")
+    expect(err).to include("WARNING: EASALPHA_APP_DB_PASSWORD is not set", "Row-Level", "\"rls\": false", "docs/OPERATIONS.md")
     expect(out.lines.map(&:strip)).to eq([ "rails db:prepare as postgres", "rails db:seed as postgres", "rails db:rls as postgres", "rails server -b 0.0.0.0 -p 3001 as postgres" ])
     _out, err, status = start("jobs", { "RAILS_ENV" => "production", "PGUSER" => "postgres" }.merge("EASALPHA_APP_DB_PASSWORD" => nil))
     expect(status).to be_success

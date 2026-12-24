@@ -391,7 +391,7 @@ describe("paymentReceiptLines", () => {
   });
 });
 
-describe("order and payment slips (Simple mode, docs/simple-mode/screens/07-slips.html)", () => {
+describe("order and payment slips (Simple mode, docs/FLOWS.md/07-slips.html)", () => {
   const texts = (ls: ReturnType<typeof orderSlipLines>) => ls.filter((l) => "text" in l).map((l) => (l as { text: string }).text);
   const items = [
     { quantity: 2, name: "Zinger Burger", notes: "no mayo", modifiers: [{ name: "Extra cheese", price_minor: 5000 }] },

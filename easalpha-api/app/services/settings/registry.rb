@@ -64,7 +64,7 @@ module Settings
       [ "marketing.regular_discounts.enabled", "store", "Regular Discounts", "boolean", true, "Apply recency tier discounts automatically at the till" ],
       [ "marketing.regular_discounts.blocked_customer_ids", "store", "Regular Discounts", "json", [], "Customers who never receive a regular discount" ],
 
-      # Owner's ask of 8 Dec 2026 (docs/WAITER-ORDERS-PLAN-2026-12.md): one till, many waiters. The till picks the waiter
+      # Owner's ask of 8 Dec 2026 (docs/FLOWS.md): one till, many waiters. The till picks the waiter
       # (an Order Taker) on each order; these say which order types refuse to go without one. Off by default, so a
       # business that never asked keeps its flow.
       [ "pos.areas.enabled", "point_of_sale", "Areas", "boolean", false, "Use selling areas: counters with their own categories and staff (Products, Areas)" ],

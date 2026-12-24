@@ -1,7 +1,7 @@
 # Desktop POS installers, built automatically on every change to easalpha-desktop/ and on every v* tag.
 # Linux: AppImage + .deb (ubuntu). Windows: NSIS .exe (windows). macOS: .dmg + .zip for Intel and Apple Silicon (macos).
 # Every run keeps the installers as workflow artifacts for 30 days; a v* tag also attaches them to a GitHub Release.
-# Builds are unsigned: Windows SmartScreen and macOS Gatekeeper warn on first open (see docs/SETUP.md).
+# Builds are unsigned: Windows SmartScreen and macOS Gatekeeper warn on first open (see docs/OPERATIONS.md).
 # After the three builds, the "publish" job (v* tags and manual runs) gathers every installer, writes downloads/manifest.json
 # and uploads the folder to the website server over SSH, so the site's Download page offers the new version with no
 # manual step. Secrets to add once: DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY (private key), DEPLOY_KNOWN_HOSTS (the

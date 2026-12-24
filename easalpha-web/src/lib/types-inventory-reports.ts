@@ -1,4 +1,4 @@
-// Inventory Reports to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): GET /inventory_reports/:report.
+// Inventory Reports to the ARFAPOS spec (docs/FLOWS.md): GET /inventory_reports/:report.
 import type { ID, StockItem, StockLedgerEntry, StockSection } from "@/lib/types";
 
 export interface InvDailySheetRow {

@@ -4,7 +4,7 @@ class MealSession < ApplicationRecord
   belongs_to :branch
   has_many :meal_plans, dependent: :restrict_with_error
   validates :name, presence: true
-  # docs/09-canteen.md: one meal per worker per session, held by the unique index on (worker, day, session) so two
+  # docs/FLOWS.md: one meal per worker per session, held by the unique index on (worker, day, session) so two
   # kiosks serving the same finger at the same second still give one meal. A second meal in a shift is a second session.
   validates :max_claims, inclusion: { in: [ 1 ], message: "must be 1: a worker takes one meal per session; add another session for a second meal in the same shift" }
   scope :active, -> { where(active: true) }

@@ -156,7 +156,7 @@ function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string 
   return lines;
 }
 
-// ---- Order slip (Simple mode phase 3, docs/simple-mode/screens/07-slips.html) ----
+// ---- Order slip (Simple mode phase 3, docs/FLOWS.md/07-slips.html) ----
 export interface SlipItem {
   quantity: number; name: string; notes?: string | null; modifiers: { name: string; price_minor?: number | null }[];
   /** What this line replaces that the kitchen has on paper ("1 Pizza (Small)"): a size or extras changed after it was sent. */
@@ -164,7 +164,7 @@ export interface SlipItem {
 }
 export interface SlipOrder { label?: string | null; order_type: string; table_code?: string | null; waiter_name?: string | null; cashier_name?: string | null; guest_name?: string | null; customer_name?: string | null }
 
-/** "#126" between dashed rules with the order type under it, as every slip in docs/simple-mode/screens/07-slips.html carries. */
+/** "#126" between dashed rules with the order type under it, as every slip in docs/FLOWS.md/07-slips.html carries. */
 function slipTop(businessName: string | null | undefined, title: string, o: Pick<SlipOrder, "label" | "order_type">): PrintLine[] {
   const lines: PrintLine[] = [];
   if (businessName) lines.push(center(businessName.toUpperCase(), { bold: true }));
@@ -190,7 +190,7 @@ function slipFacts(o: SlipOrder, width: number, withCashier: boolean): PrintLine
 }
 
 /**
- * The slip the waiter or kitchen works from (docs/simple-mode/screens/07-slips.html, slips 1 and 2): token number big,
+ * The slip the waiter or kitchen works from (docs/FLOWS.md/07-slips.html, slips 1 and 2): token number big,
  * the order facts, then only quantities and items with their notes - no prices - and an item count. An add-on slip
  * carries the same token and only the items added, marked ADD-ON SLIP, with how many the order now has. Printed by
  * itself on every placed order (setting kitchen_ticket_print).
@@ -225,7 +225,7 @@ export function orderSlipLines(o: SlipOrder, items: SlipItem[], opts: { settings
 }
 
 /**
- * The payment slip (docs/simple-mode/screens/07-slips.html, slip 3): prints when the order is paid and completed.
+ * The payment slip (docs/FLOWS.md/07-slips.html, slip 3): prints when the order is paid and completed.
  * Every item with its amount, add-ons included, the TOTAL, what it was paid by, cash received and change, then PAID.
  */
 export function paymentSlipLines(r: Receipt, opts: { settings?: BusinessSettings | null } = {}): PrintLine[] {

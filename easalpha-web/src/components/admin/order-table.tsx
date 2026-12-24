@@ -1,5 +1,5 @@
 "use client";
-// ARFAPOS Orders Management rows (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): ORDER | CUSTOMER | TYPE | DATE & TIME | PAYMENT |
+// ARFAPOS Orders Management rows (docs/FLOWS.md): ORDER | CUSTOMER | TYPE | DATE & TIME | PAYMENT |
 // STATUS | AMOUNT | ACTIONS. The serial and code share the ORDER cell, source and rider sit under the type, and the
 // method under the payment, so nothing EasAlpha showed is lost. Shared by Orders Management and Pending Orders.
 import { Eye, Trash2 } from "lucide-react";

@@ -58,7 +58,7 @@ export default function PinPage() {
     return () => clearInterval(t);
   }, [waiting]);
 
-  // Simple mode (docs/simple-mode phase 2) reads pos.simple_mode at unlock, so the saved catalog must be in the
+  // Simple mode (docs/FLOWS.md phase 2) reads pos.simple_mode at unlock, so the saved catalog must be in the
   // store before the first PIN goes in; on a freshly paired till there is none saved yet, so fetch it once.
   useEffect(() => {
     void useCatalogStore.getState().loadLocal().then(() => {
@@ -72,7 +72,7 @@ export default function PinPage() {
     resetOfflineTries();
     setPin("");
     setSession(s);
-    // Simple mode (docs/simple-mode phase 2): the cashier lands on Home unless the start screen is set to the menu.
+    // Simple mode (docs/FLOWS.md phase 2): the cashier lands on Home unless the start screen is set to the menu.
     const st = useCatalogStore.getState().catalog?.business.settings as Record<string, unknown> | undefined;
     router.replace(s.app === "kitchen" ? "/kitchen" : tillLanding(st));
   }, [router, setSession]);

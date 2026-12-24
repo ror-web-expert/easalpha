@@ -1,5 +1,5 @@
 "use client";
-// Consumption to the ARFAPOS spec (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): what sales used, net of cancelled and edited
+// Consumption to the ARFAPOS spec (docs/FLOWS.md): what sales used, net of cancelled and edited
 // orders. Cards Cost of sales | Orders | Per order; filters Date | Section | Search; tabs By ingredient, By dish, By
 // section, By day; buttons Refresh | CSV | Check every recipe's units; By ingredient INGREDIENT | SECTION | USED |
 // ORDERS | COST | SHARE.

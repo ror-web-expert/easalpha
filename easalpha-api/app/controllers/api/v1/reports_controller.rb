@@ -43,7 +43,7 @@ module Api
       def categories = render(json: { from: @from, to: @to, data: report.categories })
       def cashiers = render(json: { from: @from, to: @to, data: report.cashiers })
       def order_takers = render(json: { from: @from, to: @to, data: report.order_takers })
-      # GET /reports/order_takers/daily  one row per waiter and business day (docs/WAITER-ORDERS-PLAN-2026-12.md)
+      # GET /reports/order_takers/daily  one row per waiter and business day (docs/FLOWS.md)
       def order_takers_daily = render(json: { from: @from, to: @to, data: report.order_takers_daily })
       def voids = render(json: report.voids.merge(from: @from, to: @to))
       def discounts = render(json: report.discounts.merge(from: @from, to: @to))
@@ -74,7 +74,7 @@ module Api
       end
       def riders = render(json: Reports::Riders.run(branch: current_branch, from: @from, to: @to))
 
-      # ARFAPOS report catalogue (docs/ARFAPOS-ADMIN-SPEC-2026-12-23.md): GET /reports/arfapos/:report
+      # ARFAPOS report catalogue (docs/FLOWS.md): GET /reports/arfapos/:report
       ARFAPOS = %w[sales grand_detail financial products categories order_takers cashiers cashier_till_extras customer_ledger operations order_changes riders vouchers loyalty regular_discounts].freeze
       # Fixed name -> method table so the URL never picks a method by reflection (brakeman: Dangerous Send).
       ARFAPOS_CALLS = (ARFAPOS + %w[calendar_extras calendar_day order_taker_daily]).to_h { |n| [ n, Reports::Arfapos.method(n) ] }.freeze

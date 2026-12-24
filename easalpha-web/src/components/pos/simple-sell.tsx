@@ -1,5 +1,5 @@
 "use client";
-// Simple mode's New order screen (docs/simple-mode/screens/02-menu-and-cart.html and 08-customer-in-cart.html):
+// Simple mode's New order screen (docs/FLOWS.md/02-menu-and-cart.html and 08-customer-in-cart.html):
 // a full page of its own - navy header with the order-type tabs, the category rail with soft icon tiles, every
 // category on one scrolling page, and the cart on the right with the customer search inside it. No popups.
 import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
