@@ -105,7 +105,7 @@ function DashboardBoard() {
           load, so nobody reads a false Rs 0. */}
       <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {cards ? <SummaryCard label="Total Products" value={cards.total_products} sub="Active in the catalog" icon={Package} tone="info" /> : <SummaryCardSkeleton />}
-        {cards ? <SummaryCard label="Total Revenue" value={formatMoney(cards.total_revenue_minor)} sub={period === "today" && x ? pct(x.change_vs_last_week_percent, cards.total_revenue_minor) : "Completed orders"} icon={Wallet} tone="success" /> : <SummaryCardSkeleton />}
+        {cards ? <SummaryCard size="hero" label="Total Revenue" value={formatMoney(cards.total_revenue_minor)} sub={period === "today" && x ? pct(x.change_vs_last_week_percent, cards.total_revenue_minor) : "Completed orders"} icon={Wallet} tone="success" /> : <SummaryCardSkeleton />}
         {cards ? <SummaryCard label="Incl. Open Orders" value={formatMoney(cards.incl_open_minor)} sub={`Revenue + ${formatMoney(cards.open_minor)} still open`} icon={TrendingUp} tone="success" /> : <SummaryCardSkeleton />}
         {cards ? <SummaryCard label="Total Orders" value={cards.total_orders} sub={cards.cancelled_orders ? `All orders created · ${cards.cancelled_orders} cancelled` : "All orders created"} icon={ReceiptText} tone={cards.cancelled_orders ? "warning" : "primary"} /> : <SummaryCardSkeleton />}
         {cards ? <SummaryCard label="Total Customers" value={cards.total_customers} sub="Registered" icon={Users} tone="primary" /> : <SummaryCardSkeleton />}

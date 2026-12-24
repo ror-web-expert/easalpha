@@ -57,7 +57,7 @@ export function SupplierDrawer({ supplierId, onClose }: { supplierId: string | n
               <THead><tr><TH>DATE</TH><TH>TYPE</TH><TH right>DEBIT</TH><TH right>CREDIT</TH><TH right>BALANCE</TH><TH>REFERENCE</TH></tr></THead>
               <TBody>{entries.length ? entries.map((e, i) => (
                 <TR key={`${e.ref ?? i}-${i}`}>
-                  <TD className="text-fg-secondary">{formatDate(e.business_day ?? e.at)}</TD>
+                  <TD className="whitespace-nowrap text-fg-secondary">{formatDate(e.business_day ?? e.at)}</TD>
                   <TD><Badge variant={e.amount_minor > 0 ? "warning" : "success"}>{e.type ?? titleCase(e.kind)}</Badge></TD>
                   <TD right className={e.amount_minor < 0 ? "text-success" : "text-fg-muted"}>{e.amount_minor < 0 ? formatMoney(-e.amount_minor) : "-"}</TD>
                   <TD right className={e.amount_minor > 0 ? "text-danger" : "text-fg-muted"}>{e.amount_minor > 0 ? formatMoney(e.amount_minor) : "-"}</TD>
@@ -72,7 +72,7 @@ export function SupplierDrawer({ supplierId, onClose }: { supplierId: string | n
               <TBody>{orders.data?.length ? orders.data.map((o) => (
                 <TR key={o.id}>
                   <TD><Link href={`/admin/purchasing/orders/${o.id}`} className="font-mono text-primary hover:underline">{o.label}</Link></TD>
-                  <TD className="text-fg-secondary">{formatDate(o.created_at)}</TD>
+                  <TD className="whitespace-nowrap text-fg-secondary">{formatDate(o.created_at)}</TD>
                   <TD><Badge variant={o.status === "received" ? "success" : o.status === "cancelled" ? "danger" : o.status === "draft" ? "neutral" : "info"}>{titleCase(o.status)}</Badge></TD>
                   <TD right>{o.line_count}</TD>
                   <TD right className="text-fg-muted">-</TD>
@@ -85,7 +85,7 @@ export function SupplierDrawer({ supplierId, onClose }: { supplierId: string | n
               <THead><tr><TH>DATE</TH><TH>REFERENCE</TH><TH>METHOD</TH><TH right>AMOUNT</TH><TH>NOTES</TH></tr></THead>
               <TBody>{payments.data?.length ? payments.data.map((p) => (
                 <TR key={p.id}>
-                  <TD className="text-fg-secondary">{formatDate(p.paid_on)}</TD>
+                  <TD className="whitespace-nowrap text-fg-secondary">{formatDate(p.paid_on)}</TD>
                   <TD className="font-mono text-xs">{p.label}{p.reference ? <span className="ml-1 font-sans text-fg-muted">{p.reference}</span> : null}</TD>
                   <TD>{p.method_code ? titleCase(p.method_code) : "-"}</TD>
                   <TD right className={p.direction === "paid" ? "font-medium text-success" : "font-medium text-danger"}>{p.direction === "paid" ? "" : "-"}{formatMoney(p.amount_minor)}</TD>

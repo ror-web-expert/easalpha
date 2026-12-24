@@ -36,7 +36,7 @@ export default function FinanceDashboardPage() {
       ) : q.isError || !d ? <ErrorState message="Could not load the dashboard" onRetry={() => q.refetch()} /> : (
         <>
           <Cards>
-            <SummaryCard size="large" label="Total Balance (All Accounts)" value={formatMoney(d.total_balance_minor)} sub={`${d.accounts.length} active accounts`} icon={Landmark} tone="primary" />
+            <SummaryCard size="hero" label="Total Balance (All Accounts)" value={formatMoney(d.total_balance_minor)} sub={`${d.accounts.length} active accounts`} icon={Landmark} tone="primary" />
             <SummaryCard size="large" label="Today In" value={formatMoney(d.today_in_minor)} sub={formatDate(d.business_day)} icon={ArrowDownToLine} tone="success" />
             <SummaryCard size="large" label="Today Out" value={formatMoney(d.today_out_minor)} sub={formatDate(d.business_day)} icon={ArrowUpFromLine} tone="danger" />
           </Cards>

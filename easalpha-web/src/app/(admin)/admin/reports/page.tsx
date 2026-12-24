@@ -59,7 +59,7 @@ export default function BusinessOverviewPage() {
       {q.isError ? <ErrorState message="Could not load the overview" onRetry={() => q.refetch()} /> : null}
       {/* Cards counts its children for the column rule, so each card is a direct child. */}
       <Cards>
-        {t ? <SummaryCard label="Today's Revenue" value={formatMoney(t.revenue_minor)} sub={<Change pct={d!.change_vs_yesterday_percent} />} icon={DollarSign} tone="success" /> : <SummaryCardSkeleton />}
+        {t ? <SummaryCard size="hero" label="Today's Revenue" value={formatMoney(t.revenue_minor)} sub={<Change pct={d!.change_vs_yesterday_percent} />} icon={DollarSign} tone="success" /> : <SummaryCardSkeleton />}
         {t ? <SummaryCard label="Today's Orders" value={t.orders} sub={`Yesterday: ${d!.yesterday.orders}`} icon={ShoppingCart} tone="primary" /> : <SummaryCardSkeleton />}
         {t ? <SummaryCard label="Gross Margin" value={t.gross_margin_percent === null ? "-" : `${t.gross_margin_percent}%`} sub={t.gross_profit_minor === null ? "Needs recipe stock costs" : `Gross profit ${formatMoney(t.gross_profit_minor)}`} icon={BarChart3} tone={t.gross_margin_percent !== null && t.gross_margin_percent < 0 ? "danger" : "info"} /> : <SummaryCardSkeleton />}
         {t ? <SummaryCard label="Active Customers" value={t.active_customers} sub={`Total: ${t.total_customers}`} icon={Users} tone="primary" /> : <SummaryCardSkeleton />}
