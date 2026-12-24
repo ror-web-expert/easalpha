@@ -44,12 +44,14 @@
   --text-muted: #5b6b85;
   --heading: #0b1f3a;
   --inverse: #0b1f3a; --inverse-fg: #ffffff; --inverse-primary: #9ec1ff; --inverse-danger: #ffb4ab;
-  --sidebar-text: rgba(255, 255, 255, 0.85); --sidebar-active-bg: #1b3a6b; --sidebar-active: #ffffff;
+  --sidebar-text: rgba(255, 255, 255, 0.85); --sidebar-active-bg: #0f6b66; --sidebar-active: #ffffff;
   /* POS surfaces (review 2.3): top bar, the product area (--bg-page), the cart panel and the product tiles. In light
      mode the panel and tiles are white on the grey page; dark mode below gives each its own level. */
   --pos-bar: #10294d; --pos-panel: #ffffff; --pos-tile: #ffffff; --pos-media-filter: none;
   /* the band on page headers, hero tiles, dialogs and drawers: navy into teal (owner's pick, 24 Dec 2026) */
   --band: linear-gradient(135deg, #0b1f3a, #0f766e);
+  --band-deep: linear-gradient(135deg, #0b1f3a, #0a3a42);   /* public site: the teal end stays dark enough for the orange headings (4.5:1) */
+  --band-v: linear-gradient(180deg, #0b1f3a 0%, #0b1f3a 40%, #0d4f55 100%);   /* the sidebar: navy at the top bar, teal at the foot */
   /* shape and elevation */
   --radius: 8px; --radius-lg: 12px;
   --shadow-card: 0 1px 2px rgba(11, 31, 58, 0.05), 0 2px 6px rgba(11, 31, 58, 0.04);
@@ -76,8 +78,9 @@
     --text-primary: #e6edf7; --text-secondary: #c3cfe0; --text-muted: #8fa1ba;
     --heading: #ffffff;
     --inverse: #e6edf7; --inverse-fg: #0b1f3a; --inverse-primary: #10294d; --inverse-danger: #ba1a1a;
-    --sidebar-text: rgba(255, 255, 255, 0.85); --sidebar-active-bg: #1b3a6b; --sidebar-active: #ffffff;
+    --sidebar-text: rgba(255, 255, 255, 0.85); --sidebar-active-bg: #0f6b66; --sidebar-active: #ffffff;
     --pos-bar: #050b16; --pos-panel: #10294d; --pos-tile: #1b3a6b; --pos-media-filter: saturate(0.7) brightness(0.8);
+    --band: linear-gradient(135deg, #050b16, #0b4a4f); --band-v: linear-gradient(180deg, #050b16 0%, #050b16 40%, #08363b 100%);
     --elev-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px 1px rgba(0, 0, 0, 0.15);
     --shadow-pop: 0 1px 3px rgba(0, 0, 0, 0.3), 0 4px 8px 3px rgba(0, 0, 0, 0.15);
     --chart-1: #6f9be8; --chart-2: #ff7a1a; --chart-3: #2bb5a6; --chart-4: #c98500; --chart-5: #d55181; --chart-7: #9085e9; --chart-8: #e66767;
@@ -99,8 +102,9 @@
   --text-primary: #e6edf7; --text-secondary: #c3cfe0; --text-muted: #8fa1ba;
   --heading: #ffffff;
   --inverse: #e6edf7; --inverse-fg: #0b1f3a; --inverse-primary: #10294d; --inverse-danger: #ba1a1a;
-  --sidebar-text: rgba(255, 255, 255, 0.85); --sidebar-active-bg: #1b3a6b; --sidebar-active: #ffffff;
+  --sidebar-text: rgba(255, 255, 255, 0.85); --sidebar-active-bg: #0f6b66; --sidebar-active: #ffffff;
   --pos-bar: #050b16; --pos-panel: #10294d; --pos-tile: #1b3a6b; --pos-media-filter: saturate(0.7) brightness(0.8);
+  --band: linear-gradient(135deg, #050b16, #0b4a4f); --band-v: linear-gradient(180deg, #050b16 0%, #050b16 40%, #08363b 100%);
   --elev-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px 1px rgba(0, 0, 0, 0.15);
   --shadow-pop: 0 1px 3px rgba(0, 0, 0, 0.3), 0 4px 8px 3px rgba(0, 0, 0, 0.15);
   --chart-1: #6f9be8; --chart-2: #ff7a1a; --chart-3: #2bb5a6; --chart-4: #c98500; --chart-5: #d55181; --chart-7: #9085e9; --chart-8: #e66767;
@@ -272,7 +276,16 @@ select.appearance-none {
    buttons, inputs and badges keep their own colours. */
 .page-band [data-variant="ghost"], .page-band [data-variant="link"] { color: #fff; }
 .page-band [data-variant="ghost"]:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
-.page-band .band-actions > :is(span, label, p, a):not([class*="bg-"]):not([data-variant]) { color: #fff; }
+/* a class token that starts with bg- (not hover:bg-) marks a filled control; everything else reads white */
+.page-band .band-actions :is(span, label, p, a):not([class^="bg-"]):not([class*=" bg-"]):not([data-variant]):not(button *) { color: #fff; border-color: rgba(255, 255, 255, 0.6); }
+.page-band .band-actions a:not([class^="bg-"]):not([class*=" bg-"]):not([data-variant]):hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
 .page-band .band-actions > :is(span, label, p) :is(.text-fg-muted, .text-fg-secondary, .text-heading) { color: rgba(255, 255, 255, 0.85); }
 .page-band [data-variant="outline"]:not(:hover) { background: #fff; border-color: #fff; }
 .page-band button:disabled { opacity: 0.6; }
+
+/* One colour scheme everywhere (24 Dec 2026): every navy surface runs into teal. The admin sidebar fades downward;
+   the till bar, the kitchen, rider, queue, token and canteen heads, the login panel and the public site's dark
+   sections take the same band as the admin page headers. The token colours stay as the fallback under the image. */
+.bg-sidebar { background-image: var(--band-v); }
+.bg-pos-bar, .bg-navy, .bg-navy-deep { background-image: var(--band); }
+.bg-\[\#0B1F3A\] { background-image: var(--band-deep); }

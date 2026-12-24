@@ -229,7 +229,7 @@ export function HeroStack({ chips }: { chips: { icon: React.ComponentType<{ clas
 export function PageHero({ eyebrow, title, text, children, visual, crumb }: { eyebrow: string; title: string; text?: string; children?: React.ReactNode; visual?: React.ReactNode; crumb?: string }) {
   return (
     <section className="relative overflow-hidden bg-[#0B1F3A] pb-24 pt-28 text-white sm:pt-36 lg:pb-28 [--heading-color:#fff]">
-      <div aria-hidden className="pointer-events-none absolute inset-0 bg-linear-to-br from-[#0B1F3A] to-[#10294D]" />
+      <div aria-hidden className="pointer-events-none absolute inset-0 bg-linear-to-br from-[#0B1F3A] to-[#0a3a42]" />
       <div aria-hidden className="pointer-events-none absolute -right-40 -top-48 h-[34rem] w-[34rem] rounded-full bg-[#FF7A1A]/25 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute -bottom-48 -left-40 h-[28rem] w-[28rem] rounded-full bg-[#FF7A1A]/15 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute inset-0 opacity-[0.08] [background-image:radial-gradient(white_1px,transparent_1px)] [background-size:24px_24px]" />

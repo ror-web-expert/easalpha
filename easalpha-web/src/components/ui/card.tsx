@@ -33,7 +33,7 @@ export function SummaryCard({ label, value, sub, icon, tone, className, size = "
       <div className="relative min-w-0">
         <div className={cn("font-semibold uppercase leading-4 tracking-[0.04em]", hero ? "text-white/70" : "text-fg-muted", compact ? "text-[11px]" : "text-[12px]")}>{label}</div>
         <div className={cn("font-bold leading-tight tracking-[-0.01em] tabular", hero ? "text-white" : "text-heading", compact ? "mt-1 text-lg" : large ? "mt-2 text-[clamp(26px,2.2vw,36px)]" : hero ? "mt-2 whitespace-nowrap text-[clamp(22px,1.7vw,32px)]" : "mt-2 text-[clamp(20px,1.5vw,28px)]")}>{value}</div>
-        {sub ? <div className={cn("mt-1 leading-4", hero ? "text-white/70" : "text-fg-muted", compact ? "text-xs" : "text-[13px]")}>{sub}</div> : null}
+        {sub ? <div className={cn("mt-1 leading-4", hero ? "text-white/85 [&_*]:text-white/85!" : "text-fg-muted", compact ? "text-xs" : "text-[13px]")}>{sub}</div> : null}
       </div>
       {Icon ? (
         <span className={cn("relative grid shrink-0 place-items-center rounded-xl", compact ? "h-8 w-8" : hero ? "h-12 w-12" : "h-10 w-10", hero ? "bg-white/15 text-white" : chip)} aria-hidden="true">

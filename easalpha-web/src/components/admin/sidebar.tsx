@@ -402,7 +402,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         </div>
       ) : null}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className={cn("no-print sticky top-0 z-30 flex h-16 items-center gap-2 bg-navy px-4 text-white transition-shadow md:px-6", scrolled && "shadow-[var(--elev-1)]")}>
+        <header className={cn("no-print sticky top-0 z-30 flex h-16 items-center gap-2 bg-[var(--bg-sidebar)] px-4 text-white transition-shadow md:px-6", scrolled && "shadow-[var(--elev-1)]")}>
           <Button variant="ghost" size="icon" className="-ml-2 text-white hover:bg-white/10 lg:hidden" onClick={() => setMobileOpen((o) => !o)} aria-label="Menu">
             {mobileOpen ? <X className="h-6 w-6" /> : <MenuIcon className="h-6 w-6" />}
           </Button>
