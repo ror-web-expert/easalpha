@@ -33,7 +33,7 @@ export function SiteHeader() {
     <header className={cn("fixed inset-x-0 top-0 z-40 text-white transition-[background-color,box-shadow] duration-300", solid ? "bg-[#0B1F3A] shadow-[0_8px_30px_-12px_rgba(0,0,0,0.5)] backdrop-blur" : "bg-transparent")}>
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
         <Link href="/" className="flex min-h-11 shrink-0 items-center" aria-label="EasAlpha home">
-          <Image src="/brand/logo-white.svg" alt="EasAlpha" width={130} height={32} priority unoptimized className="h-8 w-auto" />
+          <Image src="/brand/logo-white.svg?v=2" alt="EasAlpha" width={130} height={32} priority unoptimized className="h-8 w-auto" />
         </Link>
         <nav className="hidden items-center gap-1 lg:flex" aria-label="Main">
           {NAV.map((n) => (

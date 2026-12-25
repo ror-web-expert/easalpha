@@ -36,7 +36,7 @@ export default function PairPage() {
         <div>
           {/* The EasAlpha logo, not the old "S" tile (QA of 6 Nov 2026, P8). */}
           <Image src="/brand/logo.svg" alt="EasAlpha" width={150} height={37} priority unoptimized className="mx-auto h-9 w-auto dark:hidden" />
-          <Image src="/brand/logo-white.svg" alt="EasAlpha" width={150} height={37} priority unoptimized className="mx-auto hidden h-9 w-auto dark:block" />
+          <Image src="/brand/logo-white.svg?v=2" alt="EasAlpha" width={150} height={37} priority unoptimized className="mx-auto hidden h-9 w-auto dark:block" />
           <h1 className="mt-4 text-2xl font-semibold">Pair this till</h1>
           <p className="mt-1 text-fg-secondary">Enter the 6-digit code from Admin › Devices, or <Link href="/setup" className="text-primary">set it up with a manager login</Link>.</p>
           {device ? <p className="mt-1 text-xs text-fg-muted">This device was {device.name}; pairing again replaces it.</p> : null}

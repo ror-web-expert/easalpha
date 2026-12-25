@@ -32,7 +32,7 @@ export default function SignupPage() {
         <div aria-hidden className="pointer-events-none absolute -right-32 -top-32 h-[28rem] w-[28rem] rounded-full bg-[#FF7A1A]/25 blur-3xl" />
         <div aria-hidden className="pointer-events-none absolute -bottom-40 -left-32 h-[26rem] w-[26rem] rounded-full bg-[#FF7A1A]/20 blur-3xl" />
         <Link href="/" className="relative flex items-center" aria-label="EasAlpha home">
-          <Image src="/brand/logo-white.svg" alt="EasAlpha" width={150} height={37} priority unoptimized className="h-9 w-auto" />
+          <Image src="/brand/logo-white.svg?v=2" alt="EasAlpha" width={150} height={37} priority unoptimized className="h-9 w-auto" />
         </Link>
         <div className="relative mt-auto max-w-md">
           <p className="inline-flex rounded-full bg-cta-grad px-3 py-1 text-sm font-bold text-white">{TRIAL_DAYS} days free, no card</p>

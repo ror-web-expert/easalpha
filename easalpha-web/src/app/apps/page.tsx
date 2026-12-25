@@ -25,7 +25,7 @@ export default function AppsPage() {
         {/* The EasAlpha logo, not the old "S" tile (QA of 6 Nov 2026, P8), and the page's heading for screen readers. */}
         <Link href="/" className="inline-flex" aria-label="EasAlpha home">
           <Image src="/brand/logo.svg" alt="EasAlpha" width={150} height={37} priority unoptimized className="h-9 w-auto dark:hidden" />
-          <Image src="/brand/logo-white.svg" alt="" width={150} height={37} priority unoptimized className="hidden h-9 w-auto dark:block" />
+          <Image src="/brand/logo-white.svg?v=2" alt="" width={150} height={37} priority unoptimized className="hidden h-9 w-auto dark:block" />
         </Link>
         <h1 className="mt-6 text-2xl font-semibold">Open an app screen</h1>
         <p className="mt-2 text-fg-secondary">Restaurant POS. Pick the screen for this device.</p>

@@ -33,7 +33,7 @@ export function SuperShell({ children }: { children: React.ReactNode }) {
       <header className="bg-navy-deep text-white [--heading-color:#fff]">
         <div className="mx-auto flex h-14 w-full max-w-[1400px] items-center gap-4 px-4">
           <Link href="/super" className="flex shrink-0 items-center gap-2.5" aria-label="Owner panel home">
-            <Image src="/brand/logo-white.svg" alt="EasAlpha" width={96} height={24} priority unoptimized className="h-6 w-auto" />
+            <Image src="/brand/logo-white.svg?v=2" alt="EasAlpha" width={96} height={24} priority unoptimized className="h-6 w-auto" />
             <span className="hidden text-sm text-white/60 sm:inline" aria-hidden="true">·</span>
             <span className="hidden text-sm font-medium tracking-[0.1px] text-white/85 sm:inline">Owner panel</span>
           </Link>

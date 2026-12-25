@@ -33,7 +33,7 @@ export default function SuperLoginPage() {
   return (
     <main className="flex min-h-screen flex-col bg-navy-deep">
       <div className="mx-auto flex h-14 w-full max-w-[1400px] items-center gap-2.5 px-4 text-white">
-        <Image src="/brand/logo-white.svg" alt="EasAlpha" width={96} height={24} priority unoptimized className="h-6 w-auto" />
+        <Image src="/brand/logo-white.svg?v=2" alt="EasAlpha" width={96} height={24} priority unoptimized className="h-6 w-auto" />
         <span className="text-sm text-white/60" aria-hidden="true">·</span>
         <span className="text-sm font-medium text-white/85">Owner panel</span>
       </div>

@@ -129,7 +129,7 @@ function Flow() {
       <div className="absolute right-4 top-4"><ThemeToggle /></div>
       <div className="flex items-center gap-3">
         <Image src="/brand/logo.svg" alt="EasAlpha" width={120} height={30} priority unoptimized className="h-8 w-auto dark:hidden" />
-        <Image src="/brand/logo-white.svg" alt="" width={120} height={30} priority unoptimized className="hidden h-8 w-auto dark:block" />
+        <Image src="/brand/logo-white.svg?v=2" alt="" width={120} height={30} priority unoptimized className="hidden h-8 w-auto dark:block" />
       </div>
       <h1 className="mt-6 text-2xl font-semibold">Set up this device</h1>
       <Steps step={step} />

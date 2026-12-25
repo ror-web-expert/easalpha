@@ -69,7 +69,7 @@ export default function LoginPage() {
         <div className="pointer-events-none absolute -bottom-40 -left-24 h-[26rem] w-[26rem] rounded-full bg-white/10 blur-3xl" />
         <div className="pointer-events-none absolute inset-0 opacity-[0.07] [background-image:radial-gradient(white_1px,transparent_1px)] [background-size:22px_22px]" />
         <Link href="/" className="relative flex items-center" aria-label="EasAlpha home">
-          <Image src="/brand/logo-white.svg" alt="EasAlpha" width={150} height={37} priority unoptimized className="h-9 w-auto" />
+          <Image src="/brand/logo-white.svg?v=2" alt="EasAlpha" width={150} height={37} priority unoptimized className="h-9 w-auto" />
         </Link>
         <div className="relative mt-auto max-w-md">
           <h2 className="text-4xl leading-[44px] text-white">Run every counter, kitchen and branch from one place.</h2>

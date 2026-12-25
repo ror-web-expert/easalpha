@@ -67,7 +67,7 @@ export default function InvitePage() {
       <div className="w-full max-w-[400px] rounded-[28px] bg-card p-8 shadow-[var(--elev-1)]">
         <Link href="/" className="mb-8 flex items-center" aria-label="EasAlpha home">
           <Image src="/brand/logo.svg" alt="EasAlpha" width={150} height={37} priority unoptimized className="h-9 w-auto dark:hidden" />
-          <Image src="/brand/logo-white.svg" alt="" width={150} height={37} priority unoptimized className="hidden h-9 w-auto dark:block" />
+          <Image src="/brand/logo-white.svg?v=2" alt="" width={150} height={37} priority unoptimized className="hidden h-9 w-auto dark:block" />
         </Link>
         {info.isLoading ? <Loading label="Opening the invitation" /> : missing || !s ? (
           <>
