@@ -15,7 +15,10 @@ RSpec.describe "Staff and roles", type: :request do
 
   it "enforces the plan staff limit" do
     within(owner.business) { owner.business.update!(plan: Plan.find_by!(code: "starter")) }
-    3.times { |i| api_post "/api/v1/staff", { name: "S#{i}", email: "s#{i}@x.com", role_id: cashier_role.id }, headers: headers }
+    # Starter allows 10 staff (25 Dec 2026, was 3); the owner is one of them, so nine more fit and the tenth is refused.
+    9.times { |i| api_post "/api/v1/staff", { name: "S#{i}", email: "s#{i}@x.com", role_id: cashier_role.id }, headers: headers }
+    expect(response).not_to have_http_status(:forbidden)
+    api_post "/api/v1/staff", { name: "S9", email: "s9@x.com", role_id: cashier_role.id }, headers: headers
     expect(response).to have_http_status(:forbidden)
     expect(json[:error][:code]).to eq("plan.limit")
   end

@@ -34,7 +34,7 @@ const ROWS: [string, string, string][] = [
   ["Tax invoices in Pakistan", "Invoices go to the authority your branch is registered with (FBR, PRA, SRB, KPRA or BRA) once your credentials are entered.", "Not sold in Pakistan [1]."],
   ["Hardware", "Your own Windows, Mac or Linux PC or touch terminal, any ESC/POS printer, tablets.", "Android-based; Toast hardware from $0 upfront with a higher processing rate [3]."],
   ["Card processing", "Not a processor. Keep your bank's card machine; the till records the card payment.", "Toast Payments is required; Toast can raise processing fees with 30 days' notice [3]."],
-  ["Pricing model", "Starter Rs 2,500 / $19, Pro Rs 4,999 / $39, Business Rs 8,999 / $69 a month. No per-order fees.", "$0 a month starter bundle, $69 a month core plan, custom quotes; most add-on prices unpublished [3]."],
+  ["Pricing model", "Starter Rs 1,825 / $13.87, Pro Rs 3,649 / $28.47, Business Rs 6,569 / $50.37 a month. No per-order fees.", "$0 a month starter bundle, $69 a month core plan, custom quotes; most add-on prices unpublished [3]."],
   ["Contract", "None. Monthly plans cancel any time; yearly is ten months' price.", "Up to three years, renewing for a year, with an early termination fee [3]."],
 ];
 
@@ -91,7 +91,7 @@ export default function ToastAlternativePage() {
           <h3>Card processing</h3>
           <p>With Toast, payments are part of the deal. Merchant Maverick also notes Toast can raise processing fees during the contract with 30 days&apos; written notice. EasAlpha is not a payment processor. You keep whichever bank or provider gives you the best rate, and the cashier picks Card, Cash, EasyPaisa, JazzCash, Raast QR, bank transfer, khata or a split. The honest flip side: EasAlpha has no integrated card terminal today, so the amount is keyed on the bank&apos;s machine.</p>
           <h3>Contract and price</h3>
-          <p>Merchant Maverick lists a $0 bundle, a $69 a month core plan and custom quotes, with most add-on prices unpublished, and contracts of up to three years that renew automatically for a year. EasAlpha&apos;s prices are on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link>: $19, $39 or $69 a month (Rs 2,500, Rs 4,999 or Rs 8,999 in Pakistan), yearly at ten months&apos; price, every plan with a {TRIAL_DAYS}-day free trial and no card. There is no setup fee and no lock-in.</p>
+          <p>Merchant Maverick lists a $0 bundle, a $69 a month core plan and custom quotes, with most add-on prices unpublished, and contracts of up to three years that renew automatically for a year. EasAlpha&apos;s prices are on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link>: $13.87, $28.47 or $50.37 a month (Rs 1,825, Rs 3,649 or Rs 6,569 in Pakistan), yearly at ten months&apos; price, every plan with a {TRIAL_DAYS}-day free trial and no card. There is no setup fee and no lock-in.</p>
           <h3>When the internet drops</h3>
           <p>Toast&apos;s offline mode stores orders on each device and sends them to Toast&apos;s cloud when the connection returns; online orders placed during the outage arrive after it ends. EasAlpha&apos;s till treats no internet as normal: orders, cash and khata payments, receipts, kitchen tickets and shift close are saved on the device and sync in order, never twice. The full account, including what needs the line, is in the <Link href="/offline-pos-system" className={GUIDE_LINK}>offline POS guide</Link>.</p>
           <h3>The back office</h3>

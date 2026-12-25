@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { YEARLY_TERMS, billingCurrency, includedTills, invoicesTotalLabel, planEstimate, planLimitLabel, planMonthlyMinor } from "./plan-price";
+import { YEARLY_TERMS, billingCurrency, includedTills, invoicesTotalLabel, planEstimate, planLimitLabel, planMonthlyMinor, planListMonthlyMinor, discountPercent } from "./plan-price";
 
 const pro = { price_pkr_minor: 4_999_00, price_usd_minor: 39_00, limits: { tills: 10, branches: 1 } };
 const business = { price_pkr_minor: 8_999_00, price_usd_minor: 69_00, limits: { tills: null, branches: 20 } };
@@ -40,5 +40,17 @@ describe("the Plan page's words", () => {
     expect(invoicesTotalLabel([{ amount_minor: 39_00, currency: "USD" }, { amount_minor: 9_00, currency: "USD" }])).toBe("$48.00");
     expect(invoicesTotalLabel([{ amount_minor: 4_999_00, currency: "PKR" }, { amount_minor: 39_00, currency: "USD" }])).toBe("Rs 4,999 + $39.00");
     expect(invoicesTotalLabel([{ amount_minor: 4_999_00, currency: "" }])).toBe("Rs 4,999");
+  });
+});
+
+describe("list price", () => {
+  it("gives the price before the discount only when it is above the price charged", () => {
+    const p = { price_pkr_minor: 3_649_00, price_usd_minor: 28_47, list_price_pkr_minor: 4_999_00, list_price_usd_minor: 39_00 };
+    expect(planListMonthlyMinor(p, "PKR")).toBe(4_999_00);
+    expect(planListMonthlyMinor(p, "USD")).toBe(39_00);
+    expect(discountPercent(4_999_00, 3_649_00)).toBe(27);
+    expect(discountPercent(39_00, 28_47)).toBe(27);
+    expect(planListMonthlyMinor({ price_pkr_minor: 4_999_00, price_usd_minor: 39_00 }, "PKR")).toBeNull();
+    expect(planListMonthlyMinor({ ...p, list_price_pkr_minor: 3_649_00 }, "PKR")).toBeNull();
   });
 });

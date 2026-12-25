@@ -19,8 +19,8 @@ const FAQ = [
   { q: "Can the price be different for delivery and dine-in?", a: "Yes. A product can have a price per order type, so a burger can cost more on delivery than at the counter, and packaging can deduct only on takeaway and delivery orders." },
   { q: "How does the guest know their order is ready?", a: "Each order gets a token number on the receipt. A customer-facing screen shows tokens being prepared and tokens ready, with a sound when one turns ready, so the counter does not have to shout numbers." },
   { q: "Do Foodpanda orders come into the till?", a: "On the Business plan, Foodpanda orders arrive in EasAlpha as delivery orders, go to the kitchen like any other, and carry the commission percent, so reports show the margin after Foodpanda's cut rather than the menu price." },
-  { q: "How are delivery riders and their cash handled?", a: "On Pro and Business, the cashier assigns a rider to a delivery order. The rider app shows the order, the address and the status steps. Cash collected is tracked per rider, and the rider's float and settlement close with the shift, so the money the rider brings back is checked against the orders they delivered." },
-  { q: "Is it only for Pakistan?", a: "No. It runs in any currency with your own tax rates, and plans are billed in US dollars from $19 a month. In Pakistan it also issues FBR and PRA fiscal invoices and takes JazzCash, EasyPaisa and Raast." },
+  { q: "How are delivery riders and their cash handled?", a: "On every plan, the cashier assigns a rider to a delivery order. The rider app shows the order, the address and the status steps. Cash collected is tracked per rider, and the rider's float and settlement close with the shift, so the money the rider brings back is checked against the orders they delivered." },
+  { q: "Is it only for Pakistan?", a: "No. It runs in any currency with your own tax rates, and plans are billed in US dollars from $13.87 a month. In Pakistan it also issues FBR and PRA fiscal invoices and takes JazzCash, EasyPaisa and Raast." },
 ];
 
 const POINTS = [

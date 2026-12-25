@@ -15,7 +15,7 @@ RSpec.describe "Billing, onboarding, support, alerts", type: :request do
     api_post "/api/v1/billing/choose_plan", { plan_code: "business", cycle: "yearly", tills: 3 }, headers: headers
     expect(response).to have_http_status(:created)
     inv = json[:invoice]
-    expect(inv[:amount_minor]).to eq(8_999_00 * 10)            # yearly = 10 months; Business includes unlimited tills, so no extra
+    expect(inv[:amount_minor]).to eq(6_569_00 * 10)            # yearly = 10 months; Business includes unlimited tills, so no extra
     expect(inv[:currency]).to eq("PKR")
     expect(inv[:status]).to eq("open")
     api_post "/api/v1/billing/invoices/#{inv[:id]}/report_payment", { method: "jazzcash", reference: "TXN123" }, headers: headers
@@ -144,13 +144,41 @@ RSpec.describe "Billing, onboarding, support, alerts", type: :request do
     expect(json[:used]).to eq(1)
   end
 
+  it "charges every plan 27% less and keeps the price before the discount as the list price (25 Dec 2026)" do
+    Plan.seed!
+    got = Plan.order(:sort_order).map { |p| [ p.code, p.price_pkr_minor, p.list_price_pkr_minor, p.price_usd_minor, p.list_price_usd_minor ] }
+    expect(got).to eq([ [ "starter", 1_825_00, 2_500_00, 13_87, 19_00 ], [ "pro", 3_649_00, 4_999_00, 28_47, 39_00 ], [ "business", 6_569_00, 8_999_00, 50_37, 69_00 ] ])
+    Plan.find_each do |p|
+      expect(p.price_pkr_minor).to eq((p.list_price_pkr_minor * (100 - Plan::DISCOUNT_PERCENT) / 10_000.0).floor * 100) # whole rupees
+      expect(p.price_usd_minor).to eq((p.list_price_usd_minor * (100 - Plan::DISCOUNT_PERCENT) / 100.0).round)          # whole cents
+    end
+    starter = Plan.find_by!(code: "starter")
+    expect(Billing::Issuer.price_for(starter, cycle: "yearly", currency: "PKR", tills: 2)).to eq(1_825_00 * 10)
+    expect(Billing::Issuer.price_for(starter, cycle: "monthly", currency: "USD", tills: 2)).to eq(13_87)
+  end
+
+  it "gives Starter 2 tills, 10 staff and riders, and Pro 2 branches (25 Dec 2026)" do
+    starter, pro = Plan.find_by!(code: "starter"), Plan.find_by!(code: "pro")
+    expect(starter.limits).to include("tills" => 2, "staff" => 10, "branches" => 1)
+    expect(starter.feature?("riders")).to be(true)
+    expect(pro.limits).to include("tills" => 10, "branches" => 2)
+    expect(pro.feature?("multi_branch")).to be(true)
+    # the branch limit is the plan's: Pro opens a second branch and refuses a third
+    within(owner.business) { owner.business.update!(plan: pro) }
+    have = within(owner.business) { Branch.active.count }
+    (2 - have).times { |i| api_post "/api/v1/branches", { name: "Branch #{i + 2}" }, headers: headers; expect(response).to have_http_status(:created) }
+    api_post "/api/v1/branches", { name: "One too many" }, headers: headers
+    expect(response).to have_http_status(:forbidden)
+    expect(json[:error][:code]).to eq("plan.limit")
+  end
+
   it "includes 10 tills on Pro and unlimited tills on Business (17 Oct 2026)" do
     pro, business = Plan.find_by!(code: "pro"), Plan.find_by!(code: "business")
     expect(pro.limits["tills"]).to eq(10)
     expect(business.limits).to include("tills" => nil, "branches" => 20)
-    expect(Billing::Issuer.price_for(pro, cycle: "monthly", currency: "PKR", tills: 10)).to eq(4_999_00)
-    expect(Billing::Issuer.price_for(pro, cycle: "monthly", currency: "PKR", tills: 12)).to eq(4_999_00 + 2 * 1_000_00)
-    expect(Billing::Issuer.price_for(business, cycle: "monthly", currency: "PKR", tills: 40)).to eq(8_999_00)
+    expect(Billing::Issuer.price_for(pro, cycle: "monthly", currency: "PKR", tills: 10)).to eq(3_649_00)
+    expect(Billing::Issuer.price_for(pro, cycle: "monthly", currency: "PKR", tills: 12)).to eq(3_649_00 + 2 * 1_000_00)
+    expect(Billing::Issuer.price_for(business, cycle: "monthly", currency: "PKR", tills: 40)).to eq(6_569_00)
     within(biz) do
       biz.update!(plan: business)
       inv = Billing::Issuer.issue!(biz, plan: business, cycle: "monthly", tills: 40)

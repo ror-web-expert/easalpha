@@ -20,7 +20,7 @@ const FAQ = [
   { q: "Can regular customers pay at the end of the month?", a: "Yes, through khata. A regular's orders go on their account up to a credit limit you set, payments are received against it, and each payment sends them a WhatsApp message with the new balance. Aging shows who has owed money for more than 30, 60 or 90 days." },
   { q: "Does it issue PRA, SRB or KPRA invoices?", a: "Invoices go to the authority your branch is registered with (FBR, PRA, SRB, KPRA or BRA) once your credentials are entered; we set up the connection with you. The cashier picks the tax rate on each order, so a cash rate and a card rate can both be set up. Rates change, so check the current rate with your authority." },
   { q: "What happens during load-shedding?", a: "The desktop till keeps selling on a UPS or generator with no internet: it takes orders, prints receipts and kitchen tickets, and syncs everything in order when the line returns. Tax invoices issued offline are queued and sent when it reconnects." },
-  { q: "Does it suit a desi restaurant outside Pakistan?", a: "Yes. A karahi house in Manchester, Dubai or Toronto can run in its own currency with its own VAT or sales tax, pay for the plan in US dollars from $19 a month, and keep Urdu names on the menu and receipts if it wants them. FBR and provincial invoicing only apply in Pakistan." },
+  { q: "Does it suit a desi restaurant outside Pakistan?", a: "Yes. A karahi house in Manchester, Dubai or Toronto can run in its own currency with its own VAT or sales tax, pay for the plan in US dollars from $13.87 a month, and keep Urdu names on the menu and receipts if it wants them. FBR and provincial invoicing only apply in Pakistan." },
 ];
 
 const POINTS = [

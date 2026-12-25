@@ -30,7 +30,7 @@ module Api
         end
 
         def plans
-          render json: { data: Plan.order(:sort_order, :code).map { |pl| { id: pl.id, code: pl.code, name: pl.name, price_pkr_minor: pl.price_pkr_minor, active: pl.active, limits: pl.limits } } }
+          render json: { data: Plan.order(:sort_order, :code).map { |pl| { id: pl.id, code: pl.code, name: pl.name, price_pkr_minor: pl.price_pkr_minor, list_price_pkr_minor: pl.list_price_pkr_minor, active: pl.active, limits: pl.limits } } }
         end
 
         def stats

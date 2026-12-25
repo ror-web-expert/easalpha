@@ -98,7 +98,7 @@ export default function FoodTruckPosPage() {
           <h3>3. Stock, if you want it</h3>
           <p>On Pro, give the best sellers a recipe so buns, patties and oil come off stock as orders sync, and record waste at the end of the day. A stock count before the next pitch shows what the truck really used. The <Link href="/restaurant-inventory-software" className={GUIDE_LINK}>inventory guide</Link> shows how.</p>
           <h3>4. Choose a plan</h3>
-          <p>Starter covers one till with offline selling, receipts, customers and expenses, which is enough for one truck. Pro adds inventory with recipes, the kitchen and token screens, online ordering for pre-orders and tax invoices in Pakistan. Business adds a branch per truck, loyalty and payroll. Every plan is on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> in rupees and dollars, with no per-order fees and {TRIAL_DAYS} days free.</p>
+          <p>Starter covers two tills and riders with offline selling, receipts, customers and expenses, which is enough for one truck. Pro adds inventory with recipes, the kitchen and token screens, online ordering for pre-orders and tax invoices in Pakistan. Business adds a branch per truck, loyalty and payroll. Every plan is on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> in rupees and dollars, with no per-order fees and {TRIAL_DAYS} days free.</p>
         </GuideText>
       </Section>
 

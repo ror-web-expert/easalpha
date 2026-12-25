@@ -116,8 +116,11 @@ RSpec.describe "Devices and PIN login", type: :request do
 
   it "enforces the till limit of the plan" do
     within(owner.business) { owner.business.update!(plan: Plan.find_by!(code: "starter")) }
+    # Starter allows 2 tills (25 Dec 2026, was 1).
     api_post "/api/v1/devices", { name: "Till 1" }, headers: headers
     api_post "/api/v1/devices", { name: "Till 2" }, headers: headers
+    expect(response).to have_http_status(:created)
+    api_post "/api/v1/devices", { name: "Till 3" }, headers: headers
     expect(response).to have_http_status(:forbidden)
     expect(json[:error][:code]).to eq("plan.limit")
   end

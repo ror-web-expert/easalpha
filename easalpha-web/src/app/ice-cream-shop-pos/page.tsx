@@ -91,7 +91,7 @@ export default function IceCreamShopPosPage() {
           <h3>4. Till, printer and token screen</h3>
           <p>Install the desktop till from the <Link href="/download" className={GUIDE_LINK}>download page</Link> on the counter PC and connect the receipt printer, cash drawer and barcode scanner. A spare screen or a TV facing the customers becomes the token screen.</p>
           <h3>5. Choose a plan</h3>
-          <p>Starter covers one till with offline selling, receipts, customers and expenses. Pro adds inventory with recipes, the token and kitchen screens and tax invoices, which most parlours want once the freezer is costed. Business adds loyalty and vouchers for regulars, payroll and more branches. The <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> lists every plan in rupees and dollars, with no per-order fees and {TRIAL_DAYS} days free.</p>
+          <p>Starter covers two tills and riders with offline selling, receipts, customers and expenses. Pro adds inventory with recipes, the token and kitchen screens and tax invoices, which most parlours want once the freezer is costed. Business adds loyalty and vouchers for regulars, payroll and more branches. The <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> lists every plan in rupees and dollars, with no per-order fees and {TRIAL_DAYS} days free.</p>
         </GuideText>
       </Section>
 

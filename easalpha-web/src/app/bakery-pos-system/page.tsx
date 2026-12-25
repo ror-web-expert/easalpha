@@ -20,7 +20,7 @@ const FAQ = [
   { q: "How do I track what the bakery produced each morning?", a: "Production batches record what was made from what: 20 kg of dough into so many loaves, a sponge base into cakes. The ingredients come out of stock, the finished goods go in, and the cost per kilogram or per piece comes from the sub-recipe and its yield." },
   { q: "Can I record expiry dates?", a: "Stock items can be marked to track expiry. Each delivery is then received with its batch number and expiry date, which stay on the goods received note and the stock documents, so the batch to use first is on record." },
   { q: "What about unsold items at the end of the day?", a: "Record them as waste with a reason, such as Expired or Damaged, or move them to another section. Waste reports show the value thrown away by item and reason, so the morning bake can follow what actually sells." },
-  { q: "Does it work for a bakery outside Pakistan?", a: "Yes. Any currency, your own VAT or sales tax rates, and plans billed in US dollars from $19 a month. FBR and PRA invoicing switch on only for businesses in Pakistan." },
+  { q: "Does it work for a bakery outside Pakistan?", a: "Yes. Any currency, your own VAT or sales tax rates, and plans billed in US dollars from $13.87 a month. FBR and PRA invoicing switch on only for businesses in Pakistan." },
 ];
 
 const POINTS = [
@@ -81,7 +81,7 @@ export default function BakeryPosSystemPage() {
         <SectionHeading align="left" eyebrow="Running it" title="Hardware and plans for a bakery" />
         <GuideText className="mx-0 mt-8">
           <p>A bakery counter needs a PC or touch terminal for the till, an ESC/POS receipt printer, a cash drawer and a USB barcode scanner; a label-printing scale is optional and works through its barcodes, so no special driver is needed. The desktop app is on the <Link href="/download" className={GUIDE_LINK}>download page</Link> for Windows, Linux and Mac. Sales, cash and printing carry on with the internet down, as the <Link href="/offline-pos-system" className={GUIDE_LINK}>offline guide</Link> explains, which matters for a shop that opens at six in the morning.</p>
-          <p>Starter covers a single counter with barcodes, customers and khata. Inventory, recipes, production and tax invoices are on Pro, which most bakeries choose; Business adds branches, loyalty and payroll for a bakery chain. Prices in rupees and dollars are on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link>, and every plan starts with {TRIAL_DAYS} days free.</p>
+          <p>Starter covers a single counter with barcodes, customers and khata. Inventory, recipes, production and tax invoices are on Pro, which most bakeries choose; Business adds more branches, loyalty and payroll for a bakery chain. Prices in rupees and dollars are on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link>, and every plan starts with {TRIAL_DAYS} days free.</p>
         </GuideText>
       </Section>
 

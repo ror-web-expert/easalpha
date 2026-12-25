@@ -21,7 +21,7 @@ const FAQ = [
   { q: "Can I add a service charge and accept tips?", a: "Yes. A service charge can be added to dine-in orders as a percentage or a fixed amount, and tips are recorded on the payment. Tips can then be shared with staff through payroll, and commission rules can pay waiters on what they sell." },
   { q: "Does it support course firing?", a: "Not yet. EasAlpha does not hold a main course until you fire it. Orders go to the kitchen stations when they are sent, so many full-service restaurants send starters first and add the mains to the same table order when the table is ready, which reaches the kitchen as a new ticket." },
   { q: "Can the bill be split between guests?", a: "Yes. One bill can be paid in several parts, each with its own amount and method, so three guests can pay their shares by cash, card and wallet. Each part is recorded on the order and shows on the receipt. Splitting by item, with each guest's dishes moved to a separate bill, is not available; the cashier works out each share and takes it as a part payment." },
-  { q: "Does it work for restaurants outside Pakistan?", a: "Yes. Choose any three-letter currency, set your own VAT or sales tax and service charge, and pay in US dollars from $19 a month. FBR and PRA invoicing applies only to branches in Pakistan." },
+  { q: "Does it work for restaurants outside Pakistan?", a: "Yes. Choose any three-letter currency, set your own VAT or sales tax and service charge, and pay in US dollars from $13.87 a month. FBR and PRA invoicing applies only to branches in Pakistan." },
 ];
 
 const POINTS = [

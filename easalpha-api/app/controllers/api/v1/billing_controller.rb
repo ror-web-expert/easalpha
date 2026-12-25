@@ -8,7 +8,7 @@ module Api
         sub = Subscription.order(created_at: :desc).first
         render json: {
           business: Serializers.business(current_business), subscription: sub && subscription(sub),
-          plans: Plan.active.order(:sort_order).map { |p| { code: p.code, name: p.name, price_pkr_minor: p.price_pkr_minor, price_usd_minor: p.price_usd_minor, limits: p.limits, features: p.features } },
+          plans: Plan.active.order(:sort_order).map { |p| { code: p.code, name: p.name, price_pkr_minor: p.price_pkr_minor, price_usd_minor: p.price_usd_minor, list_price_pkr_minor: p.list_price_pkr_minor, list_price_usd_minor: p.list_price_usd_minor, limits: p.limits, features: p.features } },
           invoices: Invoice.order(created_at: :desc).limit(24).map { |i| invoice(i) }, usage: Billing::Lifecycle.usage(current_business),
           payment_instructions: current_business.country == "PK" ? { jazzcash: ENV["BILLING_JAZZCASH"], easypaisa: ENV["BILLING_EASYPAISA"], bank: ENV["BILLING_BANK"] } : { provider: "paddle" }
         }

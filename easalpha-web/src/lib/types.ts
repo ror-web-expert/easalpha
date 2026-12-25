@@ -1340,7 +1340,7 @@ export interface WhatsappMessageRow {
 export interface WhatsappUsage { used: number; limit: number | null; credits: number | null }
 
 // ---- Plan and billing (SPEC "Plan (subscription tier)") ----
-export interface BillingPlan { code: string; name: string; price_pkr_minor: number; price_usd_minor: number | null; limits: Record<string, number | null>; features: Record<string, unknown> }
+export interface BillingPlan { code: string; name: string; price_pkr_minor: number; price_usd_minor: number | null; list_price_pkr_minor?: number | null; list_price_usd_minor?: number | null; limits: Record<string, number | null>; features: Record<string, unknown> }
 export interface BillingSubscription {
   id: ID; plan_code: string; plan_name: string; billing_cycle: string; status: string; current_period_start: string | null; current_period_end: string | null; grace_ends_on: string | null; tills: number; provider: string | null;
 }

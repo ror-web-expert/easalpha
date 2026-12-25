@@ -107,7 +107,7 @@ export default function RestaurantPosLahorePage() {
           <p>Add the card and cash tax rates and switch on the payment methods you take. Enter the PRA registration details for the branch when you have them; until then the sandbox shows cashiers how the invoice number will appear on the receipt.</p>
           <h3>Rest of the week: kitchen, riders and stock</h3>
           <p>Pair a tablet as the kitchen screen, give riders their pairing code and, on Pro, add recipes so ingredients come off stock with each order. The <Link href="/restaurant-inventory-software" className={GUIDE_LINK}>inventory guide</Link> shows how.</p>
-          <p>Starter is {price(0)} a month, Pro {price(1)} and Business {price(2)}, with no setup fee and no per-order fees. Tax invoices, the kitchen display and riders need Pro; a second branch, in Lahore or anywhere else, needs Business. The full comparison is on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> and every feature is on the <Link href="/features" className={GUIDE_LINK}>features page</Link>.</p>
+          <p>Starter is {price(0)} a month, Pro {price(1)} and Business {price(2)}, with no setup fee and no per-order fees. Tax invoices and the kitchen display need Pro, which also covers a second branch, in Lahore or anywhere else; three or more branches need Business. The full comparison is on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> and every feature is on the <Link href="/features" className={GUIDE_LINK}>features page</Link>.</p>
         </GuideText>
       </Section>
 

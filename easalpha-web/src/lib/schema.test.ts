@@ -24,7 +24,7 @@ describe("schema", () => {
         expect(pkr?.url).toContain(`plan=${p.code}`);
       }
     }
-    expect(softwareApplication().offers.map((o) => o.price)).toEqual(["2500", "19", "4999", "39", "8999", "69"]);
+    expect(softwareApplication().offers.map((o) => o.price)).toEqual(["1825", "13.87", "3649", "28.47", "6569", "50.37"]);
   });
 
   it("organization uses the footer's contact details and the office address", () => {
@@ -43,7 +43,7 @@ describe("schema", () => {
     expect(lb.telephone).toBe(CONTACT.whatsapp);
     expect(lb.openingHoursSpecification[0].dayOfWeek).toHaveLength(7);
     expect(lb.openingHoursSpecification[0]).toMatchObject({ opens: "00:00", closes: "23:59" }); // support answers 24/7
-    expect(lb.priceRange).toBe("Rs 2,500 to Rs 8,999 a month");
+    expect(lb.priceRange).toBe("Rs 1,825 to Rs 6,569 a month");
     expect(lb.parentOrganization["@id"]).toBe(organization()["@id"]);
   });
 

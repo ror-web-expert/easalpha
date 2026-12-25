@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { COUNTRIES, countryByCode, countryForPhone, countryForTimeZone, detectCountry, detectSignupCountry, isValidPhone, PLANS, TRIAL_DAYS, displayPriceMinor, formatMoney, isValidEmail, isValidPakistaniPhone, mailtoLink, monthlyMinor, normalizePhone, passwordStrength, signupPayload, toggleCurrency, validateSignup, whatsappLink, yearlyMinor, yearlyPerMonthMinor, yearlySavingMinor, type SignupInput, UI, t, toggleLang, isLang, telLink, contactFromPlatform, displayPhone, CONTACT } from "./site-helpers";
+import { COUNTRIES, countryByCode, countryForPhone, countryForTimeZone, detectCountry, detectSignupCountry, isValidPhone, DISCOUNT_PERCENT, PLANS, TRIAL_DAYS, displayListPriceMinor, displayPriceMinor, formatMoney, isValidEmail, isValidPakistaniPhone, mailtoLink, monthlyMinor, normalizePhone, passwordStrength, signupPayload, toggleCurrency, validateSignup, whatsappLink, yearlyMinor, yearlyPerMonthMinor, yearlySavingMinor, type SignupInput, UI, t, toggleLang, isLang, telLink, contactFromPlatform, displayPhone, CONTACT } from "./site-helpers";
 
 const starter = PLANS[0];
 const pro = PLANS[1];
@@ -7,15 +7,17 @@ const business = PLANS[2];
 
 describe("plans", () => {
   it("mirrors the API seed prices", () => {
-    expect(monthlyMinor(starter, "PKR")).toBe(250000);
-    expect(monthlyMinor(pro, "PKR")).toBe(499900);
-    expect(monthlyMinor(business, "PKR")).toBe(899900);
-    expect(monthlyMinor(starter, "USD")).toBe(1900);
-    expect(monthlyMinor(pro, "USD")).toBe(3900);
-    expect(monthlyMinor(business, "USD")).toBe(6900);
+    expect(monthlyMinor(starter, "PKR")).toBe(182500);
+    expect(monthlyMinor(pro, "PKR")).toBe(364900);
+    expect(monthlyMinor(business, "PKR")).toBe(656900);
+    expect(monthlyMinor(starter, "USD")).toBe(1387);
+    expect(monthlyMinor(pro, "USD")).toBe(2847);
+    expect(monthlyMinor(business, "USD")).toBe(5037);
   });
   it("carries the seed limits", () => {
-    expect(starter.limits).toEqual({ tills: 1, staff: 3, branches: 1, whatsappMessages: 300 });
+    expect(starter.limits).toEqual({ tills: 2, staff: 10, branches: 1, whatsappMessages: 300 }); // 25 Dec 2026
+    expect(starter.features.riders).toBe(true);
+    expect(pro.limits.branches).toBe(2);
     expect(pro.limits.staff).toBeNull();
     expect(pro.limits.tills).toBe(10); // 17 Oct 2026, as Plan::DEFAULTS
     expect(business.limits.tills).toBeNull(); // unlimited
@@ -35,10 +37,20 @@ describe("yearly maths", () => {
     expect(yearlyPerMonthMinor(250000)).toBe(208333);
     expect(yearlyPerMonthMinor(1900)).toBe(1583);
   });
+  it("is 27% below the list price on every plan, in both currencies (25 Dec 2026)", () => {
+    expect(DISCOUNT_PERCENT).toBe(27);
+    expect(PLANS.map((p) => [p.listPricePkrMinor, p.listPriceUsdMinor])).toEqual([[250000, 1900], [499900, 3900], [899900, 6900]]);
+    for (const p of PLANS) {
+      expect(p.pricePkrMinor).toBe(Math.floor((p.listPricePkrMinor * 73) / 10000) * 100);
+      expect(p.priceUsdMinor).toBe(Math.round((p.listPriceUsdMinor * 73) / 100));
+    }
+    expect(displayListPriceMinor(pro, "PKR", "monthly")).toBe(499900);
+    expect(displayListPriceMinor(pro, "PKR", "yearly")).toBe(416583);
+  });
   it("shows the monthly price or the yearly equivalent", () => {
-    expect(displayPriceMinor(pro, "PKR", "monthly")).toBe(499900);
-    expect(displayPriceMinor(pro, "PKR", "yearly")).toBe(416583);
-    expect(displayPriceMinor(pro, "USD", "yearly")).toBe(3250);
+    expect(displayPriceMinor(pro, "PKR", "monthly")).toBe(364900);
+    expect(displayPriceMinor(pro, "PKR", "yearly")).toBe(304083);
+    expect(displayPriceMinor(pro, "USD", "yearly")).toBe(2373);
   });
 });
 

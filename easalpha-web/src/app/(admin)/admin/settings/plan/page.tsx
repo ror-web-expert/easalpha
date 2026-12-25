@@ -13,7 +13,7 @@ import { noAccessFor, RequirePermission } from "@/components/admin/no-access";
 import { usePlatform } from "@/components/admin/help-support";
 import { whatsappHref } from "@/components/admin/help-helpers";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyRow, Field, Input, Loading, Select, SummaryCard, Table, TBody, TD, TH, THead, TR, type BadgeVariant } from "@/components/ui";
-import { EXTRA_TILL_MINOR, YEARLY_TERMS, billingCurrency, includedTills, invoicesTotalLabel, planEstimate, planLimitLabel, planMonthlyMinor } from "@/lib/plan-price";
+import { EXTRA_TILL_MINOR, YEARLY_TERMS, billingCurrency, includedTills, invoicesTotalLabel, planEstimate, planLimitLabel, planListMonthlyMinor, planMonthlyMinor, discountPercent } from "@/lib/plan-price";
 
 // SPEC Plan: the subscription tier (Business in the reviewed account), trial or subscription state, invoices, and
 // how to pay. Choosing a plan issues an invoice; the owner reports the payment and EasAlpha confirms it.
@@ -116,6 +116,7 @@ function PlanBody() {
             {b.plans.map((p) => (
               <div key={p.code} className={`rounded-md border p-3 ${p.code === current?.code ? "border-primary bg-primary-soft/40" : ""}`}>
                 <div className="flex items-center justify-between"><span className="font-medium">{p.name}</span>{p.code === current?.code ? <Badge variant="primary">current</Badge> : null}</div>
+                {planListMonthlyMinor(p, cur) ? <div className="mt-1 flex items-center gap-2 text-xs"><s className="tabular text-fg-muted">{formatMoney(planListMonthlyMinor(p, cur)!, cur)}</s><Badge variant="success">{discountPercent(planListMonthlyMinor(p, cur)!, planMonthlyMinor(p, cur))}% off</Badge></div> : null}
                 <div className="mt-1 text-2xl tabular">{formatMoney(planMonthlyMinor(p, cur), cur)}<span className="text-xs text-fg-muted"> / month</span></div>
                 <ul className="mt-2 space-y-0.5 text-xs text-fg-secondary">
                   {Object.entries(p.limits ?? {}).map(([k, v]) => <li key={k}>{planLimitLabel(k)}: {v ?? "unlimited"}</li>)}

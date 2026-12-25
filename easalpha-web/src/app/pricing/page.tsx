@@ -9,7 +9,7 @@ import { TRIAL_DAYS } from "@/components/site/site-helpers";
 import { JsonLd } from "@/components/site/json-ld";
 import { breadcrumbs, pricingProduct } from "@/lib/schema";
 
-export const metadata: Metadata = pageMetadata({ title: "Pricing: restaurant POS plans in PKR and USD", description: "Starter, Pro and Business from Rs 2,500 or $19 a month, monthly or yearly with two months free. No per-order fees, and every plan starts with 40 days free.", path: "/pricing" });
+export const metadata: Metadata = pageMetadata({ title: "Pricing: restaurant POS plans in PKR and USD", description: "Starter, Pro and Business from Rs 1,825 or $13.87 a month, monthly or yearly with two months free. No per-order fees, and every plan starts with 40 days free.", path: "/pricing" });
 
 const FAQ = [
   { q: "How do I pay?", a: "Debit or credit card or bank transfer anywhere; JazzCash and EasyPaisa in Pakistan. Customers in Pakistan are billed in rupees, everyone else in US dollars." },
@@ -18,7 +18,7 @@ const FAQ = [
   { q: "Can I change plans?", a: "Any time. Upgrades apply immediately and you pay the difference for the rest of the period. Downgrades apply at the next renewal." },
   { q: "What counts as a till?", a: "A paired device that takes payment: the desktop till or a tablet running the till. Kitchen displays, token screens, order-taker tablets and rider phones do not count as tills." },
   { q: "What are WhatsApp utility messages?", a: "Receipts, statements, OTP codes and order updates sent to customers. Each plan includes a monthly allowance; marketing campaigns use the same allowance. On Business you can send from your own WhatsApp number linked by QR." },
-  { q: "Do you charge per order or per branch?", a: "No per-order fees. Starter and Pro are for one branch; Business covers up to 20 branches in one account with branch-level reports and store management." },
+  { q: "Do you charge per order or per branch?", a: "No per-order fees. Starter is for one branch and Pro for two; Business covers up to 20 branches in one account with branch-level reports and store management." },
   { q: "Is there a setup fee or a contract?", a: "No setup fee and no lock-in. Monthly plans cancel any time and run to the end of the paid month. Yearly plans run to the end of the paid year." },
 ];
 

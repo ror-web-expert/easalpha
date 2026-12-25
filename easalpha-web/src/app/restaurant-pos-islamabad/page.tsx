@@ -19,7 +19,7 @@ const price = (i: number) => formatMoney(PLANS[i].pricePkrMinor, "PKR");
 const FAQ = [
   { q: "Who collects sales tax on restaurant services in Islamabad?", a: "In the Islamabad Capital Territory, sales tax on services falls under the Islamabad Capital Territory (Tax on Services) Ordinance, 2001, which FBR administers and publishes. Rawalpindi is in Punjab, so a restaurant there deals with the Punjab Revenue Authority instead." },
   { q: "What is the restaurant tax rate in Islamabad for card and cash?", a: "As reported on 2 July 2025, from 1 July 2025 restaurants in Islamabad charge 5% on bills paid by debit or credit card or QR code, without input tax adjustment, and 15% on bills paid in cash. Rates change with the federal budget, so check the current rate with FBR or your tax adviser." },
-  { q: "I have a branch in Islamabad and one in Rawalpindi. How does that work?", a: "Put both branches in one account on the Business plan. Each branch is registered with its own authority, NTN and POS ID, so the Islamabad branch files through FBR and the Rawalpindi branch through PRA, while the menu, stock and reports stay together." },
+  { q: "I have a branch in Islamabad and one in Rawalpindi. How does that work?", a: "Put both branches in one account on the Pro plan. Each branch is registered with its own authority, NTN and POS ID, so the Islamabad branch files through FBR and the Rawalpindi branch through PRA, while the menu, stock and reports stay together." },
   { q: "Does EasAlpha send invoices to FBR and PRA?", a: "Invoices go to the authority your branch is registered with (FBR, PRA, SRB, KPRA or BRA) once your credentials are entered; we set up the connection with you. Until then a sandbox issues test numbers so cashiers can see how the receipt will look. Tax invoices are on Pro and Business." },
   { q: "Can guests book a table and pay a deposit?", a: "Yes. Reservations can take a deposit, and the guest gets a reminder before the booking. Tables sit on a floor plan with their status, so the host can see what is free when the party arrives." },
   { q: "Can guests order from the table with a QR code?", a: "Yes, on Pro and Business. Each table has its own QR card. Guests scan it, order, call the waiter or ask for the bill, and the cashier accepts the order before it goes to the kitchen. The bill keeps running until they pay." },
@@ -71,7 +71,7 @@ export default function RestaurantPosIslamabadPage() {
             <li><strong>Card rates only on card payments.</strong> A rate can be tied to a payment account, so the card rate is only offered after the cashier picks a payment that posts to that account.</li>
             <li><strong>One set of books.</strong> Sales, tax and payments report per branch or combined, and the Grand Report ties them together for each day.</li>
           </ul>
-          <p>Running two branches needs the Business plan. The <Link href="/fbr-pos-integration" className={GUIDE_LINK}>e-invoicing guide</Link> explains the filing itself.</p>
+          <p>Two branches run on the Pro plan; three or more need Business. The <Link href="/fbr-pos-integration" className={GUIDE_LINK}>e-invoicing guide</Link> explains the filing itself.</p>
         </GuideText>
       </Section>
 
@@ -105,7 +105,7 @@ export default function RestaurantPosIslamabadPage() {
         <SectionHeading align="left" eyebrow="Outages and setup" title="Keep selling, then grow into the second city" />
         <GuideText className="mx-0 mt-8">
           <p>Power cuts and patchy internet reach the twin cities too. The desktop till keeps selling, taking cash and printing with no connection and syncs in order when the line returns, and tax invoices for those orders are queued and sent then. The kitchen screen and the waiters&apos; tablets need the connection, so stations fall back to printed kitchen tickets until it comes back. The <Link href="/offline-pos-system" className={GUIDE_LINK}>offline guide</Link> lists what works where.</p>
-          <p>To start, import your menu from Excel or CSV, install the till from the <Link href="/download" className={GUIDE_LINK}>download page</Link>, connect an ESC/POS printer and a cash drawer, and add your tax rates. Starter is {price(0)} a month, Pro {price(1)} and Business {price(2)}, with no setup fee and no per-order fees. Tax invoices, tables and QR ordering need Pro; a branch in the second city needs Business. The <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> compares the plans and the <Link href="/features" className={GUIDE_LINK}>features page</Link> lists the rest.</p>
+          <p>To start, import your menu from Excel or CSV, install the till from the <Link href="/download" className={GUIDE_LINK}>download page</Link>, connect an ESC/POS printer and a cash drawer, and add your tax rates. Starter is {price(0)} a month, Pro {price(1)} and Business {price(2)}, with no setup fee and no per-order fees. Tax invoices, tables and QR ordering need Pro, which also covers a branch in the second city; three or more branches need Business. The <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> compares the plans and the <Link href="/features" className={GUIDE_LINK}>features page</Link> lists the rest.</p>
         </GuideText>
       </Section>
 

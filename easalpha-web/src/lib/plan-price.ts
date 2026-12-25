@@ -44,8 +44,19 @@ export function planEstimate(plan: Pick<BillingPlan, "limits" | "price_pkr_minor
   return cycle === "yearly" ? monthly * 10 : monthly;
 }
 
-/** What invoices come to, each in its own currency: "Rs 4,999", or "Rs 4,999 + $39.00" when a business has invoices in
- *  both (it moved abroad). The Plan page summed every open invoice as rupees, so $39 read Rs 39 (L2, 7 Nov 2026). */
+/** The price before the discount in the billing currency, or null when the plan has none or it is not above the price. */
+export function planListMonthlyMinor(plan: Pick<BillingPlan, "price_pkr_minor" | "price_usd_minor" | "list_price_pkr_minor" | "list_price_usd_minor">, currency: BillingCurrency): number | null {
+  const list = currency === "USD" ? plan.list_price_usd_minor : plan.list_price_pkr_minor;
+  return list && list > planMonthlyMinor(plan, currency) ? list : null;
+}
+
+/** "27% off" for a list price and the price charged; whole percent. */
+export function discountPercent(listMinor: number, priceMinor: number): number {
+  return Math.round((1 - priceMinor / listMinor) * 100);
+}
+
+/** What invoices come to, each in its own currency: "Rs 3,649", or "Rs 3,649 + $39.00" when a business has invoices in
+ *  both (it moved abroad). The Plan page summed every open invoice as rupees, so $28.47 read Rs 39 (L2, 7 Nov 2026). */
 export function invoicesTotalLabel(invoices: Pick<BillingInvoice, "amount_minor" | "currency">[]): string {
   const totals = new Map<string, number>();
   for (const i of invoices) {

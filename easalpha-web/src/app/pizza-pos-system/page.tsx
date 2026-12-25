@@ -20,7 +20,7 @@ const FAQ = [
   { q: "Does it support half-and-half pizzas?", a: "Not yet. A pizza with two different halves priced and costed per half is not available in EasAlpha today. Most shops that sell them now ring them up as a separate product, such as a Half and Half Large, with its own price and recipe, and write the two flavours in the order note for the kitchen." },
   { q: "Can delivery cost more than takeaway?", a: "Yes. A product can have a different price per order type, so a large pizza can be priced higher on delivery than at the counter. Delivery zones add their own charge and minimum order on top, matched from the area in the customer's address." },
   { q: "How is cheese costed when a customer adds extra?", a: "Each size can have its own recipe, so a large pizza deducts more dough, sauce and cheese than a small one. A modifier such as extra cheese can deduct its own stock item, for example 40 g of mozzarella, so the stock and the food cost both include it." },
-  { q: "Does it work for pizza shops outside Pakistan?", a: "Yes. Pick any three-letter currency, set your own VAT or sales tax as inclusive or exclusive, and pay for the plan in US dollars from $19 a month. FBR and PRA invoices only apply to branches in Pakistan." },
+  { q: "Does it work for pizza shops outside Pakistan?", a: "Yes. Pick any three-letter currency, set your own VAT or sales tax as inclusive or exclusive, and pay for the plan in US dollars from $13.87 a month. FBR and PRA invoices only apply to branches in Pakistan." },
 ];
 
 const POINTS = [

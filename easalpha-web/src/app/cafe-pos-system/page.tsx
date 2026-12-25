@@ -19,7 +19,7 @@ const FAQ = [
   { q: "Can I charge for oat milk, extra shots and syrups?", a: "Yes. Modifier groups hold the choices with their own prices, such as a size group (small, regular, large) and an extras group (extra shot, oat milk, caramel syrup). A group can be required or optional with a minimum and maximum, and the ingredients an add-on uses come off stock with the order." },
   { q: "Does it have a loyalty programme?", a: "Loyalty points and vouchers are on the Business plan. Customers earn points on each paid order and redeem them for a reward you define; vouchers can be printed in batches or made one per customer with a value, a minimum spend and an expiry date." },
   { q: "Can guests order from the table?", a: "Yes, on Pro and Business. Each table has a QR card. A guest scans it, sees your menu, orders and can call the waiter or ask for the bill. The order reaches the till for a cashier to accept, then goes to the kitchen or the bar station like any other." },
-  { q: "Does the cafe POS work outside Pakistan?", a: "Yes. The business currency is any three-letter code (USD, GBP, AED, EUR and so on), tax rates are yours to set as inclusive or exclusive VAT or sales tax, and plans are billed in US dollars from $19 a month. FBR and PRA invoicing are only switched on for businesses in Pakistan." },
+  { q: "Does the cafe POS work outside Pakistan?", a: "Yes. The business currency is any three-letter code (USD, GBP, AED, EUR and so on), tax rates are yours to set as inclusive or exclusive VAT or sales tax, and plans are billed in US dollars from $13.87 a month. FBR and PRA invoicing are only switched on for businesses in Pakistan." },
   { q: "What hardware do I need?", a: "A Windows, Mac or Linux PC or a touch terminal for the till, an ESC/POS receipt printer on USB or the network, and optionally a cash drawer, a barcode scanner and a tablet for the bar's ticket screen. You can start on a laptop you already own." },
 ];
 
@@ -89,7 +89,7 @@ export default function CafePosSystemPage() {
           <h3>3. Set tax and payment methods</h3>
           <p>Add your tax rate as inclusive or exclusive, and switch on the payment methods you take: cash, card, bank transfer, and in Pakistan JazzCash, EasyPaisa and Raast. Cash rounding to the nearest coin or note is a setting, shown on the receipt.</p>
           <h3>4. Choose a plan</h3>
-          <p>Starter covers one till with offline selling, customers and expenses. Pro adds the kitchen display, tables, QR ordering, inventory with recipes and tax invoices, which is what most cafes want. Business adds loyalty, vouchers, payroll and more branches. The numbers are on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link>, in rupees and dollars, and every plan starts with {TRIAL_DAYS} days free.</p>
+          <p>Starter covers two tills and riders with offline selling, customers and expenses. Pro adds the kitchen display, tables, QR ordering, inventory with recipes and tax invoices, which is what most cafes want. Business adds loyalty, vouchers, payroll and more branches. The numbers are on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link>, in rupees and dollars, and every plan starts with {TRIAL_DAYS} days free.</p>
         </GuideText>
       </Section>
 

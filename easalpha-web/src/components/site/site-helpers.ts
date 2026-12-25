@@ -10,12 +10,20 @@ export const TRIAL_DAYS = 40;
 /** Yearly billing is ten months' price: two months free. */
 export const YEARLY_MONTHS_CHARGED = 10;
 
+/** 25 Dec 2026: every plan is 27% cheaper, monthly and yearly, in PKR and USD. The API holds the same prices
+ *  (Plan::DEFAULTS); rupees are rounded down to a whole rupee, dollars to the nearest cent. */
+export const DISCOUNT_PERCENT = 27;
+
 export interface Plan {
   code: "starter" | "pro" | "business";
   name: string;
   tagline: string;
+  /** What the plan is charged at, a month. */
   pricePkrMinor: number;
   priceUsdMinor: number;
+  /** The price before the discount, shown crossed out. */
+  listPricePkrMinor: number;
+  listPriceUsdMinor: number;
   /** null means unlimited. */
   limits: { tills: number | null; staff: number | null; branches: number; whatsappMessages: number };
   highlights: string[];
@@ -47,30 +55,36 @@ export const PLANS: Plan[] = [
   {
     code: "starter",
     name: "Starter",
-    tagline: "One counter, the essentials done properly.",
-    pricePkrMinor: 2_500_00,
-    priceUsdMinor: 19_00,
-    limits: { tills: 1, staff: 3, branches: 1, whatsappMessages: 300 },
-    highlights: ["1 till", "3 staff logins", "1 branch", "Offline selling and receipts", "Customers, khata and expenses", "300 WhatsApp messages a month"],
-    features: { kitchen_display: false, tables: false, riders: false, inventory: false, tax: false, online_ordering: false, multi_branch: false, payroll: false, loyalty: false, aggregators: false, own_whatsapp_number: false, custom_domain: false },
+    tagline: "A small counter, the essentials done properly.",
+    pricePkrMinor: 1_825_00,
+    priceUsdMinor: 13_87,
+    listPricePkrMinor: 2_500_00,
+    listPriceUsdMinor: 19_00,
+    limits: { tills: 2, staff: 10, branches: 1, whatsappMessages: 300 },
+    highlights: ["2 tills", "10 staff logins", "1 branch", "Riders and delivery", "Offline selling and receipts", "Customers, khata and expenses", "300 WhatsApp messages a month"],
+    features: { kitchen_display: false, tables: false, riders: true, inventory: false, tax: false, online_ordering: false, multi_branch: false, payroll: false, loyalty: false, aggregators: false, own_whatsapp_number: false, custom_domain: false },
   },
   {
     code: "pro",
     name: "Pro",
     tagline: "Kitchen, stock, riders and tax for a busy restaurant.",
-    pricePkrMinor: 4_999_00,
-    priceUsdMinor: 39_00,
-    limits: { tills: 10, staff: null, branches: 1, whatsappMessages: 1000 },
-    highlights: ["10 tills", "Unlimited staff", "Inventory with recipe deduction", "Riders and tables", "Kitchen display", "Online ordering and tax invoices", "1,000 WhatsApp messages a month"],
-    features: { kitchen_display: true, tables: true, riders: true, inventory: true, tax: true, online_ordering: true, multi_branch: false, payroll: false, loyalty: false, aggregators: false, own_whatsapp_number: false, custom_domain: false },
+    pricePkrMinor: 3_649_00,
+    priceUsdMinor: 28_47,
+    listPricePkrMinor: 4_999_00,
+    listPriceUsdMinor: 39_00,
+    limits: { tills: 10, staff: null, branches: 2, whatsappMessages: 1000 },
+    highlights: ["10 tills", "Unlimited staff", "2 branches", "Inventory with recipe deduction", "Riders and tables", "Kitchen display", "Online ordering and tax invoices", "1,000 WhatsApp messages a month"],
+    features: { kitchen_display: true, tables: true, riders: true, inventory: true, tax: true, online_ordering: true, multi_branch: true, payroll: false, loyalty: false, aggregators: false, own_whatsapp_number: false, custom_domain: false },
     popular: true,
   },
   {
     code: "business",
     name: "Business",
     tagline: "Every branch, every surface, every report.",
-    pricePkrMinor: 8_999_00,
-    priceUsdMinor: 69_00,
+    pricePkrMinor: 6_569_00,
+    priceUsdMinor: 50_37,
+    listPricePkrMinor: 8_999_00,
+    listPriceUsdMinor: 69_00,
     limits: { tills: null, staff: null, branches: 20, whatsappMessages: 3000 },
     highlights: ["Unlimited tills", "Up to 20 branches", "Loyalty and vouchers", "Attendance and payroll", "Foodpanda and aggregators", "Custom domain", "WhatsApp from your own number", "3,000 WhatsApp messages a month"],
     features: { kitchen_display: true, tables: true, riders: true, inventory: true, tax: true, online_ordering: true, multi_branch: true, payroll: true, loyalty: true, aggregators: true, own_whatsapp_number: true, custom_domain: true },
@@ -79,6 +93,17 @@ export const PLANS: Plan[] = [
 
 export function monthlyMinor(plan: Plan, currency: Currency): number {
   return currency === "PKR" ? plan.pricePkrMinor : plan.priceUsdMinor;
+}
+
+/** The monthly price before the discount. */
+export function listMonthlyMinor(plan: Plan, currency: Currency): number {
+  return currency === "PKR" ? plan.listPricePkrMinor : plan.listPriceUsdMinor;
+}
+
+/** The crossed-out price on a card: the price before the discount, for the same currency and period. */
+export function displayListPriceMinor(plan: Plan, currency: Currency, period: Period): number {
+  const m = listMonthlyMinor(plan, currency);
+  return period === "monthly" ? m : yearlyPerMonthMinor(m);
 }
 
 /** Charged once a year: ten months' price. */

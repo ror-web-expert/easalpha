@@ -153,6 +153,7 @@ Plan for 25 to 27: one release, 0.7.0.
 | 54 | Parity and audit checks | Run again: every screen against the spec, and every endpoint that writes money or stock called twice and cut off halfway | Medium |
 | 55 | Direct Unpaid in the journal | A sale in the reports at once, in the journal only when paid. Kept by choice; the profit and loss shows a timing line | None unless the owner asks |
 | 56 | Demo Cafe tax | PRA 16% was still active on the demo's products on 5 Dec 2026. The owner wanted tax off there. Flip Charges and Tax, Charge tax | Small |
+| 57 | Plan features are not enforced | The till, staff and branch limits of a plan are enforced by the API (`plan.limit`, 403). The features of a plan (kitchen display, tables, inventory, tax, online ordering, payroll, loyalty, aggregators, own WhatsApp number, custom domain) are only shown on the pricing and plan pages: a Starter business can use all of them. The monthly WhatsApp allowance is counted, not blocked. Left open by the owner's choice on 25 Dec 2026 | Large if enforced |
 
 ---
 
@@ -217,6 +218,7 @@ Tasks only the owner can do (no choice to make):
 | # | Rule | Reason |
 |---|---|---|
 | 16 | the original functional spec is the requirement. Extras stay, and nothing built is removed without the owner saying so | Owner's rule of 10 Oct 2026 |
+| 17 | Plans from 25 Dec 2026: Starter has 2 tills, 10 staff, 1 branch and riders; Pro has 10 tills and 2 branches; Business is unchanged. Every plan is 27% cheaper (Rs 1,825, Rs 3,649, Rs 6,569; $13.87, $28.47, $50.37 a month; yearly is ten months). The price before the discount is kept as the list price and shown crossed out. Prices live in `Plan::DEFAULTS` and in `site-helpers.ts` `PLANS`: change both together | Owner's decision of 25 Dec 2026 |
 | 17 | Admin pages follow the ARFAPOS spec for features, tables and headings. Colours, name and logo are always EasAlpha's own | Owner's rule of 23 Dec 2026 |
 | 18 | Before building a screen that needs new data, say the model, columns and endpoint | Section 3.1 exists because layouts were shipped ahead of data |
 | 19 | A setting that is stored but not yet used says so on the screen | An owner must not think a switch works when it does not |

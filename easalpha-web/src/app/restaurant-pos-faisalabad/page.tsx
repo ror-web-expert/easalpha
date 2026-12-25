@@ -107,7 +107,7 @@ export default function RestaurantPosFaisalabadPage() {
           <p>Add the card and cash tax rates and switch on the payment methods you take: cash, card, JazzCash, EasyPaisa, Raast QR and bank transfer. Add the offices that order on account as customers with a credit limit each. Enter the PRA registration details for the branch when you have them.</p>
           <h3>Rest of the week: canteen, kitchen and stock</h3>
           <p>For a mill canteen, enrol the workers&apos; fingerprint ids and set the day&apos;s plan with the worker&apos;s price per dish. Pair a tablet as the kitchen screen, and on Pro add recipes so flour, meat and oil come off stock with each order; the <Link href="/restaurant-inventory-software" className={GUIDE_LINK}>inventory guide</Link> shows how.</p>
-          <p>Starter is {price(0)} a month, Pro {price(1)} and Business {price(2)}, with no setup fee and no per-order fees. Tax invoices, the kitchen display and riders need Pro; the canteen, payroll and a second branch need Business. The full comparison is on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> and every feature is on the <Link href="/features" className={GUIDE_LINK}>features page</Link>.</p>
+          <p>Starter is {price(0)} a month, Pro {price(1)} and Business {price(2)}, with no setup fee and no per-order fees. Tax invoices and the kitchen display need Pro, which also covers a second branch; the canteen and payroll need Business. The full comparison is on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> and every feature is on the <Link href="/features" className={GUIDE_LINK}>features page</Link>.</p>
         </GuideText>
       </Section>
 

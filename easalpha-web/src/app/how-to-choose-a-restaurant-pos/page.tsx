@@ -119,7 +119,7 @@ export default function HowToChooseRestaurantPosPage() {
             <li><strong>Tax:</strong> invoices go to the authority your branch is registered with (FBR, PRA, SRB, KPRA or BRA) once your credentials are entered. See the <Link href="/fbr-pos-integration" className={GUIDE_LINK}>FBR POS integration guide</Link>.</li>
             <li><strong>Stock:</strong> recipes and sub-recipes, food cost per dish, actual against theoretical. See the <Link href="/restaurant-inventory-software" className={GUIDE_LINK}>inventory guide</Link> and the <Link href="/restaurant-food-cost-formula" className={GUIDE_LINK}>food cost formula</Link>.</li>
             <li><strong>Hardware and payments:</strong> Windows, Mac or Linux PCs and standard ESC/POS printers from the <Link href="/download" className={GUIDE_LINK}>download page</Link>; your own bank&apos;s card machine.</li>
-            <li><strong>Price and contract:</strong> flat monthly plans from Rs 2,500 or $19, no per-order fees, no contract, {TRIAL_DAYS} days free with no card. See the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> and the full <Link href="/features" className={GUIDE_LINK}>features page</Link>.</li>
+            <li><strong>Price and contract:</strong> flat monthly plans from Rs 1,825 or $13.87, no per-order fees, no contract, {TRIAL_DAYS} days free with no card. See the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> and the full <Link href="/features" className={GUIDE_LINK}>features page</Link>.</li>
             <li><strong>Data and support:</strong> reports export to CSV and PDF; support is 24/7 on WhatsApp and email in English and Urdu, and helps import your menu from Excel or CSV.</li>
           </ul>
         </GuideText>

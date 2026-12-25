@@ -107,7 +107,7 @@ export default function RestaurantPosMultanPage() {
           <p>Add the card and cash tax rates and switch on the payment methods you take: cash, card, JazzCash, EasyPaisa, Raast QR and bank transfer. Enter the PRA registration details for the branch when you have them; until then the sandbox shows cashiers how the invoice number will appear.</p>
           <h3>Rest of the week: stock, seasons and the kitchen</h3>
           <p>On Pro, add the stock items with expiry tracking where it matters and recipes for the best sellers. Set the seasonal items to show by date. Pair a tablet as the kitchen screen for the restaurant side.</p>
-          <p>Starter is {price(0)} a month, Pro {price(1)} and Business {price(2)}, with no setup fee and no per-order fees. Tax invoices, inventory and the kitchen display need Pro; a second branch needs Business. The full comparison is on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> and every feature is on the <Link href="/features" className={GUIDE_LINK}>features page</Link>.</p>
+          <p>Starter is {price(0)} a month, Pro {price(1)} and Business {price(2)}, with no setup fee and no per-order fees. Tax invoices, inventory and the kitchen display need Pro, which also covers a second branch; three or more branches need Business. The full comparison is on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> and every feature is on the <Link href="/features" className={GUIDE_LINK}>features page</Link>.</p>
         </GuideText>
       </Section>
 

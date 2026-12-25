@@ -97,7 +97,7 @@ export default function RestaurantEposSystemPage() {
           <h3>3. Install the till</h3>
           <p>Install the desktop app from the <Link href="/download" className={GUIDE_LINK}>download page</Link> on the counter PC, pair it with a code and connect the receipt printer and cash drawer. A tablet for the kitchen or for table orders pairs the same way.</p>
           <h3>4. Choose a plan</h3>
-          <p>Starter ({usd(0)} a month) covers one till with offline selling, receipts, customers and expenses. Pro ({usd(1)}) adds the kitchen display, tables, QR ordering, inventory with recipes and online ordering, which is what most cafes and pizza shops want. Business ({usd(2)}) adds loyalty, vouchers, payroll and more branches. Yearly plans cost ten months, there is no contract or per-order fee, and every plan starts with {TRIAL_DAYS} days free. The <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> has every limit side by side.</p>
+          <p>Starter ({usd(0)} a month) covers two tills and riders with offline selling, receipts, customers and expenses. Pro ({usd(1)}) adds the kitchen display, tables, QR ordering, inventory with recipes and online ordering, which is what most cafes and pizza shops want. Business ({usd(2)}) adds loyalty, vouchers, payroll and more branches. Yearly plans cost ten months, there is no contract or per-order fee, and every plan starts with {TRIAL_DAYS} days free. The <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> has every limit side by side.</p>
         </GuideText>
       </Section>
 

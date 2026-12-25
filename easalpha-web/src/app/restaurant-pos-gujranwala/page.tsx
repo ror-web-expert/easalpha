@@ -107,7 +107,7 @@ export default function RestaurantPosGujranwalaPage() {
           <p>Add the card and cash tax rates and switch on the payment methods you take: cash, card, JazzCash, EasyPaisa, Raast QR and bank transfer. Draw the family hall as a floor with its tables. Enter the PRA registration details for the branch when you have them. The <Link href="/bbq-restaurant-pos" className={GUIDE_LINK}>BBQ restaurant guide</Link> covers the floor and the grill in detail.</p>
           <h3>Rest of the week: kitchen, riders and stock</h3>
           <p>Pair a tablet for each station as the kitchen screen, give riders their pairing code and, on Pro, add recipes so meat comes off stock with each order.</p>
-          <p>Starter is {price(0)} a month, Pro {price(1)} and Business {price(2)}, with no setup fee and no per-order fees. Tax invoices, tables, the kitchen display and riders need Pro; a second branch needs Business. The full comparison is on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> and every feature is on the <Link href="/features" className={GUIDE_LINK}>features page</Link>.</p>
+          <p>Starter is {price(0)} a month, Pro {price(1)} and Business {price(2)}, with no setup fee and no per-order fees. Tax invoices, tables and the kitchen display need Pro, which also covers a second branch; three or more branches need Business. The full comparison is on the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> and every feature is on the <Link href="/features" className={GUIDE_LINK}>features page</Link>.</p>
         </GuideText>
       </Section>
 

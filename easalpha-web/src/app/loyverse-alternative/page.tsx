@@ -33,7 +33,7 @@ const ROWS: [string, string, string][] = [
   ["Khata (customer tabs)", "Orders on account, credit limits, ledger, aging, WhatsApp balance message on payment.", "Not mentioned on the pages we checked."],
   ["Tax invoices in Pakistan", "Invoices to the authority your branch is registered with (FBR, PRA, SRB, KPRA or BRA) once your credentials are entered.", "Not mentioned on the pages we checked."],
   ["Hardware", "Windows, Mac or Linux PC or touch terminal, ESC/POS printers, cash drawer, tablets.", "iPhone, iPad or Android phone or tablet you already own [3]."],
-  ["Pricing model", "Starter Rs 2,500 / $19, Pro Rs 4,999 / $39, Business Rs 8,999 / $69 a month. No per-order fees.", "Free POS; add-ons $5 a month per store, $5 per employee, $25 per store [1]."],
+  ["Pricing model", "Starter Rs 1,825 / $13.87, Pro Rs 3,649 / $28.47, Business Rs 6,569 / $50.37 a month. No per-order fees.", "Free POS; add-ons $5 a month per store, $5 per employee, $25 per store [1]."],
   ["Contract", "None. Monthly plans cancel any time; yearly is ten months' price.", "Add-ons monthly or yearly, each with a 14-day trial [1]."],
 ];
 
@@ -125,7 +125,7 @@ export default function LoyverseAlternativePage() {
         <SectionHeading align="left" eyebrow="Switching" title="Moving from Loyverse" />
         <GuideText className="mx-0 mt-8">
           <p>Put your item and customer lists into spreadsheets. Import products, categories and prices into EasAlpha from Excel or CSV, and customers, suppliers and employees from CSV. If a file needs reshaping, send it to support on WhatsApp or email and we help map it, in English or Urdu, 24 hours a day.</p>
-          <p>Install the till from the <Link href="/download" className={GUIDE_LINK}>download page</Link> and pair it with a code. Add opening khata balances, then recipes and opening stock once sales are running. Starter costs Rs 2,500 a month and every plan starts with a {TRIAL_DAYS}-day free trial with no card; the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> shows what each plan includes.</p>
+          <p>Install the till from the <Link href="/download" className={GUIDE_LINK}>download page</Link> and pair it with a code. Add opening khata balances, then recipes and opening stock once sales are running. Starter costs Rs 1,825 a month and every plan starts with a {TRIAL_DAYS}-day free trial with no card; the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link> shows what each plan includes.</p>
         </GuideText>
       </Section>
 

@@ -21,7 +21,7 @@ const FAQ = [
   { q: "How is cash on delivery handled?", a: "When a rider taps Delivered on an unpaid order they enter the cash collected, with one-tap Exact and Nothing buttons. At settlement the Rider Vault adds up the cash still owed on their delivered orders plus any float they hold, the cashier counts what they hand in, and any shortfall is recorded and shows in the admin notifications." },
   { q: "Does the rider app work without signal?", a: "Yes. Every status tap is saved on the phone first with the time it happened and sent when signal returns, in order. A rider who delivers in a basement with no signal does not lose the Delivered tap or the cash figure." },
   { q: "Can I use part-time or one-off riders?", a: "Yes. A temporary rider can be added for one order, a set number of orders, the rest of today or a set number of hours, and expires by itself. You choose whether a temporary rider may collect cash." },
-  { q: "Which plan has delivery and riders?", a: `Riders, zones and the rider app are on Pro (Rs 4,999 or $39 a month) and Business (Rs 8,999 or $69). Foodpanda orders by webhook are on Business. Every plan has a ${TRIAL_DAYS}-day free trial, no card.` },
+  { q: "Which plan has delivery and riders?", a: `Riders, zones and the rider app are on every plan, from Starter at Rs 1,825 or $13.87 a month. Foodpanda orders by webhook are on Business. Every plan has a ${TRIAL_DAYS}-day free trial, no card.` },
 ];
 
 const POINTS = [
@@ -101,7 +101,7 @@ export default function RestaurantDeliverySoftwarePage() {
         <GuideText className="mx-0 mt-8">
           <p>There is no live GPS map of riders, no automatic route planning across several orders, and no automatic assignment: a person picks the rider. Zones match by area names in the address rather than by drawing shapes on a map, which suits cities where customers write their area and block. Delivered never closes the order by itself, on purpose: the cashier closes it once the money is in.</p>
           <p>Orders from your own ordering website arrive at the till without commission, and on Business, Foodpanda orders arrive by webhook with their commission percentage recorded, so all delivery orders share one board. Fast food and pizza shops do most of their delivery trade this way; the <Link href="/fast-food-pos-system" className={GUIDE_LINK}>fast food POS guide</Link> and the <Link href="/pizza-pos-system" className={GUIDE_LINK}>pizza POS guide</Link> show the rest of their day, and a delivery-only kitchen should read the <Link href="/cloud-kitchen-pos" className={GUIDE_LINK}>cloud kitchen guide</Link>.</p>
-          <p>Delivery, riders and zones are on the Pro and Business plans; see the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link>. Install the till from the <Link href="/download" className={GUIDE_LINK}>download page</Link>; the rider app needs no download at all.</p>
+          <p>Delivery, riders and zones are on every plan; see the <Link href="/pricing" className={GUIDE_LINK}>pricing page</Link>. Install the till from the <Link href="/download" className={GUIDE_LINK}>download page</Link>; the rider app needs no download at all.</p>
         </GuideText>
       </Section>
 
