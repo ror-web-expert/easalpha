@@ -108,7 +108,7 @@ export default function HomePage() {
             <div className="relative lg:origin-left lg:[transform:rotateY(-6deg)]">
               <BrowserFrame shot={SHOTS.dashboard} sizes="(max-width: 1024px) 100vw, 620px" priority dark />
             </div>
-            <div className="absolute -right-3 -top-6 grid h-24 w-24 -rotate-12 place-items-center rounded-full bg-brand-cta text-center text-sm font-extrabold leading-tight text-white shadow-[0_18px_40px_-12px_rgba(194,65,12,0.8)] ring-4 ring-[#0B1F3A] sm:-right-6 sm:-top-8 sm:h-28 sm:w-28 sm:text-base">Free<br />{TRIAL_DAYS} days</div>
+            <div className="absolute -right-3 -top-6 grid h-24 w-24 -rotate-12 place-items-center rounded-full bg-linear-to-br from-[#FFB057] via-[#FF7A1A] to-[#EA580C] text-center text-sm font-extrabold leading-tight text-[#0B1F3A] shadow-[0_18px_40px_-12px_rgba(255,122,26,0.75)] ring-4 ring-[#0B1F3A] sm:-right-6 sm:-top-8 sm:h-28 sm:w-28 sm:text-base">Free<br />{TRIAL_DAYS} days</div>
             <GlassCard icon={CloudOff} title="Offline" text="sells with no internet" className="absolute -left-6 bottom-16 hidden sm:flex" />
             <GlassCard icon={MessageCircle} title="WhatsApp" text="receipts from your own number" className="absolute -bottom-7 right-4 hidden sm:flex lg:right-0" />
           </div>

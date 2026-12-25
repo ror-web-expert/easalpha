@@ -1,5 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
+import { SHOTS_VERSION } from "./shots-version";
 
 // The client setup guide: every configuration screen in first-day order, 3-6 short steps each, one screenshot per
 // section. Rendered by /setup-guide (full site page) and /setup-guide/print (bare, for the PDF). Wording follows the
@@ -244,7 +245,7 @@ export function GuideSectionBlock({ s, n, print }: { s: GuideSection; n: number;
         ))}
       </p>
       {s.img ? (
-        <Image src={`/setup-guide/${s.img}.webp`} alt={s.alt ?? s.title} width={1200} height={750} unoptimized={print} loading={print ? "eager" : "lazy"}
+        <Image src={`/setup-guide/${s.img}.webp?v=${SHOTS_VERSION}`} alt={s.alt ?? s.title} width={1200} height={750} unoptimized={print} loading={print ? "eager" : "lazy"}
           className="mt-5 w-full rounded-2xl border border-[#E6EBF2] shadow-[0_10px_30px_-20px_rgba(11,31,58,0.35)]" />
       ) : null}
     </section>

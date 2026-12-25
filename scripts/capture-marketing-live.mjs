@@ -14,7 +14,8 @@ const login = await api("/auth/login", { method: "POST", body: { email: EMAIL, p
 if (!T) { console.error("login failed", login.status); process.exit(1); }
 const cleanup = async () => { for (const d of (await api("/devices", { token: T })).j?.data || []) if (/^Shot /.test(d.name)) await api(`/devices/${d.id}`, { method: "DELETE", token: T }); };
 await cleanup();
-const browser = await chromium.launch({ channel: "chrome", headless: true, ignoreDefaultArgs: ["--hide-scrollbars"] });
+// Scrollbars stay hidden (the default): in a small marketing picture they read as clutter.
+const browser = await chromium.launch({ channel: "chrome", headless: true });
 const shot = async (page, name, opts = {}) => { if (!want(name)) return; await page.waitForTimeout(opts.wait ?? 2000); await page.mouse.move(0, 0); await page.screenshot({ path: OUT + name + ".png", fullPage: false }); console.log("shot", name); };
 const ctx = (vp, extra = {}) => browser.newContext({ viewport: vp, deviceScaleFactor: 2, userAgent: UA, ...extra });
 try {
@@ -143,4 +144,6 @@ for (const token of (global.testTokens ?? [global.testToken]).filter(Boolean)) {
   if (!mine.length) console.log("test order not found to void:", token);
 }
 await cleanup();
+// A new version on the picture addresses, so browsers drop the copies they saved.
+if (!process.env.OUT) { const d = new Date(); const v = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`; const f = new URL("../easalpha-web/src/components/site/shots-version.ts", import.meta.url).pathname; fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/SHOTS_VERSION = "[^"]*"/, `SHOTS_VERSION = "${v}"`)); console.log("shots version", v); }
 console.log("done");

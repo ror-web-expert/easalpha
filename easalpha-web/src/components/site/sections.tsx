@@ -6,6 +6,7 @@ import { Reveal } from "./reveal";
 import { Txt } from "./txt";
 import type { UiKey } from "./site-helpers";
 import { trackAttrs } from "@/lib/analytics";
+import { SHOTS_VERSION } from "./shots-version";
 
 /** An analytics event a link sends when clicked; see lib/analytics.ts. */
 export type Track = { name: string; props?: Record<string, string> };
@@ -76,6 +77,9 @@ export function SecondaryLink({ href, children, className, size = "md", dark, tr
   );
 }
 
+/** A picture address with the capture version, so a retaken picture replaces the copy a browser saved for 30 days. */
+export const shotSrc = (src: string) => `${src}?v=${SHOTS_VERSION}`;
+
 export type Shot = { src: string; alt: string; width: number; height: number; url?: string };
 
 /** Admin and storefront captures are 2880x1800 at 2x; till and kitchen 2732x1536; phones 1170x2532. */
@@ -115,7 +119,7 @@ export function BrowserFrame({ shot, sizes, priority, className, glow = true, da
           </span>
           {shot.url ? <span className={cn("mx-auto truncate rounded-md px-3 py-0.5 text-[11px]", dark ? "bg-white/10 text-white/70" : "bg-white text-slate-500 ring-1 ring-slate-200")}>{shot.url}</span> : null}
         </div>
-        <Image src={shot.src} alt={shot.alt} width={shot.width} height={shot.height} sizes={sizes} priority={priority} fetchPriority={priority ? "high" : undefined} className="block h-auto w-full" />
+        <Image src={shotSrc(shot.src)} alt={shot.alt} width={shot.width} height={shot.height} sizes={sizes} priority={priority} fetchPriority={priority ? "high" : undefined} className="block h-auto w-full" />
       </div>
     </div>
   );
@@ -127,7 +131,7 @@ export function PhoneFrame({ shot, sizes, className, priority }: { shot: Shot; s
       <div aria-hidden className="pointer-events-none absolute -inset-5 -z-10 rounded-[3rem] bg-linear-to-br from-[#FF7A1A]/30 to-[#0B1F3A]/20 blur-2xl" />
       <div className="relative overflow-hidden rounded-[2.2rem] border-[7px] border-[#0B1F3A] bg-[#0B1F3A] shadow-[0_24px_60px_-20px_rgba(11,31,58,0.6)] [--heading-color:#fff]">
         <div aria-hidden className="absolute left-1/2 top-0 z-10 h-5 w-24 -translate-x-1/2 rounded-b-xl bg-[#0B1F3A] [--heading-color:#fff]" />
-        <Image src={shot.src} alt={shot.alt} width={shot.width} height={shot.height} sizes={sizes} priority={priority} className="block h-auto w-full rounded-[1.7rem]" />
+        <Image src={shotSrc(shot.src)} alt={shot.alt} width={shot.width} height={shot.height} sizes={sizes} priority={priority} className="block h-auto w-full rounded-[1.7rem]" />
       </div>
     </div>
   );
