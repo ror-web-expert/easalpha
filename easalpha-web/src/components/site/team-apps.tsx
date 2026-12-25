@@ -49,7 +49,7 @@ export async function TeamApps({ origin, exampleSlug = "demo-cafe" }: { origin: 
             <p className="mt-4 flex items-start gap-2 rounded-xl bg-[#F4F7FB] p-3 text-sm text-slate-700"><Lock className="mt-0.5 h-4 w-4 shrink-0 text-[#0B1F3A]" aria-hidden />{c.who}</p>
             <div className="mt-5 grid flex-1 gap-5 sm:grid-cols-[1fr_auto] sm:items-start">
               <ol className="space-y-3 text-sm text-slate-700">
-                {c.steps.map((s, n) => <li key={s} className="flex gap-3"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-brand-cta text-xs font-bold text-white">{n + 1}</span><span className="pt-0.5">{s}</span></li>)}
+                {c.steps.map((s, n) => <li key={s} className="flex gap-3"><span className="grid h-6 w-6 shrink-0 place-items-center rounded-full bg-cta-grad text-xs font-bold text-white">{n + 1}</span><span className="pt-0.5">{s}</span></li>)}
               </ol>
               <figure className="flex flex-col items-center gap-2">
                 <div role="img" aria-label={c.qrCaption} className="h-36 w-36 rounded-xl bg-white p-2 ring-1 ring-slate-200" dangerouslySetInnerHTML={{ __html: c.qr }} />

@@ -368,3 +368,8 @@ select.appearance-none {
   .sec::after, .marquee { animation: none; }
   .marquee { flex-wrap: wrap; width: auto; justify-content: center; }
 }
+
+/* The public site's orange: one gradient of the CTA colour on every orange button, badge and chip (white text passes
+   AA on every stop). */
+@utility bg-cta-grad { background-image: linear-gradient(135deg, #cc4a0e 0%, var(--brand-cta) 45%, var(--brand-cta-hover) 100%); background-color: var(--brand-cta); }
+@utility bg-cta-grad-hover { background-image: linear-gradient(135deg, #b93d0b 0%, #a8380b 45%, #86290f 100%); background-color: var(--brand-cta-hover); }

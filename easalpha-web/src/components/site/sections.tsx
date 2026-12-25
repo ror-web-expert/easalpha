@@ -63,7 +63,7 @@ export function SectionHeading({ eyebrow, title, titleKey, text, align = "center
 
 export function PrimaryLink({ href, children, className, size = "md", track }: { href: string; children: React.ReactNode; className?: string; size?: "md" | "lg"; track?: Track }) {
   return (
-    <Link href={href} {...(track ? trackAttrs(track.name, track.props) : {})} className={cn("inline-flex items-center justify-center gap-2 rounded-full bg-brand-cta font-semibold text-white shadow-sm transition hover:bg-brand-cta-hover hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cta", size === "lg" ? "h-13 px-7 text-base" : "h-11 px-6 text-sm", className)}>
+    <Link href={href} {...(track ? trackAttrs(track.name, track.props) : {})} className={cn("inline-flex items-center justify-center gap-2 rounded-full bg-cta-grad font-semibold text-white shadow-sm transition hover:bg-cta-grad-hover hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-cta", size === "lg" ? "h-13 px-7 text-base" : "h-11 px-6 text-sm", className)}>
       {children}
     </Link>
   );
@@ -189,7 +189,7 @@ export function CtaBand({ title, titleKey, text, primary = { href: "/signup", la
         {titleKey ? <Txt k={titleKey} as="h2" className={h2} /> : <h2 className={h2}>{title}</h2>}
         <p className="mx-auto mt-5 max-w-2xl text-[17px] leading-[1.6] text-white/80 sm:text-lg">{text}</p>
         <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
-          <Link href={primary.href} {...trackAttrs("cta_start_free_click", { where: "footer" })} className="inline-flex h-13 items-center justify-center gap-2 rounded-full bg-brand-cta px-7 text-base font-semibold text-white shadow-lg transition hover:bg-brand-cta-hover">{primary.label}<ArrowRight className="h-4 w-4" /></Link>
+          <Link href={primary.href} {...trackAttrs("cta_start_free_click", { where: "footer" })} className="inline-flex h-13 items-center justify-center gap-2 rounded-full bg-cta-grad px-7 text-base font-semibold text-white shadow-lg transition hover:bg-cta-grad-hover">{primary.label}<ArrowRight className="h-4 w-4" /></Link>
           {secondary ? <SecondaryLink href={secondary.href} size="lg" dark>{secondary.label}</SecondaryLink> : null}
         </div>
         <Reassurance className="mt-8 justify-center" />
