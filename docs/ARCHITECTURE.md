@@ -408,6 +408,8 @@ Action Cable is mounted at `/cable`. The client is `easalpha-web/src/lib/cable.t
 
 The connection takes the same JWT as the API (`?token=` or the header). Channels check the subscriber's rights again when they subscribe and every minute after, so a removed device loses its socket. Broadcasts are sent from `app/services/realtime.rb`. A failed broadcast is logged and never fails the request.
 
+In production the messages pass through the table `solid_cable_messages` in the cable database (`config/cable.yml`). A new server gets the table from `db/cable_schema.rb`, an existing one from the migration in `db/cable_migrate`; `bin/start` runs both paths through `db:prepare` and then grants the table to the app role. Every screen that listens also asks again on a timer (the kitchen display and token screen every 5 seconds, the till every 10), so a broken socket shows as slower updates, not as missing ones.
+
 Browser push uses Web Push with VAPID keys (`app/services/push/notifier.rb`, `PushDeliveryJob`, table `push_subscriptions`). The service worker shows the notification.
 
 ---

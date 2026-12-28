@@ -69,6 +69,7 @@ Sizes used below: **small** is up to a day, **medium** is two to four days, **la
 | Public site redesign | Section backgrounds, screen slider, feature ticker, six page banner looks | 24 Dec 2026 |
 | Report PDFs | Every report PDF redrawn through `easalpha-web/src/lib/pdf.ts`, PDF added to five inventory reports and the canteen report, Cashier Reports crash fixed | 24 Dec 2026 |
 | WhatsApp review and fixes | The sender can read its queue (production had never sent a message), codes only through EasAlpha's own phone linked in the super panel, pairing that stops when its codes run out, one connection per session, reconnecting phones keep their messages waiting, paced bulk sends, delivered and read from a linked phone, STOP on a linked phone, templates offered only where they can be filled, an end-to-end check that runs as the live server does (`scripts/whatsapp-e2e.sh`). From the independent review before the push: a phone WhatsApp has stopped is not counted as able to send, a retried send is not delivered twice (one message for one key), a message WhatsApp refuses after taking it reads failed, a STOP written while the link was offline is applied, and reports wait about 13 minutes for an API that is restarting | 29 Dec 2026 |
+| Live updates on the live server | The cable database gets its table (a migration for the running server, the schema file for a new one), so order, kitchen and token screens update at once instead of on their timers; `ReportScheduleJob` finds its schedule under Row-Level Security | 29 Dec 2026 |
 
 ---
 
@@ -224,6 +225,7 @@ Tasks only the owner can do (no choice to make):
 | 38 | A background job enters the business before it reads that business's rows, and its spec runs it as the app role (`as_app_role`) | Production never sent a WhatsApp message: the job saw no rows under Row-Level Security, and the specs had left that table out of the policies (found 29 Dec 2026) |
 | 39 | A login code goes out only through a sender EasAlpha controls | Sent through a restaurant's phone, the restaurant could read it and sign in as that person |
 | 40 | Check a feature that depends on an outside service on the live server's own records, not only in tests | 77 WhatsApp messages were stored and none was sent for four weeks before anyone looked |
+| 41 | After a deploy, read the live server's API log for errors that no request shows | Live updates had failed since the first deploy (the cable database had no table); the screens fell back to asking on a timer, so nobody noticed (found 29 Dec 2026) |
 
 ### Product rules
 
