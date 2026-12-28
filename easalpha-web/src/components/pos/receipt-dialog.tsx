@@ -47,7 +47,9 @@ export function ReceiptDialog({ receipt, change, onClose, onNew, offline }: { re
     setSending(true);
     try {
       const r = await api<{ sent: boolean; to: string }>(`/orders/${receipt.order.id}/receipt/send`, { method: "POST", auth: "pos", body: { phone: phone || undefined } });
-      toast.success(`Receipt sent to ${r.to}`);
+      // sent false: no WhatsApp phone is linked, so the receipt was only stored. The till used to say "sent" for those.
+      if (r.sent) toast.success(`Receipt sent to ${r.to}`);
+      else toast.error("Receipt not sent", "WhatsApp is not connected for this business. The owner connects it in the admin panel: Settings, WhatsApp.");
     } catch (e) { toast.error("Could not send", errorMessage(e)); }
     finally { setSending(false); }
   };

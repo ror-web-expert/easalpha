@@ -111,6 +111,19 @@ module EasAlpha
       conn.execute(on ? "RESET app.current_business_id; SET app.rls_bypass = 'on'" : "RESET app.rls_bypass")
     end
 
+    # Runs the block with the bypass flag on, even inside a business's request, then hands the connection back to
+    # where it was. For a row that belongs to no business (the message of a login code) written while a business is
+    # signed in: the policy refuses such a row there. Only for rows the code itself makes, never for what a request names.
+    def as_platform(conn = ActiveRecord::Base.connection)
+      bypass!(conn, true)
+      yield
+    ensure
+      if Current.business_id then set_business!(conn, Current.business_id)
+      elsif Current.allow_unscoped then bypass!(conn, true)
+      else reset!(conn)
+      end
+    end
+
     def protected_tables
       ActiveRecord::Base.connection.select_values("SELECT tablename FROM pg_tables WHERE schemaname='public' AND rowsecurity")
     end

@@ -762,6 +762,10 @@ Finance screens:
 
 - Staff are added under Staff (by type) and invited by WhatsApp or email. Deactivating a member removes access on
   every app at once. An offline device follows on its next sync.
+- An invitation by WhatsApp is a link sent from the restaurant's linked phone. The code that proves the invited
+  person holds the number, and every login code, is sent from EasAlpha's own phone (super panel, Settings), never from
+  a restaurant's. While EasAlpha's phone is not linked, the invitation page and the login page say that codes are not
+  available and how to get in without one (email invitation, or email and password).
 - Each member has a role. Staff, Roles edits roles and copies them.
 - Manage Access edits one member's permissions directly. Presets fill the editor: Cashier, Supervisor, Manager. Once
   edited, the member's own list is the whole truth and the role no longer applies.
@@ -937,6 +941,12 @@ Rules:
 - A customer who never ordered gets no regular discount. Online orders get none.
 - Birthday offers: a one-use coupon sent by WhatsApp on the customer's birthday, to customers who opted in.
 - Customers, Campaigns sends WhatsApp campaigns to customers. The till's Campaign tab sends vouchers.
+- A customer who answers STOP on WhatsApp is opted out at that restaurant: campaigns, birthday offers and bulk sends
+  skip them until the restaurant switches WhatsApp on again on the customer's page. Receipts, bills and payment
+  notices still go to them.
+- From a linked phone, the messages of a campaign or a bulk send leave one at a time, a few seconds apart (Settings,
+  WhatsApp, Advanced), so that WhatsApp does not block the number. Send Logs shows each message as waiting, sent,
+  delivered or read.
 
 ---
 

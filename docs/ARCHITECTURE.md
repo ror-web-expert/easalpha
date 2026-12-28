@@ -64,7 +64,7 @@ All of these are routes in `easalpha-web/src/app`.
 | QR table ordering | `/q/<token>` | Guests at a table | None | Orders land in the same pending queue as storefront orders. |
 | Public bill | `/bill/<token>` | Khata customers | Signed link | The bill is rebuilt from the ledger each time. |
 | Set up this device | `/setup` | Owner or manager, once per machine | Admin login | Chooses what the machine is (till, tablet, kitchen, token screen, rider phone) and pairs it. |
-| Super panel | `/super/...` | EasAlpha staff | Own login and own token | Businesses, support inbox, invoices, feature flags, platform settings. |
+| Super panel | `/super/...` | EasAlpha staff | Own login and own token | Businesses, support inbox, invoices, feature flags, platform settings, EasAlpha's own WhatsApp phone for login codes. |
 | Desktop app | Electron, loads `/setup` | Till PCs | Same as the till | See section 13. |
 
 There are no native mobile apps. The rider app, the waiter tablet and the customer app are installable web pages.
@@ -110,7 +110,7 @@ easalpha/
   easalpha-api/          Rails API, jobs, channels
   easalpha-web/          Next.js app: every screen
   easalpha-desktop/      Electron shell for the till
-  easalpha-whatsapp/     WhatsApp gateway (one file: server.js)
+  easalpha-whatsapp/     WhatsApp gateway (server.js starts it; gateway.js holds the sessions and routes)
   deploy/                Docker Compose files, Caddy configs, backup script
   scripts/               Dev scripts, screenshot and walk-through scripts
   docs/                  Documentation
@@ -207,6 +207,8 @@ The current business always comes from the token, never from a URL or a form fie
 - `Tenancy::Context.with` sets `app.current_business_id` for the block and restores the outer state after.
 - `Tenancy::Context.unscoped { }` sets the bypass flag. It is used for logins that look up memberships, the super admin, jobs and seeds.
 - `whatsapp_templates` has a second, read-only policy so every business can read the shared rows that have no business.
+- A background job starts with no business set, so under the policies it sees no rows of any table with `business_id`. A job that reads such rows opens `Tenancy::Context.unscoped`, finds the business and continues inside `Tenancy::Context.with(business)` (`WhatsappDeliveryJob`). A row that belongs to no business (a login code in `whatsapp_messages`) is written through `EasAlpha::Rls.as_platform`.
+- The specs apply the policies to the same tables as `db:rls`. They run as the database owner, which ignores policies, so a spec that must see what a job worker sees wraps its code in `as_app_role` (`spec/support/rls_helpers.rb`).
 - `bin/rails db:rls` re-applies the policies to every table that has `business_id`, except `audit_logs` and `feature_flags`. `bin/start api` runs it at every start.
 - A new table gets its policy in the migration: `EasAlpha::Rls.apply!(%w[my_table])`.
 
@@ -246,7 +248,7 @@ The access token carries the permission codes. So a permission change applies at
 |---|---|---|
 | Signup | `POST /auth/signup` | Creates the business, the owner and the role templates. |
 | Password login | `POST /auth/login` | Email or phone. |
-| OTP | `POST /auth/otp/request`, `/auth/otp/verify` | A one-time code to the phone (`otp_codes`). Email codes use `email_codes`. |
+| OTP | `POST /auth/otp/request`, `/auth/otp/verify` | A one-time code to the phone (`otp_codes`). Email codes use `email_codes`. The code goes out only through EasAlpha's own sender (section 15); in production, with no such sender, the request answers 409 `otp.unavailable`. |
 | Switch business | `POST /auth/switch` | A user can be a member of several businesses. |
 | Pair a device | `POST /devices/pair` (six-digit code) or `POST /devices/register` (a signed-in manager on `/setup`) | Returns the device token. |
 | PIN login on a device | `POST /devices/pin_login` | Four-digit PIN. Five wrong tries lock that device for 15 minutes. |
@@ -532,7 +534,7 @@ Mail goes through Action Mailer over SMTP (`AccountMailer`, `ReportMailer`, `Wel
 
 | Integration | State in code | Where |
 |---|---|---|
-| WhatsApp by QR code | Built. The owner links a phone in Settings, WhatsApp. One WhatsApp Web session per business in the gateway. | `easalpha-whatsapp/server.js`; `app/services/whatsapp/gateway.rb` |
+| WhatsApp by QR code | Built. The owner links a phone in Settings, WhatsApp. One WhatsApp Web session per business in the gateway, and one named `platform` for EasAlpha's own phone, linked in the super panel. The gateway reports delivered, read and STOP to `POST /webhooks/whatsapp_gateway`. | `easalpha-whatsapp/gateway.js`; `app/services/whatsapp/gateway.rb` |
 | WhatsApp Cloud API (Meta) | Built as the second provider (`whatsapp.provider` = `cloud`). Needs `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`. Delivery status arrives at `POST /webhooks/whatsapp`. | `app/services/whatsapp/provider.rb`, `sender.rb` |
 | Tax e-invoicing | Adapter pattern. `Tax::Adapter.for(branch)` picks FBR or a provincial adapter (PRA, SRB, KPRA, BRA) only when the branch has a token and `TAX_<AUTHORITY>_URL` is set. Otherwise the sandbox adapter answers, so a business can trade before approval. Invoices are rows in `tax_invoices`, retried by the tax jobs. | `app/services/tax/` |
 | Foodpanda | Inbound webhook only: `POST /webhooks/foodpanda/:slug`, checked with an HMAC secret per business. An event becomes a delivery order with source `foodpanda` and its commission. `aggregator_events` stops duplicates. Off by default. There is no outbound call to Foodpanda. | `app/services/aggregators/foodpanda.rb` |
@@ -542,9 +544,23 @@ Mail goes through Action Mailer over SMTP (`AccountMailer`, `ReportMailer`, `Wel
 | Analytics | Self-hosted Umami, proxied at `/stats`, public site only. | `deploy/docker-compose.yml`, `next.config.ts` |
 | Error tracking | Sentry on the API when `SENTRY_DSN` is set. | `config/initializers/sentry.rb` |
 
-How a WhatsApp message is sent: code calls `Whatsapp::Sender`, which writes a `whatsapp_messages` row and enqueues `WhatsappDeliveryJob`. The job picks the provider. For the gateway it calls `POST /sessions/:business_id/send` with the shared `WHATSAPP_GATEWAY_TOKEN`. A PDF bill is rebuilt from the ledger and attached. Business templates override the shared templates by name. Without a live provider a message is only stored, and a person pressing Send gets `whatsapp.not_connected`.
+How a WhatsApp message is sent:
 
-The gateway keeps its sessions in the `wasessions` volume, so a restart does not need a new scan.
+1. Code calls `Whatsapp::Sender.deliver`, which writes a `whatsapp_messages` row and enqueues `WhatsappDeliveryJob`. Inside a database transaction the job is enqueued after the commit, so a fault in the queue cannot fail the sale or payment that made the message, and a rollback enqueues nothing. With a provider that can send, the row is `queued`. Without one it is `logged` (stored only, never sent), and a person pressing Send on a statement or a bulk send gets `whatsapp.not_connected`.
+2. A provider can send when the business uses the Meta Cloud API and its credentials are set, or when its phone is linked and connected, or reconnecting by itself (`Whatsapp::Gateway.usable?`). A linked phone that WhatsApp has stopped (it refused the number, or another connection took the link over) cannot send until someone presses Connect again, so it does not count.
+3. The job reads the row, enters the business and calls `POST /sessions/:business_id/send` on the gateway with the shared `WHATSAPP_GATEWAY_TOKEN` and the row's id as `key`. A PDF bill is rebuilt from the ledger and attached, only for the customer the message is for.
+4. When the gateway answers `retryable: true` (the phone is reconnecting), or does not answer (it is restarting, or the answer timed out), the job tries again, six times over about sixteen minutes, and the row says "Waiting to send" meanwhile. The gateway sends one message for one `key`, so a try repeated after a lost answer does not reach the customer twice. Any other refusal marks the row `failed` with the reason. The Meta Cloud API has no such key: there a request that was never delivered to Meta is tried again, and one that left without an answer is marked `failed` and says that it may have been sent.
+5. The gateway later reports `delivered` and `read`, which move the row forward only, or `failed` with the reason when WhatsApp refused the message after taking it (a number it has restricted from writing to new people).
+
+Login and invitation codes belong to no business (`business_id` is null). They go through the Meta Cloud API when it is set up, otherwise through the gateway session `platform`. They never go through a business's phone: whoever holds the sending phone reads the code, so a business could add someone's number as staff and sign in as them. A code older than its lifetime is not sent.
+
+Bulk sends and campaigns from a linked phone are paced. Each message is scheduled a random number of seconds after the one before it, between `whatsapp.advanced.min_delay_seconds` and `max_delay_seconds` (`Whatsapp::Pacing`). The Meta Cloud API paces itself, so there they leave at once.
+
+Manual Send and Bulk Send refuse a template that needs a variable they cannot fill (`whatsapp.template_variables`), and a shared template that is a notice for owners and staff, such as a code, an alert or a billing notice (`whatsapp.template_not_for_customers`, the list is `WhatsappTemplate::OWNER_NOTICES`). The screens offer only the templates that pass both. Business templates override the shared templates by name.
+
+A customer who answers STOP is opted out at the business whose phone they wrote to (`whatsapp_opt_in` false, `opted_out_at` set). Campaigns, birthday offers and bulk sends skip them. Receipts and account notices still go out.
+
+The gateway keeps its sessions in the `wasessions` volume, so a restart does not need a new scan. Its session states, reconnect waits and endpoints are in `easalpha-whatsapp/README.md`.
 
 ---
 
@@ -639,7 +655,7 @@ Overlays: `docker-compose.images.yml` (prebuilt images), `docker-compose.tunnel.
 
 | Workflow | Runs |
 |---|---|
-| `ci.yml` | API: RSpec, RuboCop, Brakeman. Web: lint, typecheck, Vitest. Desktop: tests. |
+| `ci.yml` | API: RSpec, RuboCop, Brakeman. Web: lint, typecheck, Vitest. Desktop: tests. WhatsApp gateway: tests. |
 | `images.yml` | Builds and pushes container images after CI passes on main. |
 | `deploy.yml` | Deploys the images to the server when the deploy secrets are set. |
 | `desktop.yml` | Builds installers. Publishes on a `v*` tag. |
@@ -651,7 +667,7 @@ Overlays: `docker-compose.images.yml` (prebuilt images), `docker-compose.tunnel.
 | `easalpha-api/spec` | RSpec, FactoryBot, shoulda-matchers | `bundle exec rspec` |
 | `easalpha-web/src/**/*.test.ts(x)` | Vitest, Testing Library, jsdom | `pnpm test` |
 | `easalpha-desktop/src/*.test.ts` | `node:test` | `pnpm test` |
-| `easalpha-whatsapp/server.test.js` | `node:test` | `npm test` |
+| `easalpha-whatsapp/*.test.js` | `node:test`, with a stand-in for WhatsApp | `npm test` |
 | `scripts/*.mjs` | Browser walk-through and screenshot scripts | Run by hand against a running stack. |
 
 Local stack: `scripts/dev-up.sh` and `scripts/dev-down.sh`.

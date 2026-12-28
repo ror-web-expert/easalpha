@@ -164,6 +164,17 @@ RSpec.describe "deploy compose files" do
     end
   end
 
+  # 29 Dec 2026 review: the gateway is two files, it reports delivered, read and STOP back to the API, and it answers
+  # nobody without the token the two share. The job worker sends the messages, so it needs the gateway address too.
+  it "ships both gateway files and wires the gateway and the API to each other" do
+    expect(File.read(Rails.root.join("../easalpha-whatsapp/Dockerfile"))).to include("COPY server.js gateway.js ./")
+    expect(base.fetch("whatsapp")["environment"]).to include("PORT" => "3010", "EASALPHA_API_URL" => "http://api:3001", "WHATSAPP_GATEWAY_TOKEN" => "${WHATSAPP_GATEWAY_TOKEN}")
+    expect(base["api"]["ports"]).to include("3001:3001")
+    %w[api jobs].each do |name|
+      expect(base[name]["environment"]).to include("WHATSAPP_GATEWAY_URL" => "http://whatsapp:3010", "WHATSAPP_GATEWAY_TOKEN" => "${WHATSAPP_GATEWAY_TOKEN}"), name
+    end
+  end
+
   it "builds the API image with uid and gid 1000, the owner volume-owner gives the files" do
     dockerfile = File.read(Rails.root.join("Dockerfile"))
     expect(dockerfile).to include("groupadd --system --gid 1000 rails", "useradd --system --uid 1000 --gid rails", "USER rails")

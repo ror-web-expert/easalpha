@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Mail, MessageCircle, Phone, BookOpen, LifeBuoy, Clock } from "lucide-react";
 import { useSuperApi, superKey } from "@/components/super/api";
 import { SuperPageHeader, ErrorNote } from "@/components/super/shell";
+import { SuperWhatsappCard } from "@/components/super/whatsapp-card";
 import { ANNOUNCEMENT_LEVELS, PLATFORM_FIELDS, effectivePlatformValues, platformForm, platformPayload, whatsappHref } from "@/components/super/super-helpers";
 import { useAction } from "@/components/admin/crud";
 import type { PlatformSettingsResponse } from "@/lib/types";
@@ -86,6 +87,7 @@ export default function SuperSettingsPage() {
           </Card>
         </div>
       </div>
+      <SuperWhatsappCard className="mt-4" />
     </>
   );
 }

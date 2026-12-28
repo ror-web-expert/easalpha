@@ -32,7 +32,9 @@ module Api
         msg = Whatsapp::Sender.deliver(phone: phone, template: "digital_receipt", customer_id: order.customer_id,
                                        variables: { business_name: current_business.name, order_label: order.label, total: order.total_minor / 100, receipt_number: order.receipt_number, link: "https://#{current_business.slug}.easalpha.com/r/#{order.id}" })
         ReceiptEvent.create!(order: order, kind: "whatsapp", membership_id: current_membership.id, device_id: current_device&.id, channel: "whatsapp")
-        render json: { sent: true, status: msg.status, to: phone }
+        # sent: a provider will carry it. Without one the message is only stored, and the till must not say "sent"
+        # (it did until 29 Dec 2026, for receipts that never left).
+        render json: { sent: msg.status == "queued", status: msg.status, to: phone }
       end
     end
   end

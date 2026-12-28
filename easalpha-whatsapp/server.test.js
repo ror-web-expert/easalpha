@@ -41,7 +41,7 @@ test("a document just under 10 MB gets past the body limit to the send handler",
 test("a body over the limit is refused with the reason in last_error", async () => {
   const res = await send({ to: "923001234567", text: "Your bill", document: pdf(11 * 1024 * 1024) });
   assert.equal(res.status, 413);
-  assert.deepEqual(await res.json(), { ok: false, last_error: "document must be at most 10 MB" });
+  assert.deepEqual(await res.json(), { ok: false, retryable: false, last_error: "document must be at most 10 MB" });
 });
 
 test("broken JSON and a wrong token answer in last_error", async () => {
@@ -53,14 +53,14 @@ test("broken JSON and a wrong token answer in last_error", async () => {
 
   const denied = await send({ to: "923001234567", text: "Hi" }, "wrong");
   assert.equal(denied.status, 401);
-  assert.deepEqual(await denied.json(), { ok: false, last_error: "The gateway token does not match WHATSAPP_GATEWAY_TOKEN" });
+  assert.deepEqual(await denied.json(), { ok: false, retryable: false, last_error: "The gateway token does not match WHATSAPP_GATEWAY_TOKEN" });
 });
 
 test("a bad session id is refused with a 400 and the gateway keeps running", async () => {
   for (const action of ["start", "logout", "send"]) {
     const res = await fetch(`${base}/sessions/bad.id/${action}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer test-token" }, body: "{}" });
     assert.equal(res.status, 400);
-    assert.deepEqual(await res.json(), { ok: false, last_error: "bad session id" });
+    assert.deepEqual(await res.json(), { ok: false, retryable: false, last_error: "bad session id" });
   }
   const health = await fetch(`${base}/health`, { headers: { Authorization: "Bearer test-token" } });
   assert.equal(health.status, 200);

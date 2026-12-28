@@ -61,10 +61,11 @@ module Api
         phone = User.normalize_phone(params[:phone])
         raise Api::Errors::BadRequest.new("otp.phone_invalid", "Phone must be in international format") unless phone&.match?(/\A\+[1-9]\d{7,14}\z/)
         purpose = params[:purpose].presence_in(%w[login signup verify_phone]) || "login"
+        Whatsapp::Sender.require_codes!
         _record, code = OtpCode.issue!(phone: phone, purpose: purpose)
         # A staff invitation waiting for the phone counts as an account: its holder signs in with the code to join.
         reachable = User.exists?(phone: phone) || StaffInvitation.waiting_for(:phone, phone).exists?
-        Whatsapp::Sender.send_otp(phone: phone, code: code, businesses: Whatsapp::Sender.businesses_for(phone)) unless purpose == "login" && !reachable
+        Whatsapp::Sender.send_otp(phone: phone, code: code) unless purpose == "login" && !reachable
         body = { sent: true, phone: phone, expires_in: OtpCode::TTL.to_i }
         body[:dev_code] = code unless Rails.env.production?
         render json: body

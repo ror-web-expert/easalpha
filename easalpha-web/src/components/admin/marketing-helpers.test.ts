@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  averageRatingLabel, balanceLabel, balanceVariant, bestTier, daysSinceLastOrder, discountValueLabel, insertVariable, listToText, ratingWord, readableOn, renderTemplate,
-  slugify, sortTiers, templateVariables, textToList, unknownVariables, voucherBatchState, voucherExpiryLabel, voucherStatusLabel, voucherTerms, websiteFieldLabel, websiteFieldType, orderedWebsiteKeys, WEBSITE_GROUPS,
+  averageRatingLabel, balanceLabel, balanceVariant, bestTier, daysSinceLastOrder, discountValueLabel, insertVariable, listToText, MESSAGE_STATUSES, messageStatusLabel, messageStatusVariant,
+  phoneLinkPoll, phoneLinkState, ratingWord, readableOn, renderTemplate,
+  sendableTemplates, slugify, sortTiers, templateFits, templateVariables, textToList, unknownVariables, voucherBatchState, voucherExpiryLabel, voucherStatusLabel, voucherTerms, websiteFieldLabel, websiteFieldType, orderedWebsiteKeys, WEBSITE_GROUPS,
   websiteSectionLabel, withinDaysLabel,
 } from "./marketing-helpers";
 
@@ -107,6 +108,104 @@ describe("whatsapp templates", () => {
   it("inserts a variable at the caret", () => {
     expect(insertVariable("Hello ", 6, "customer_name")).toEqual({ text: "Hello {customer_name}", caret: 21 });
     expect(insertVariable("ab", 99, "x").text).toBe("ab{x}");
+  });
+  it("fills double braces whole, with no brace left around the value", () => {
+    expect(renderTemplate("Salam {{customer_name}}", { customer_name: "Ali" })).toBe("Salam Ali");
+  });
+  // Manual and Bulk Send offer a template only when every variable in it can be filled there (29 Dec 2026 review:
+  // login_otp went out to customers with "{code}" in it).
+  it("says whether a template can be filled from the names given", () => {
+    const customer = ["customer_name", "new_balance", "business_name"];
+    expect(templateFits("{business_name}: {customer_name}, your balance is Rs {{new_balance}}.", customer)).toBe(true);
+    expect(templateFits("Your EasAlpha code is {{code}}", customer)).toBe(false);
+    expect(templateFits("Order {order_number} for {customer_name}", customer)).toBe(false);
+    expect(templateFits("Order {order_number} for {customer_name}", [...customer, "order_number"])).toBe(true);
+    expect(templateFits("No variables at all", [])).toBe(true);
+  });
+  // "account_read_only" fills from the business name alone, yet it is EasAlpha's notice to an owner, not a message for customers.
+  it("offers a send screen only templates for customers that it can fill", () => {
+    const list = [
+      { name: "account_statement", body: "{business_name}: {customer_name}, your balance is Rs {new_balance}.", for_customers: true },
+      { name: "account_receipt", body: "Order {order_number} for Rs {order_total}. New balance Rs {new_balance}.", for_customers: true },
+      { name: "account_read_only", body: "{{business_name}}: your EasAlpha account is now read-only.", for_customers: false },
+      { name: "login_otp", body: "Your EasAlpha code is {{code}}.", for_customers: false },
+      { name: "older API, no flag", body: "Hello {customer_name}" },
+    ];
+    const customer = ["customer_name", "new_balance", "business_name"];
+    expect(sendableTemplates(list, customer).map((t) => t.name)).toEqual(["account_statement", "older API, no flag"]);
+    expect(sendableTemplates(list, [...customer, "order_number", "order_total"]).map((t) => t.name)).toEqual(["account_statement", "account_receipt", "older API, no flag"]);
+    // Before the variable lists have loaded: still no notices for owners.
+    expect(sendableTemplates(list, undefined).map((t) => t.name)).toEqual(["account_statement", "account_receipt", "older API, no flag"]);
+    expect(sendableTemplates(undefined, customer)).toEqual([]);
+  });
+  // The server sends the business's own text when it has overridden a shared template, so that is the row to show,
+  // preview and judge. Both rows carry the same name; the shared one was listed first.
+  it("offers one row for each name: the business's own text over EasAlpha's, and EasAlpha's English over its Urdu", () => {
+    const customer = ["customer_name", "new_balance", "business_name"];
+    const order = [...customer, "order_number", "order_total", "link"];
+    const list = [
+      { id: "s1", name: "account_receipt", language: "en", shared: true, body: "Order {order_number} for Rs {order_total}. New balance Rs {new_balance}.", for_customers: true },
+      { id: "o1", name: "account_receipt", language: "en", shared: false, body: "Thanks {customer_name}, your balance is Rs {new_balance}", for_customers: true },
+      { id: "s2", name: "account_statement", language: "en", shared: true, body: "{business_name}: {customer_name}, your balance is Rs {new_balance}.", for_customers: true },
+      { id: "o2", name: "account_statement", language: "en", shared: false, body: "{customer_name}, see {link}", for_customers: true },
+      { id: "s3", name: "feedback_request", language: "ur", shared: true, body: "{customer_name} shukriya", for_customers: true },
+      { id: "s4", name: "feedback_request", language: "en", shared: true, body: "Thank you {customer_name}", for_customers: true },
+    ];
+    // The override of account_receipt needs no order, so a bulk send may use it; the override of account_statement
+    // needs a link no bulk send has, so it is not offered there (the server would refuse it), and EasAlpha's text is
+    // not offered in its place.
+    expect(sendableTemplates(list, customer).map((t) => t.id)).toEqual(["o1", "s4"]);
+    expect(sendableTemplates(list, order).map((t) => t.id)).toEqual(["o1", "o2", "s4"]);
+    expect(sendableTemplates(list, undefined).map((t) => t.id)).toEqual(["o1", "o2", "s4"]);
+  });
+});
+
+describe("whatsapp message statuses", () => {
+  it("offers the statuses a message can have, and none it cannot", () => {
+    expect(MESSAGE_STATUSES.map((s) => s.value)).toEqual(["queued", "sent", "delivered", "read", "failed", "logged"]);
+  });
+  it("calls a stored-only message not sent, in a warning colour", () => {
+    expect(messageStatusLabel("logged")).toBe("not sent");
+    expect(messageStatusVariant("logged")).toBe("warning");
+    expect(messageStatusLabel("queued")).toBe("waiting");
+    expect(messageStatusLabel("delivered")).toBe("delivered");
+    expect(messageStatusLabel(null)).toBe("-");
+  });
+});
+
+describe("whatsapp phone link", () => {
+  const link = (status: "disconnected" | "qr" | "connecting" | "connected" | "unavailable", linked = false, last_error: string | null = null, gateway_configured = true) => ({ status, linked, last_error, gateway_configured });
+
+  it("reads Connected, Waiting for scan and Not connected", () => {
+    expect(phoneLinkState(link("connected", true))).toEqual({ kind: "connected", label: "Connected", tone: "success" });
+    expect(phoneLinkState(link("qr"))).toMatchObject({ kind: "scan", label: "Waiting for scan" });
+    expect(phoneLinkState(link("disconnected"))).toMatchObject({ kind: "none", label: "Not connected" });
+    expect(phoneLinkState(link("disconnected", false, "The code ran out before it was scanned. Start pairing for a new one."))).toMatchObject({ kind: "none" });
+  });
+  // The fault of 29 Dec 2026: a linked phone whose connection dropped read "Not connected" and the page stopped asking.
+  it("reads Reconnecting for a linked phone that lost its connection", () => {
+    expect(phoneLinkState(link("connecting", true, "The connection to WhatsApp closed (408). Reconnecting."))).toEqual({ kind: "reconnecting", label: "Reconnecting", tone: "warning" });
+  });
+  it("reads Connecting while a code is asked for, right after a scan and at a restart", () => {
+    expect(phoneLinkState(link("connecting"))).toMatchObject({ kind: "opening", label: "Connecting" });
+    expect(phoneLinkState(link("connecting", true))).toMatchObject({ kind: "opening", label: "Connecting" });
+  });
+  it("tells a linked phone that was stopped from one that was never linked", () => {
+    expect(phoneLinkState(link("disconnected", true, "Another connection took over this WhatsApp link. Press Connect again."))).toEqual({ kind: "stopped", label: "Linked, not connected", tone: "danger" });
+    expect(phoneLinkState(link("unavailable"))).toMatchObject({ kind: "unavailable", tone: "danger" });
+  });
+  it("keeps asking while something can still change by itself", () => {
+    expect(phoneLinkPoll(undefined)).toBe(false);
+    expect(phoneLinkPoll(link("qr"))).toBe(3000);
+    expect(phoneLinkPoll(link("connecting"))).toBe(3000);
+    expect(phoneLinkPoll(link("connecting", true, "The connection to WhatsApp closed (408). Reconnecting."))).toBe(3000);
+    expect(phoneLinkPoll(link("connected", true))).toBe(30000);
+    expect(phoneLinkPoll(link("unavailable"))).toBe(10000);
+  });
+  it("stops asking when only a person can change it", () => {
+    expect(phoneLinkPoll(link("disconnected"))).toBe(false);
+    expect(phoneLinkPoll(link("disconnected", true, "Another connection took over this WhatsApp link. Press Connect again."))).toBe(false);
+    expect(phoneLinkPoll(link("unavailable", false, "Gateway not configured: set WHATSAPP_GATEWAY_URL", false))).toBe(false);
   });
 });
 

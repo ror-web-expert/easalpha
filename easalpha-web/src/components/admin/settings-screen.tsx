@@ -32,7 +32,7 @@ export const STORED_ONLY = new Set([
   "pos.kds.history_hours", "pos.addons.enabled", "pos.estimates.enabled", "pos.pending_reminder.look_back_hours", "pos.receipt.print_business_name", "pos.receipt.show_loyalty_points",
   "app.updates.automatic", "tax.pra.enabled", "tax.pra.default_pct_code", "inventory.stock_alerts.out_of_stock", "inventory.stock_alerts.expiry",
   "security.expense_pin.require_expenses", "security.expense_pin.require_reports", "security.order_update_pin",
-  "whatsapp.auto_send.dine_in", "whatsapp.auto_send.takeaway", "whatsapp.auto_send.delivery", "whatsapp.auto_send.walk_in", "whatsapp.advanced.min_delay_seconds", "whatsapp.advanced.max_delay_seconds",
+  "whatsapp.auto_send.dine_in", "whatsapp.auto_send.takeaway", "whatsapp.auto_send.delivery", "whatsapp.auto_send.walk_in",
   "whatsapp.api.business_account_id", "whatsapp.api.phone_number_id", "whatsapp.api.access_token",
 ]);
 const SELECT_OPTIONS: [suffix: string, options: ControlSpec["options"]][] = [

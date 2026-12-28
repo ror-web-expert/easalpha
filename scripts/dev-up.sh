@@ -23,7 +23,7 @@ fi
 echo "3/4 WhatsApp gateway on 3010"
 if ! up 3010; then
   (cd "$ROOT/easalpha-whatsapp" && [ -d node_modules ] || npm install --no-audit --no-fund --silent)
-  (cd "$ROOT/easalpha-whatsapp" && PORT=3010 nohup npm start > "$LOG/whatsapp.log" 2>&1 &)
+  (cd "$ROOT/easalpha-whatsapp" && PORT=3010 EASALPHA_API_URL="${EASALPHA_API_URL:-http://localhost:3001}" nohup npm start > "$LOG/whatsapp.log" 2>&1 &)
 fi
 
 echo "4/4 Web on 3000 (production build)"

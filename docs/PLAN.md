@@ -1,6 +1,6 @@
 # EasAlpha: plan and status
 
-Last updated: 24 Dec 2026. This file is the one place that says what is built, what is open and what comes next.
+Last updated: 29 Dec 2026. This file is the one place that says what is built, what is open and what comes next.
 It replaces the old plan, build log, review and decision files. Dates come from the git history.
 
 Sizes used below: **small** is up to a day, **medium** is two to four days, **large** is a week or more.
@@ -51,7 +51,7 @@ Sizes used below: **small** is up to a day, **medium** is two to four days, **la
 | First client report | Staff meal shown correctly, receipts cut and never half printed, new receipt with barcode | 6 Nov 2026 |
 | Whole-app review and fixes | 15 critical and high items, round 2 (R1 to R32), final round (P1 to P11), leftovers (L1 to L3): signed sync, one revenue rule, day lock everywhere, khata refunds in the journal | 6 and 7 Nov 2026 |
 | Server move | Office server, Cloudflare Tunnel on HTTP/2, own deploy workflow, fresh database, demo reseeded | 26 Nov 2026 |
-| WhatsApp codes | Invitation and login codes go through the business's linked phone when the Meta API is not set up | 2 Dec 2026 |
+| WhatsApp codes | Invitation and login codes go through the business's linked phone when the Meta API is not set up. Withdrawn on 29 Dec 2026: it let a business read another person's login code | 2 Dec 2026 |
 | Payment screen, tax switch, units | Wider payment screen with folded rows, `tax.enabled`, unit fixes, report figures agree, PDF letterhead, Charge products to khata | 5 Dec 2026 |
 | Desktop 0.6.0 | Raw ESC/POS to System printers, receipts always cut | 5 Dec 2026 |
 | SEO plan, phases 1 to 5 | Restaurant type, city, feature and comparison pages, one Urdu guide | 5 and 6 Dec 2026 |
@@ -68,6 +68,7 @@ Sizes used below: **small** is up to a day, **medium** is two to four days, **la
 | One colour scheme | Navy-to-teal band across admin, till, staff screens, public site, logo, icons and the desktop app's two local screens | 24 Dec 2026 |
 | Public site redesign | Section backgrounds, screen slider, feature ticker, six page banner looks | 24 Dec 2026 |
 | Report PDFs | Every report PDF redrawn through `easalpha-web/src/lib/pdf.ts`, PDF added to five inventory reports and the canteen report, Cashier Reports crash fixed | 24 Dec 2026 |
+| WhatsApp review and fixes | The sender can read its queue (production had never sent a message), codes only through EasAlpha's own phone linked in the super panel, pairing that stops when its codes run out, one connection per session, reconnecting phones keep their messages waiting, paced bulk sends, delivered and read from a linked phone, STOP on a linked phone, templates offered only where they can be filled, an end-to-end check that runs as the live server does (`scripts/whatsapp-e2e.sh`). From the independent review before the push: a phone WhatsApp has stopped is not counted as able to send, a retried send is not delivered twice (one message for one key), a message WhatsApp refuses after taking it reads failed, a STOP written while the link was offline is applied, and reports wait about 13 minutes for an API that is restarting | 29 Dec 2026 |
 
 ---
 
@@ -87,7 +88,7 @@ it does not.
 | 5 | Salary advances: Reset All, Record Repayment, Delete | Three endpoints and `repaid_at` on advances; an Advance Recovery field in Payroll Settings | Medium |
 | 6 | Customer Feedback "Resolved" tab | Feedback is stored as a Review with source `qr`. Needs `resolved_at` and `resolved_by` (or a `customer_feedbacks` table) and a resolve endpoint | Small |
 | 7 | Notifications "Expiry" tab | No expiry date exists on stock. Needs `expires_on` on received batches and a daily job | Medium |
-| 8 | Store Settings switches that are stored but not used by the till | Wire each key in the `STORED_ONLY` list in `settings-screen.tsx`: language, store address, auto-print per type, token receipt per type, toasts, KDS history, add-ons, estimates, PRA, stock alert flags, PIN on expenses and reports, order update PIN, WhatsApp auto-send and delays | Large (split by group) |
+| 8 | Store Settings switches that are stored but not used by the till | Wire each key in the `STORED_ONLY` list in `settings-screen.tsx`: language, store address, auto-print per type, token receipt per type, toasts, KDS history, add-ons, estimates, PRA, stock alert flags, PIN on expenses and reports, order update PIN, WhatsApp auto-send by order type (the delays are used since 29 Dec 2026) | Large (split by group) |
 | 9 | Expense and Report PIN "Current" field | An endpoint that verifies the current PIN before a change | Small |
 | 10 | Delete All customers | An endpoint behind owner permission and a PIN. Customers with ledger entries must be archived, not deleted | Small |
 | 11 | Staff phone and email edit | The API refuses the change. Needs the identity rules (proven phone or email, else an invitation) applied to an edit | Small |
@@ -154,6 +155,11 @@ Plan for 25 to 27: one release, 0.7.0.
 | 55 | Direct Unpaid in the journal | A sale in the reports at once, in the journal only when paid. Kept by choice; the profit and loss shows a timing line | None unless the owner asks |
 | 56 | Demo Cafe tax | PRA 16% was still active on the demo's products on 5 Dec 2026. The owner wanted tax off there. Flip Charges and Tax, Charge tax | Small |
 | 57 | Plan features are not enforced | The till, staff and branch limits of a plan are enforced by the API (`plan.limit`, 403). The features of a plan (kitchen display, tables, inventory, tax, online ordering, payroll, loyalty, aggregators, own WhatsApp number, custom domain) are only shown on the pricing and plan pages: a Starter business can use all of them. The monthly WhatsApp allowance is counted, not blocked. Left open by the owner's choice on 25 Dec 2026 | Large if enforced |
+| 58 | WhatsApp with a real phone | The fixes of 29 Dec 2026 were tested with a stand-in for WhatsApp (`scripts/whatsapp-e2e.sh` runs the whole chain that way, as the live server's database role) and against WhatsApp up to the code. With a phone, check: scan to connected, a receipt arrives, Send Logs moves to delivered and read, STOP opts the customer out, a restart of the gateway reconnects without a scan | Small |
+| 59 | Baileys is a release candidate | The gateway runs `7.0.0-rc14`; `7.3.1` is published. The new line has other dependencies and one of them wants Node 22.18 or newer (the image is Node 20). Upgrade together with the image, then run item 58 again | Small |
+| 60 | Linked phones are stored unencrypted | The files in the `wasessions` volume and in the nightly backup let whoever holds them send as that number and read its new chats. Encrypt the backup archive, or the volume | Medium |
+| 61 | Meta Cloud API details | Template language is always `en`. Credentials are one set for the whole server (the per-business fields under WhatsApp API are stored only). Check both before a business is moved to the Cloud API | Small |
+| 62 | Demo Cafe and WhatsApp | The demo's customers and staff have made-up mobile numbers. With a phone linked there, a demo payment or payslip would message whoever owns those numbers. Keep the demo unlinked, or switch Sending off there, or give the demo customers numbers EasAlpha owns | Small |
 
 ---
 
@@ -176,6 +182,7 @@ Plan for 25 to 27: one release, 0.7.0.
 | D13 | Name of the eighth Orders permission | The spec says eight Orders codes and names seven | Left out |
 | D14 | Khata overdue reminders | Off until `khata.overdue.remind_after_days` is set. Give a number of days per business, or leave off | Off |
 | D15 | Canteen sessions between midnight and 02:01 | (a) They belong to the previous business day, as built. (b) The calendar day | (a) |
+| D17 | What does STOP stop? | (a) Marketing only: campaigns, birthday offers and bulk sends, as built. Receipts, bills and payment notices still go. (b) Everything to that customer | (a) |
 | D16 | New captures of the three customer pages | Supply screenshots of Customer Insights, AR Aging and Customer Reports, or keep EasAlpha's layout | Keep ours |
 
 Tasks only the owner can do (no choice to make):
@@ -187,6 +194,8 @@ Tasks only the owner can do (no choice to make):
 | Rotate the tunnel token and the Tailscale secret (item 42) | Both were shown in a chat |
 | Apply for FBR and PRA production access | Tax filing runs against the sandbox until a restaurant's credentials are set |
 | Meta Business verification | Needed for the WhatsApp Cloud API. The linked-phone gateway works without it |
+| Link EasAlpha's own WhatsApp phone in the super panel (`/super/settings`) | Login and invitation codes go out only from it. Until then, signing in with a phone code is switched off |
+| Check WhatsApp with a real phone (item 58) | A scan cannot be done from the code |
 | Name the pilot restaurants and their printer models | The pilot gate is two clean weeks of real trading |
 
 ---
@@ -212,6 +221,9 @@ Tasks only the owner can do (no choice to make):
 | 13 | Use a browser-like user agent for scripted checks of the live site | Cloudflare blocks Python's default one |
 | 14 | New guide pages go into `GUIDE_SLUGS` as well as the sitemap | Otherwise the page is missing from the hub and footer |
 | 15 | Clear PIN pads in layout effects, not plain effects | The clear ran after typing started and CI failed on 8 Dec 2026 |
+| 38 | A background job enters the business before it reads that business's rows, and its spec runs it as the app role (`as_app_role`) | Production never sent a WhatsApp message: the job saw no rows under Row-Level Security, and the specs had left that table out of the policies (found 29 Dec 2026) |
+| 39 | A login code goes out only through a sender EasAlpha controls | Sent through a restaurant's phone, the restaurant could read it and sign in as that person |
+| 40 | Check a feature that depends on an outside service on the live server's own records, not only in tests | 77 WhatsApp messages were stored and none was sent for four weeks before anyone looked |
 
 ### Product rules
 
@@ -260,7 +272,7 @@ Tasks only the owner can do (no choice to make):
 | 6 | Small data gaps | 4, 6, 10, 11, 16, 17 | Each under a day |
 | 7 | Inventory gaps | 1, 7 | Needs the expiry date design first |
 | 8 | Owner decisions, then their work | D1 with 13, D2 with 47, D7 with 19, D8 with 18 | Blocked until answered |
-| 9 | Hardening | 45, 46, 48, 49, 50, 51, 53, 54 | Before more clients go live |
+| 9 | Hardening | 45, 46, 48, 49, 50, 51, 53, 54, 58, 59, 60, 62 | Before more clients go live |
 | 10 | Till features | 15, 20, 21, 22 | Table move and merge first; dine-in clients will ask |
 | 11 | Hardware | 29, 30, 28 | Needs the reader brand and the certificates |
 | 12 | Site | 35, 36, 37, 38, 39 | Steady work once Search Console shows real queries |

@@ -1333,7 +1333,8 @@ export interface ReviewSummary { total: number; rated: number; pending: number; 
 export interface ReviewsPage extends Page<Review> { summary: ReviewSummary }
 
 // ---- WhatsApp account notifications (SPEC "Account notifications over WhatsApp") ----
-export interface WhatsappTemplate { id: ID; name: string; language: string; category: string; body: string; variables: string[]; approval_status: string | null; shared: boolean }
+/** for_customers false: EasAlpha's own notice to owners and staff (a code, an alert, a billing notice). Manual and Bulk Send leave it out. */
+export interface WhatsappTemplate { id: ID; name: string; language: string; category: string; body: string; variables: string[]; approval_status: string | null; shared: boolean; for_customers?: boolean }
 export interface WhatsappMessageRow {
   id: ID; to_phone: string; template_name: string | null; kind: string | null; status: string; error: string | null; sent_at: string | null; delivered_at: string | null; read_at: string | null; created_at: string;
 }
@@ -1395,7 +1396,16 @@ export type WhatsappProvider = "cloud" | "web";
 export type WhatsappConnectionStatus = "disconnected" | "qr" | "connecting" | "connected" | "unavailable";
 export interface WhatsappConnection {
   provider: WhatsappProvider; status: WhatsappConnectionStatus; qr: string | null; phone: string | null;
-  connected_at: string | null; last_error: string | null; gateway_configured: boolean;
+  connected_at: string | null; last_error: string | null; gateway_configured: boolean; cloud_configured: boolean;
+  /** A phone was scanned. With a status other than "connected" the server is reconnecting it by itself, or it stopped and says why. */
+  linked: boolean;
+}
+/** GET /super/whatsapp/connection: EasAlpha's own phone. Login and invitation codes go out from it, never from a restaurant's phone. */
+export interface SuperWhatsappConnection extends Omit<WhatsappConnection, "provider"> {
+  /** A code can leave right now: this phone is linked, or the Meta Cloud API is set up on the server. */
+  codes_available: boolean;
+  /** Codes of the last 24 hours. */
+  codes: { sent: number; waiting: number; failed: number; not_sent: number };
 }
 
 // ---- Help and Support box, product-owner (platform) settings and the super panel ----

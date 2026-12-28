@@ -240,6 +240,7 @@ Rails.application.routes.draw do
       get "customers/:id/ledger", to: "customer_ledger#show"
       get "webhooks/whatsapp", to: "webhooks#whatsapp_verify"
       post "webhooks/whatsapp", to: "webhooks#whatsapp"
+      post "webhooks/whatsapp_gateway", to: "webhooks#whatsapp_gateway"
       post "day_close/lock", to: "day_closes#lock"
       post "day_close/reopen", to: "day_closes#reopen"
       resources :payment_methods, only: %i[index create update] do
@@ -641,6 +642,9 @@ Rails.application.routes.draw do
         post "support_requests/:id/close", to: "support_requests#close"
         get "platform_settings", to: "platform_settings#show"
         put "platform_settings", to: "platform_settings#update"
+        get "whatsapp/connection", to: "whatsapp#connection"
+        post "whatsapp/connection/start", to: "whatsapp#start_connection"
+        post "whatsapp/connection/logout", to: "whatsapp#logout_connection"
       end
     end
   end

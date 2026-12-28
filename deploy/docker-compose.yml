@@ -109,7 +109,11 @@ services:
     restart: unless-stopped
     environment:
       PORT: "3010"
+      # Required: with no token the gateway answers nobody (it used to answer everybody).
       WHATSAPP_GATEWAY_TOKEN: ${WHATSAPP_GATEWAY_TOKEN}
+      # Where the gateway reports what a linked phone tells it: a message was delivered or read, a customer answered
+      # STOP (POST /api/v1/webhooks/whatsapp_gateway, with the token above). Inside the compose network, plain HTTP.
+      EASALPHA_API_URL: http://api:3001
     depends_on: { volume-owner: { condition: service_completed_successfully } }
     volumes: ["wasessions:/app/sessions"]
 

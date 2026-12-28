@@ -6,8 +6,9 @@ module Api
       # Linking a phone as the business's WhatsApp outlives a support session: support never does it.
       before_action :refuse_support!, only: %i[start_connection logout_connection]
 
+      # for_customers: false marks EasAlpha's notices to owners and staff, which Manual Send and Bulk Send leave out.
       def templates
-        render json: { data: WhatsappTemplate.where(business_id: [ nil, current_business.id ]).order(:name, :language).map { |t| { id: t.id, name: t.name, language: t.language, category: t.category, body: t.body, variables: t.variables, approval_status: t.approval_status, shared: t.business_id.nil? } } }
+        render json: { data: WhatsappTemplate.where(business_id: [ nil, current_business.id ]).order(:name, :language).map { |t| template_json(t) } }
       end
 
       # Link a phone by QR (WhatsApp Web style): GET /whatsapp/connection, POST /whatsapp/connection/start, POST /whatsapp/connection/logout
@@ -15,17 +16,25 @@ module Api
       def start_connection = render(json: connection_payload(Whatsapp::Gateway.start!(current_business)), status: :accepted)
       def logout_connection
         r = Whatsapp::Gateway.logout!(current_business)
+        # The gateway is down or restarting: the phone is still linked and will send again when it is back, so the
+        # owner is not told it was disconnected.
+        raise Api::Errors::Conflict.new("whatsapp.gateway_unreachable", "The WhatsApp server could not be reached, so the phone is still linked. Try again in a minute.") unless Whatsapp::Gateway.reached?(r)
         audit!("settings_change", record: current_business, after: { whatsapp_phone_unlinked: true })
         render json: connection_payload(r)
       end
 
       def connection_payload(r)
+        # linked: a phone was scanned; with a status other than "connected" the gateway is reconnecting it by itself.
         { provider: Whatsapp::Provider.mode(current_business), status: r[:status] || "disconnected", qr: r[:qr], phone: r[:phone], connected_at: r[:connected_at], last_error: r[:last_error],
-          gateway_configured: Whatsapp::Gateway.configured?, cloud_configured: Whatsapp::Provider.cloud? }
+          linked: r[:linked] == true, gateway_configured: Whatsapp::Gateway.configured?, cloud_configured: Whatsapp::Provider.cloud? }
       end
 
       # SPEC Templates: built from the account variables; a business template with the same name overrides the shared one.
-      def variables = render(json: { data: Whatsapp::Account::VARIABLES, master_enabled: Whatsapp::Account.master_enabled? })
+      # bulk: the variables a bulk send can fill (it has no order); order: what Manual Send adds when it is given an
+      # order. The screens offer only the templates these can fill.
+      def variables
+        render json: { data: Whatsapp::Account::VARIABLES, bulk: Whatsapp::Account::BASE_VARIABLES, order: Whatsapp::Account::ORDER_VARIABLES, master_enabled: Whatsapp::Account.master_enabled? }
+      end
 
       def create_template
         t = WhatsappTemplate.create!(params.permit(:name, :language, :category, :body).to_h.merge(business_id: current_business.id, variables: Whatsapp::Account::VARIABLES, approval_status: "approved"))
@@ -61,7 +70,9 @@ module Api
         render json: r, status: :created
       end
 
-      def template_json(t) = { id: t.id, name: t.name, language: t.language, category: t.category, body: t.body, variables: t.variables, approval_status: t.approval_status, shared: t.business_id.nil? }
+      def template_json(t)
+        { id: t.id, name: t.name, language: t.language, category: t.category, body: t.body, variables: t.variables, approval_status: t.approval_status, shared: t.business_id.nil?, for_customers: t.for_customers? }
+      end
 
       def messages
         scope = WhatsappMessage.where(business_id: current_business.id).order(created_at: :desc)

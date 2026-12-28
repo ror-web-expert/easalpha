@@ -4,10 +4,11 @@ import { useQuery } from "@tanstack/react-query";
 import { MessageCircle, QrCode, RotateCcw, Save, Smartphone } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { SettingKey, WhatsappConnection, WhatsappProvider, WhatsappUsage } from "@/lib/types";
-import { formatDateTime } from "@/lib/dates";
 import { toast } from "@/store/toast";
 import { PageHeader } from "@/components/admin/page";
 import { useAction } from "@/components/admin/crud";
+import { phoneLinkPoll, phoneLinkState } from "@/components/admin/marketing-helpers";
+import { PhoneLinkPanel } from "@/components/admin/whatsapp-phone-link";
 import { SettingsScreenCard, SettingsVersion, useSettings } from "@/components/admin/settings-screen";
 import { noAccessFor, RequirePermission } from "@/components/admin/no-access";
 import { BulkSendTab, ManualSendTab, SendLogsTab, TemplatesTab } from "@/components/admin/marketing-whatsapp";
@@ -21,15 +22,6 @@ import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Loading, SummaryC
 
 type Tab = "connection" | "auto_send" | "templates" | "advanced" | "api" | "manual" | "bulk" | "logs";
 const PROVIDER_KEY = "whatsapp.provider";
-const PAIRING = new Set<WhatsappConnection["status"]>(["qr", "connecting"]);
-
-const STATUS: Record<WhatsappConnection["status"], { label: string; tone: "neutral" | "success" | "warning" | "danger" | "info" }> = {
-  disconnected: { label: "Not connected", tone: "neutral" },
-  qr: { label: "Waiting for scan", tone: "info" },
-  connecting: { label: "Connecting", tone: "info" },
-  connected: { label: "Connected", tone: "success" },
-  unavailable: { label: "Unavailable", tone: "danger" },
-};
 
 // Every WhatsApp call (connection, templates, usage, sends) needs settings.manage (review R5: a manager opening this by
 // URL got the settings card around four refused calls).
@@ -91,13 +83,13 @@ function WhatsappSettings() {
         ) : tab === "auto_send" ? (
           <div className="grid gap-4 lg:grid-cols-3">
             <SettingsScreenCard screen="Auto-Send by order type" keys={screens["WhatsApp Auto-Send"] ?? []} className="lg:col-span-2" showReset />
-            <Card className="self-start"><CardHeader><CardTitle>How auto-send works</CardTitle></CardHeader><CardBody className="text-sm text-fg-secondary">The receipt goes to the customer on the order as soon as it is paid, using the receipt template under Templates. Account statements on payment are under Connection, Sending.</CardBody></Card>
+            <Card className="self-start"><CardHeader><CardTitle>How auto-send works</CardTitle></CardHeader><CardBody className="space-y-2 text-sm text-fg-secondary"><p>These four switches are stored, and the till does not use them yet. Today a receipt goes by WhatsApp when the cashier sends it from the paid order.</p><p>Account statements on payment do go out by themselves. Their switch is under Connection, Sending.</p></CardBody></Card>
           </div>
         ) : tab === "templates" ? <TemplatesTab />
         : tab === "advanced" ? (
           <div className="grid gap-4 lg:grid-cols-3">
             <SettingsScreenCard screen="Advanced" keys={screens["WhatsApp Advanced"] ?? []} className="lg:col-span-2" showReset />
-            <Card className="self-start"><CardHeader><CardTitle>Why a delay</CardTitle></CardHeader><CardBody className="text-sm text-fg-secondary">A bulk send waits a random time between the minimum and maximum between messages, so a linked phone is not flagged for sending too fast.</CardBody></Card>
+            <Card className="self-start"><CardHeader><CardTitle>Why a delay</CardTitle></CardHeader><CardBody className="text-sm text-fg-secondary">In a bulk send or a campaign, each message waits a random time between the minimum and the maximum after the one before it, so a linked phone is not flagged for sending too fast. Fifty messages at 2 to 8 seconds take about four minutes. The Meta Cloud API paces itself, so there they leave at once.</CardBody></Card>
           </div>
         ) : tab === "api" ? (
           <div className="grid gap-4 lg:grid-cols-3">
@@ -125,20 +117,20 @@ function WhatsappSettings() {
   );
 }
 
-/** Provider choice plus the QR pairing flow. Polls GET /whatsapp/connection every 3 seconds while a code is showing. */
+/** Provider choice plus the QR pairing flow. Asks GET /whatsapp/connection again every 3 seconds while a code is showing or
+ *  the phone is connecting, and every 30 seconds while it is connected, so a dropped phone shows without a reload. */
 function ConnectPhoneCard({ providerKey, className }: { providerKey?: SettingKey; className?: string }) {
   const connection = useQuery({
     queryKey: ["whatsapp_connection"],
     queryFn: () => api<WhatsappConnection>("/whatsapp/connection"),
-    refetchInterval: (q) => (q.state.data && PAIRING.has(q.state.data.status) ? 3000 : false),
+    refetchInterval: (q) => phoneLinkPoll(q.state.data),
   });
   const saved = (providerKey?.value as WhatsappProvider | null | undefined) ?? connection.data?.provider ?? "cloud";
   const setProvider = useAction<WhatsappProvider>(["settings", "whatsapp_connection"], (p) => api("/settings", { method: "PATCH", body: { values: { [PROVIDER_KEY]: p } } }), "Provider saved");
   const start = useAction<void, WhatsappConnection>(["whatsapp_connection"], () => api("/whatsapp/connection/start", { method: "POST", body: {} }));
-  const logout = useAction<void, WhatsappConnection>(["whatsapp_connection"], () => api("/whatsapp/connection/logout", { method: "POST", body: {} }), "Phone disconnected");
+  const logout = useAction<void, WhatsappConnection>(["whatsapp_connection"], () => api("/whatsapp/connection/logout", { method: "POST", body: {} }));
   const c = connection.data;
-  const pairing = !!c && PAIRING.has(c.status);
-  const status = c ? STATUS[c.status] ?? { label: c.status, tone: "neutral" as const } : null;
+  const status = c ? phoneLinkState(c) : null;
   const Option = ({ value, icon: Icon, title, text }: { value: WhatsappProvider; icon: typeof Smartphone; title: string; text: string }) => (
     <button type="button" aria-pressed={saved === value} disabled={setProvider.isPending} onClick={() => saved !== value && setProvider.mutate(value)}
       className={`flex flex-1 items-start gap-3 rounded-lg border p-3 text-left transition-colors ${saved === value ? "border-primary bg-primary-soft" : "hover:bg-fg/4"}`}>
@@ -150,7 +142,7 @@ function ConnectPhoneCard({ providerKey, className }: { providerKey?: SettingKey
     <Card className={className}>
       <CardHeader>
         <CardTitle className="flex items-center gap-2"><Smartphone className="h-4 w-4 text-primary" /> Connect a phone</CardTitle>
-        {status ? <Badge variant={status.tone}>{status.label}</Badge> : null}
+        {saved === "web" && status ? <Badge variant={status.tone}>{status.label}</Badge> : null}
       </CardHeader>
       <CardBody className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row">
@@ -161,48 +153,14 @@ function ConnectPhoneCard({ providerKey, className }: { providerKey?: SettingKey
           connection.isLoading ? <p className="text-sm text-fg-muted">Checking the connection...</p>
           : connection.isError ? <p className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-ink">Could not read the connection: {errorMessage(connection.error)}</p>
           : c ? (
-            <div className="grid gap-4 md:grid-cols-[auto_1fr] md:items-start">
-              {c.status === "qr" && c.qr ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={c.qr} alt="WhatsApp pairing code" width={240} height={240} className="h-60 w-60 rounded-lg border bg-white p-2" />
-              ) : (
-                <div className="grid h-60 w-60 place-items-center rounded-lg border bg-muted text-center text-sm text-fg-muted">
-                  {c.status === "connected" ? <Smartphone className="h-10 w-10 text-success" /> : c.status === "connecting" ? "Linking the phone..." : c.status === "qr" ? "Preparing the code..." : <QrCode className="h-10 w-10" />}
-                </div>
-              )}
-              <div className="space-y-3 text-sm">
-                {!c.gateway_configured ? (
-                  <p className="rounded-md bg-warning-soft px-3 py-2 text-warning-ink">The phone gateway is not configured on the server, so a phone cannot be linked yet. Set the gateway address in the server environment, or use the Meta Cloud API.</p>
-                ) : null}
-                {c.status === "connected" ? (
-                  <>
-                    <p>Connected as <span className="font-medium tabular">{c.phone ?? "unknown number"}</span>{c.connected_at ? <span className="text-fg-secondary"> since {formatDateTime(c.connected_at)}</span> : null}.</p>
-                    <p className="text-fg-secondary">Keep that phone on and online. If WhatsApp on the phone signs this device out, come back here and link again.</p>
-                  </>
-                ) : c.status === "qr" ? (
-                  <>
-                    <p className="font-medium">Scan with WhatsApp: Settings, Linked devices, Link a device.</p>
-                    <p className="text-fg-secondary">Point the phone&apos;s camera at the code. It refreshes on its own while this page is open.</p>
-                  </>
-                ) : c.status === "connecting" ? (
-                  <p className="text-fg-secondary">The phone was scanned and is finishing the link. This takes a few seconds.</p>
-                ) : c.status === "unavailable" ? (
-                  <p className="text-fg-secondary">The gateway cannot be reached right now. Try again in a moment.</p>
-                ) : (
-                  <p className="text-fg-secondary">No phone is linked. Start pairing, then scan the code with the shop&apos;s WhatsApp.</p>
-                )}
-                {c.last_error ? <p className="rounded-md bg-danger-soft px-3 py-2 text-danger-ink">Last error: {c.last_error}</p> : null}
-                <div className="flex flex-wrap gap-2">
-                  {c.status === "connected"
-                    ? <Button variant="destructive" size="sm" loading={logout.isPending} onClick={() => logout.mutate()}>Disconnect</Button>
-                    : <Button size="sm" loading={start.isPending || pairing} disabled={!c.gateway_configured} onClick={() => start.mutate()}>{pairing ? "Waiting for the phone" : c.status === "unavailable" ? "Try again" : "Start pairing"}</Button>}
-                  {pairing ? <Button variant="ghost" size="sm" loading={logout.isPending} onClick={() => logout.mutate()}>Cancel</Button> : null}
-                </div>
-              </div>
-            </div>
+            <PhoneLinkPanel c={c} whose="the shop's WhatsApp" starting={start.isPending} loggingOut={logout.isPending} retrying={connection.isFetching}
+              onStart={() => start.mutate()} onRetry={() => connection.refetch()}
+              onLogout={() => logout.mutate(undefined, { onSuccess: () => toast.success(c.linked ? "Phone disconnected" : "Pairing stopped") })} />
           ) : null
         ) : (
-          <p className="text-sm text-fg-secondary">Messages are sent through the Meta Cloud API with the credentials saved below. Switch to &quot;Link a phone by QR&quot; to send from an ordinary WhatsApp number instead.</p>
+          <p className="text-sm text-fg-secondary">{c && !c.cloud_configured
+            ? "The Meta Cloud API is not set up on this server, so with this choice messages are only stored, not sent. Choose \"Link a phone by QR\" to send from the shop's WhatsApp number."
+            : "Messages are sent through the Meta Cloud API with the credentials saved below. Switch to \"Link a phone by QR\" to send from an ordinary WhatsApp number instead."}</p>
         )}
       </CardBody>
     </Card>

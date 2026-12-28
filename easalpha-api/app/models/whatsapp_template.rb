@@ -27,6 +27,14 @@ class WhatsappTemplate < ApplicationRecord
     [ "account_read_only", "en", "utility", "{{business_name}}: your EasAlpha account is now read-only. Renew to keep taking orders. Your data is safe for 60 days.", %w[business_name] ]
   ].freeze
 
+  # Shared templates that go to owners, managers and staff, never to a customer: codes, invitations, alerts, the daily
+  # summary and EasAlpha's billing notices. Manual Send and Bulk Send do not offer them and refuse them. (Bulk Send
+  # offered "account_read_only", which tells the reader their EasAlpha account is read-only.)
+  OWNER_NOTICES = %w[login_otp staff_invite daily_summary alert_cash_short alert_big_void trial_reminder invoice_due account_read_only scheduled_report].freeze
+
+  # A business's own template is always its to send, whatever its name.
+  def for_customers? = business_id.present? || OWNER_NOTICES.exclude?(name)
+
   # Every shared template, at boot (db:seed): the general ones, account statements and receipts, khata notices
   # (adjustment, opening, bill, overdue) and payroll messages. A business never has to create one mid-request.
   def self.seed_defaults!

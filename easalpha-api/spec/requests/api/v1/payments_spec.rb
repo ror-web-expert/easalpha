@@ -246,10 +246,15 @@ RSpec.describe "Payments and receipts", type: :request do
     expect(json[:totals][:tax_lines].first).to include(rate: 16.0, tax_minor: 1_280)
     api_post "/api/v1/orders/#{o[:id]}/receipt/reprint", {}, headers: auth_headers(cashier)
     expect(json[:duplicate]).to be true
+    # No WhatsApp phone is linked: the receipt is stored, and the till is told it did not go.
     api_post "/api/v1/orders/#{o[:id]}/receipt/send", {}, headers: headers
-    expect(json[:sent]).to be true
-    expect(json[:to]).to eq("+923247932270")
+    expect(json).to include(sent: false, status: "logged", to: "+923247932270")
     within(biz) { expect(ReceiptEvent.where(order_id: o[:id]).pluck(:kind)).to match_array(%w[reprint whatsapp]) }
+    # With a phone linked it is on its way.
+    allow(Whatsapp::Gateway).to receive(:configured?).and_return(true)
+    allow(Whatsapp::Gateway).to receive(:status).and_return({ status: "connected", linked: true })
+    api_post "/api/v1/orders/#{o[:id]}/receipt/send", {}, headers: headers
+    expect(json).to include(sent: true, status: "queued", to: "+923247932270")
   end
 
   it "transfers between accounts, adjusts with a note, and refuses to disable an account with a balance" do

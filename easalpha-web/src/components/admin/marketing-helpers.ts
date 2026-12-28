@@ -3,7 +3,7 @@
 // and feedback": a balance reads Settled or To Receive; regular discounts pick the smallest day window; vouchers fix
 // value, minimum spend and expiry; reviews show a 1-to-5 rating as a word; templates are built from {variables}.
 import type { BadgeVariant } from "@/components/ui/badge";
-import type { RegularDiscountTier, VoucherBatch, VoucherStatus } from "@/lib/types";
+import type { RegularDiscountTier, VoucherBatch, VoucherStatus, WhatsappConnection } from "@/lib/types";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
 
@@ -191,8 +191,64 @@ export function messageStatusVariant(status: string | null | undefined): BadgeVa
     case "sent": case "delivered": case "read": return "success";
     case "queued": case "pending": return "info";
     case "failed": case "error": return "danger";
-    case "skipped": return "warning";
+    case "skipped": case "logged": return "warning";
     default: return "neutral";
+  }
+}
+
+/** Statuses a stored message can have, for the Send Logs filter. "logged" was stored only: no phone was linked. */
+export const MESSAGE_STATUSES: { value: string; label: string }[] = [
+  { value: "queued", label: "Waiting to send" }, { value: "sent", label: "Sent" }, { value: "delivered", label: "Delivered" }, { value: "read", label: "Read" },
+  { value: "failed", label: "Failed" }, { value: "logged", label: "Not sent (no phone linked)" },
+];
+/** The word a status is shown with in a list. */
+export function messageStatusLabel(status: string | null | undefined): string {
+  return status === "queued" ? "waiting" : status === "logged" ? "not sent" : status ?? "-";
+}
+
+/** True when every variable in the body is one of the names given: the template can be sent without "{code}" left in it. */
+export function templateFits(body: string | null | undefined, fillable: string[]): boolean {
+  return unknownVariables(body, fillable).length === 0;
+}
+
+/** The templates a send screen offers: meant for customers, and fillable from the names that screen has. One row for
+ *  each name, the one the server sends: the business's own text when it has overridden a shared template, else
+ *  EasAlpha's English one. With both rows offered under one name the screen previewed, and judged what the template
+ *  needs, from EasAlpha's text while the customer got the business's. */
+export function sendableTemplates<T extends { name?: string; body: string; shared?: boolean; language?: string; for_customers?: boolean }>(templates: T[] | undefined, fillable: string[] | undefined): T[] {
+  const rank = (t: T) => (t.shared === false ? 0 : t.language === "en" || !t.language ? 1 : 2);
+  const sent = new Map<string, T>();
+  const unnamed: T[] = [];
+  for (const t of templates ?? []) {
+    if (t.name === undefined) unnamed.push(t);
+    else if (!sent.has(t.name) || rank(t) < rank(sent.get(t.name)!)) sent.set(t.name, t);
+  }
+  const mine = [...sent.values(), ...unnamed].filter((t) => t.for_customers !== false);
+  return fillable ? mine.filter((t) => templateFits(t.body, fillable)) : mine;
+}
+
+// ---- WhatsApp phone link (a phone linked by QR code) ----
+export type PhoneLinkKind = "connected" | "scan" | "opening" | "reconnecting" | "stopped" | "unavailable" | "none";
+type PhoneLink = Pick<WhatsappConnection, "status" | "linked" | "last_error" | "gateway_configured">;
+
+/** What the connection card shows. A linked phone that lost its connection reads "Reconnecting", not "Not connected":
+ *  the server opens it again by itself and messages wait meanwhile. */
+export function phoneLinkState(c: PhoneLink): { kind: PhoneLinkKind; label: string; tone: BadgeVariant } {
+  if (c.status === "connected") return { kind: "connected", label: "Connected", tone: "success" };
+  if (c.status === "qr") return { kind: "scan", label: "Waiting for scan", tone: "info" };
+  if (c.status === "connecting") return c.linked && c.last_error ? { kind: "reconnecting", label: "Reconnecting", tone: "warning" } : { kind: "opening", label: "Connecting", tone: "info" };
+  if (c.status === "unavailable") return { kind: "unavailable", label: "Unavailable", tone: "danger" };
+  return c.linked ? { kind: "stopped", label: "Linked, not connected", tone: "danger" } : { kind: "none", label: "Not connected", tone: "neutral" };
+}
+
+/** How often the card asks again, in milliseconds, or false when nothing changes by itself. */
+export function phoneLinkPoll(c: PhoneLink | undefined): number | false {
+  if (!c) return false;
+  switch (phoneLinkState(c).kind) {
+    case "scan": case "opening": case "reconnecting": return 3000;
+    case "connected": return 30000;
+    case "unavailable": return c.gateway_configured ? 10000 : false;
+    default: return false;
   }
 }
 

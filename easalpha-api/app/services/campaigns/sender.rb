@@ -6,6 +6,9 @@ module Campaigns
     def send!(campaign)
       raise Api::Errors::Conflict.new("campaign.status", "Campaign is #{campaign.status}") unless campaign.status.in?(%w[draft scheduled sending])
       campaign.update!(status: "sending", started_at: campaign.started_at || Time.current)
+      # One look at the provider for the whole campaign, and the messages leave a random pause apart (Whatsapp::Pacing).
+      live = Whatsapp::Provider.live?
+      pace = Whatsapp::Pacing.new
       sent = skipped = 0
       Segments.customers(campaign.segment).find_each do |c|
         unless c.whatsapp_opt_in && c.opted_out_at.nil?
@@ -13,7 +16,8 @@ module Campaigns
           next
         end
         text = campaign.body.gsub("{name}", c.name).gsub("{code}", campaign.promotion&.coupon_code.to_s).gsub("{balance}", "Rs #{c.balance_minor / 100}")
-        msg = Whatsapp::Sender.deliver(phone: c.phone, template: "campaign", kind: "marketing", customer_id: c.id, variables: { text: text, campaign: campaign.name })
+        msg = Whatsapp::Sender.deliver(phone: c.phone, template: "campaign", kind: "marketing", customer_id: c.id, variables: { text: text, campaign: campaign.name },
+                                       live: live, wait: pace.next_wait)
         msg&.update_column(:campaign_id, campaign.id)
         sent += 1
       end

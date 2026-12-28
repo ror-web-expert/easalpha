@@ -69,10 +69,17 @@ RSpec.describe "Push and WhatsApp connection", type: :request do
     expect(msg.status).to eq("queued")
     WhatsappDeliveryJob.perform_now(msg.id)
     expect(msg.reload).to have_attributes(status: "sent", provider_message_id: "wamid.1")
-    expect(Whatsapp::Gateway).to have_received(:send_text!).with(anything, to: "+923001234567", text: a_string_including("Ali"))
+    expect(Whatsapp::Gateway).to have_received(:send_text!).with(anything, to: "+923001234567", text: a_string_including("Ali"), key: msg.id)
+
+    # The gateway is down or restarting: the phone is still linked, so the owner is not told it was disconnected.
+    allow(Whatsapp::Gateway).to receive(:logout!).and_return({ status: "unavailable", qr: nil, phone: nil, last_error: "Gateway unreachable: connection refused" })
+    unlinked = -> { within(biz) { AuditLog.where(business_id: biz.id, action: "settings_change").where("after ->> 'whatsapp_phone_unlinked' = 'true'").count } }
+    expect { api_post "/api/v1/whatsapp/connection/logout", {}, headers: headers }.not_to change(&unlinked)
+    expect(response).to have_http_status(:conflict)
+    expect(json[:error]).to include(code: "whatsapp.gateway_unreachable", message: "The WhatsApp server could not be reached, so the phone is still linked. Try again in a minute.")
 
     allow(Whatsapp::Gateway).to receive(:logout!).and_return({ status: "disconnected", qr: nil, phone: nil })
-    api_post "/api/v1/whatsapp/connection/logout", {}, headers: headers
+    expect { api_post "/api/v1/whatsapp/connection/logout", {}, headers: headers }.to change(&unlinked).by(1)
     expect(json[:status]).to eq("disconnected")
     get "/api/v1/whatsapp/connection", headers: auth_headers(cashier)
     expect(response).to have_http_status(:forbidden)

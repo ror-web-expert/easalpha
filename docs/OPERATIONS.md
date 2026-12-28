@@ -143,14 +143,22 @@ cd easalpha-web && NEXT_PUBLIC_API_URL=http://localhost:3001/api/v1 pnpm dev    
 **WhatsApp gateway (optional).**
 
 ```bash
-cd easalpha-whatsapp && npm install && WHATSAPP_GATEWAY_TOKEN=<any string> npm start      # port 3010
+cd easalpha-whatsapp && npm install && WHATSAPP_GATEWAY_TOKEN=<any string> EASALPHA_API_URL=http://localhost:3001 npm start      # port 3010
 ```
+
+The token is required: without one the gateway refuses every request. `EASALPHA_API_URL` is where the gateway
+reports delivered, read and STOP; leave it out and those are not reported.
 
 Start the API with the same token so the two can talk:
 `WHATSAPP_GATEWAY_URL=http://localhost:3010 WHATSAPP_GATEWAY_TOKEN=<the same string> bin/dev`.
 (`scripts/dev-up.sh` does this for you with a fixed development token.) Then in the admin panel open Settings,
-WhatsApp, Connect a phone, press Start and scan the QR with WhatsApp (Linked devices, Link a device). The linked
-session is kept in `easalpha-whatsapp/sessions/`.
+WhatsApp, Connect a phone, press Start pairing and scan the QR with WhatsApp (Linked devices, Link a device). The
+code stops after about two and a half minutes if nobody scans it; press Start pairing again for a new one. The
+linked session is kept in `easalpha-whatsapp/sessions/`.
+
+Login and invitation codes go out from EasAlpha's own phone, linked the same way in the super panel
+(`/super/settings`). Outside production the code is also returned in the answer (`dev_code`), so nothing has to be
+linked to sign in locally.
 
 To test sending without messaging real numbers, start the API **without** `WHATSAPP_GATEWAY_URL`. Messages are
 then saved as "logged" and nothing leaves the machine. Settings, WhatsApp, Send Logs shows them.
@@ -245,6 +253,7 @@ All optional in development.
 | `PORT` | API port for `bin/dev`; default 3001 |
 | `CORS_ORIGINS` | the web app's origin(s) |
 | `WHATSAPP_GATEWAY_URL`, `WHATSAPP_GATEWAY_TOKEN` | the QR gateway; unset means messages are only logged |
+| `EASALPHA_API_URL` | read by the gateway, not the API: where it reports delivered, read and STOP (`http://localhost:3001`) |
 | `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET` | Meta WhatsApp Cloud API, instead of a linked phone |
 | `TAX_FBR_URL` | tax authority endpoint used by the FBR adapter |
 | `PADDLE_WEBHOOK_SECRET` | Paddle webhooks are refused (503) without it |
@@ -292,8 +301,11 @@ cd easalpha-desktop && pnpm test      # builds, then node --test dist/
 ### 4.4 WhatsApp gateway (`easalpha-whatsapp`)
 
 ```bash
-cd easalpha-whatsapp && npm test      # node --test; not run by CI
+cd easalpha-whatsapp && npm test      # node --test: gateway.test.js and server.test.js
 ```
+
+The tests drive the sessions with a stand-in for WhatsApp, on a free port with an empty sessions folder. They need no
+phone and no network, and they never touch `sessions/`.
 
 ### 4.5 Checks against a running system (not run by CI)
 
@@ -306,22 +318,33 @@ node scripts/e2e-web.mjs                          # full browser gate (Playwrigh
 node scripts/manual-api-check.mjs <folder>        # walks API flows on the demo data, writes bill PDFs to the folder
 node scripts/touch-check.mjs <label>              # drives the till with touch on three tablet sizes
 node scripts/canteen-walkthrough.mjs              # canteen flow in a browser, screenshots in tmp/canteen-shots/
+scripts/whatsapp-e2e.sh                           # WhatsApp sending end to end, without a phone (starts its own processes)
 ```
 
 - The browser scripts need Playwright: run `npm i playwright` once inside `scripts/`.
 - `scripts/e2e-web.mjs` reads `API` and `WEB` from the environment (defaults `http://localhost:3001/api/v1` and
   `http://localhost:3000`). It leaves "E2E" records behind. They are safe to delete.
 - Run browser checks against the production build (`scripts/dev-up.sh`), not beside `pnpm dev`.
+- `scripts/whatsapp-e2e.sh` is the one check here that needs the local system stopped (`scripts/dev-down.sh`), with
+  PostgreSQL still up. It starts the API as the `easalpha_app` role (row security on, as on the live server), a job
+  worker for the `messages` queue and the real gateway code with a stand-in for WhatsApp, on ports 3011, 3978 and
+  3979. Then it follows a message from Manual Send through the queue to the gateway and the delivered and read
+  reports back, a dropped connection, a bulk send, STOP, and a login code through EasAlpha's own phone only: 24
+  checks, about two minutes. Nothing leaves the machine, and its numbers begin with +999, a country code nobody has.
+  It refuses to start beside another job worker, which would take the messages first. It leaves one
+  "E2E WhatsApp Test" customer, its messages and a few audit rows behind each time. Run it after any change to
+  `app/services/whatsapp`, `WhatsappDeliveryJob`, the row security policies or `easalpha-whatsapp/gateway.js`.
 
 ### 4.6 What CI runs (`.github/workflows/ci.yml`)
 
-Runs on every push to `main` or `master` and on every pull request. Three jobs:
+Runs on every push to `main` or `master` and on every pull request. Four jobs:
 
 | Job | Runner | Steps |
 |---|---|---|
 | `api` | `ubuntu-24.04`, with a `postgres:16` service on port 5434 | `bin/rails db:create db:schema:load`, `bundle exec rspec`, `bundle exec rubocop`, `bundle exec brakeman -q --no-pager` |
 | `web` | `ubuntu-latest`, Node 20, pnpm 10.27.0 | `pnpm install --frozen-lockfile`, `pnpm lint`, `pnpm typecheck`, `pnpm test` |
 | `desktop` | `ubuntu-latest`, Node 20, pnpm 10.27.0 | `pnpm install --frozen-lockfile`, `pnpm test` |
+| `whatsapp` | `ubuntu-latest`, Node 20, npm | `npm ci`, `npm test` |
 
 The `api` job is pinned to `ubuntu-24.04` on purpose: `ubuntu-latest` moved to a release with no Ruby 3.3.4
 build and every run failed at setup. Change the runner only together with `easalpha-api/.ruby-version`.
@@ -492,7 +515,7 @@ uses all three: `docker-compose.yml:docker-compose.images.yml:docker-compose.tun
 | `api` | `<IMAGE_REPO>-api:<IMAGE_TAG>` | `bin/start api`: migrations, seeds, RLS policies, then Puma on 3001 | volume `storage` at `/rails/storage`; runs as uid 1000 |
 | `jobs` | `<IMAGE_REPO>-api:<IMAGE_TAG>` | `bin/start jobs`: the Solid Queue worker and scheduler | same environment as `api` |
 | `web` | `<IMAGE_REPO>-web:<IMAGE_TAG>` | Next.js on 3000 | `./downloads` mounted read-only at `/app/public/downloads` |
-| `whatsapp` | `<IMAGE_REPO>-whatsapp:<IMAGE_TAG>` | the QR gateway on 3010, reached by the API as `http://whatsapp:3010` | volume `wasessions` at `/app/sessions` |
+| `whatsapp` | `<IMAGE_REPO>-whatsapp:<IMAGE_TAG>` | the QR gateway on 3010, reached by the API as `http://whatsapp:3010`; it reports back to the API at `http://api:3001` | volume `wasessions` at `/app/sessions` |
 | `backup` | `postgres:16` | nightly backup loop (`backup.sh`) | writes to `./backups` (section 9) |
 | `umami-db-init` | `postgres:16` | one-shot: creates the `umami` database once | exits 0 |
 | `umami` | `<IMAGE_REPO>-umami:<IMAGE_TAG>` | self-hosted analytics, served at `/stats` through the web container | its own `umami` database in the same PostgreSQL |
@@ -602,7 +625,7 @@ After changing `.env`, apply it with `docker compose up -d` (or name the service
 | `API_PUBLIC_URL` | where the API is served: `https://api.easalpha.com` | `scripts/server-env.sh` |
 | `POSTGRES_PASSWORD` | the database owner's password | generated |
 | `RAILS_MASTER_KEY` | contents of `easalpha-api/config/master.key`. Keep the same one whenever old data is restored | copied by `scripts/server-env.sh` |
-| `WHATSAPP_GATEWAY_TOKEN` | shared secret between the API and the WhatsApp gateway | generated |
+| `WHATSAPP_GATEWAY_TOKEN` | shared secret between the API and the WhatsApp gateway. Without it the gateway refuses every request | generated |
 | `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` | the first platform admin, created on first start if missing | `scripts/server-env.sh` |
 | `UMAMI_APP_SECRET` | Umami's secret (`openssl rand -hex 32`) | generated |
 | `EASALPHA_APP_DB_PASSWORD` | password of the `easalpha_app` database role. Set means Row-Level Security applies (section 10) | by hand (`openssl rand -hex 24`) |
@@ -631,7 +654,7 @@ After changing `.env`, apply it with `docker compose up -d` (or name the service
 
 Set by the compose file itself, not by you: `RAILS_ENV=production`, `PGHOST=db`, `PGPORT=5432`, `PGUSER=postgres`,
 `CORS_ORIGINS` (from `PUBLIC_URL`), `WHATSAPP_GATEWAY_URL=http://whatsapp:3010`, `UMAMI_INTERNAL_URL=http://umami:3000`,
-and for the gateway `PORT=3010`.
+and for the gateway `PORT=3010` and `EASALPHA_API_URL=http://api:3001`.
 
 Baked into the web image at build time, not read at run time: `NEXT_PUBLIC_API_URL` (`<API_PUBLIC_URL>/api/v1`)
 and `NEXT_PUBLIC_CABLE_URL` (`<API_PUBLIC_URL>/cable`). Changing the API address means rebuilding the web image.
@@ -721,7 +744,17 @@ On a database created after those dates the dry runs print nothing.
   forces the sender to the Gmail address. To send as `no-reply@easalpha.com`, use a transactional provider
   (Resend, Postmark, Brevo, Amazon SES) and verify the domain there.
 - **WhatsApp.** Admin, Settings, WhatsApp shows the QR. The linked session is in the `easalpha_wasessions`
-  volume and survives restarts and deploys.
+  volume and survives restarts and deploys. A linked phone that loses its connection is reconnected by the gateway
+  and the card reads "Reconnecting"; messages wait meanwhile.
+- **WhatsApp for login codes.** Login and invitation codes go out from EasAlpha's own phone, never from a
+  restaurant's. Link it once in the super panel: `/super/settings`, "EasAlpha's WhatsApp for login codes", Start
+  pairing, scan with a number that belongs to EasAlpha. The card shows whether codes can be sent and what happened
+  to the codes of the last 24 hours. Until a phone is linked (or the Meta Cloud API is set up),
+  `POST /auth/otp/request` answers 409 `otp.unavailable` in production and people sign in with email and password.
+- **WhatsApp checks on the server.** `docker compose logs --since 1h whatsapp` shows each session's `connected` and
+  `closed` lines with the close code. What happened to the messages:
+  `docker compose exec db psql -U postgres -d easalpha_production -c "select status, count(*) from whatsapp_messages group by 1"`.
+  `queued` is waiting to send, `logged` was stored only because nothing could send.
 - **Paddle.** Webhooks arrive at `POST /api/v1/webhooks/paddle`. The API answers 503 until
   `PADDLE_WEBHOOK_SECRET` is set. It checks the signature and a five-minute freshness window on every event.
 - **Foodpanda.** The per-business secret is set in Settings, Integrations. Foodpanda posts signed JSON to
@@ -1269,7 +1302,8 @@ curl -sI https://easalpha.com | head -n 1
 - Umami: change the admin password, add the website, set `ANALYTICS_ID` (6.7).
 - Desktop installers: `gh workflow run desktop.yml --ref v<latest tag>`.
 - Off-server backups: the host cron in 9.2. Do it on day one.
-- WhatsApp: Admin, Settings, WhatsApp, link the phone.
+- WhatsApp: Admin, Settings, WhatsApp, link the phone. For login codes, link EasAlpha's own phone in the super
+  panel (`/super/settings`, section 8.5).
 - Mail, Paddle, Sentry: section 8.5.
 - Row-Level Security: confirm `"rls":true` (section 10).
 - Secrets that lived on a server you no longer control: make new ones (mail password, Paddle webhook secret).
@@ -1308,6 +1342,9 @@ cd deploy && docker compose --env-file .env -f docker-compose.yml -f docker-comp
 | 26 Nov 2026 | `.env` lines with a comment after the value: `SENTRY_DSN` held its own comment and the API would not start | In `.env`, comments go on their own line |
 | 26 Nov 2026 | The tunnel's QUIC connections died within seconds on the office network; the site answered 530 | cloudflared runs with `--protocol http2`. Keep it |
 | 26 Nov 2026 | The old proxy passed Cloudflare's address to the API, so every shop behind one Cloudflare location shared one rate limit | Caddy takes the client address from `CF-Connecting-IP`. Keep `trusted_proxies` and `client_ip_headers` in the Caddyfile |
+| 29 Dec 2026 | Found in a review: production had never sent a WhatsApp message (77 stored, 0 sent). The delivery job ran with no business set, Row-Level Security hid its own message from it, and it did nothing. The specs left `whatsapp_messages` out of the policies, so they passed | A job that reads a business's rows enters that business first. The specs apply the policies to the same tables as `db:rls`; a spec for a job runs it inside `as_app_role` |
+| 29 Dec 2026 | Same review: the Demo Cafe's unscanned pairing asked WhatsApp for new codes without end (1,137 closes in four days), and the card read "Not connected" while it did | An unscanned session stops when its codes run out and is not resumed at boot. One connection per session |
+| 29 Dec 2026 | Same review: from 2 Dec 2026 login codes went through the phone of any business the number belonged to or was invited by. A business could add someone's number as staff, read that person's code in its own WhatsApp and sign in as them | A code goes out only through a sender EasAlpha controls: the Meta Cloud API or EasAlpha's own linked phone. Never a business's phone |
 | 26 Nov 2026 | Tailscale SSH does not admit `tag:ci` | Tailscale SSH stays off on the server. Key expiry stays disabled |
 | 6 Dec 2026 | `easalpha-web/next.config.ts` imported from `src/`. The web image's runtime stage copies only `next.config.ts`, `.next`, `public` and `node_modules`, so `next start` crashed and the site answered 502. The deploy still reported success because it only checks the API | `next.config.ts` must never import from `src/`. A new guide page's slug goes in **both** `GUIDES` (`src/components/site/guides.ts`) and `GUIDE_SLUGS` in `next.config.ts`; the test `src/test/next-config-guides.test.ts` guards this. After every deploy, curl the home page too |
 | Dec 2026 | No page hydrated on `next dev` | The Content-Security-Policy in `next.config.ts` adds `'unsafe-eval'` only when `NODE_ENV` is `development`. Do not remove it, and do not add it for production |
@@ -1335,7 +1372,11 @@ cd deploy && docker compose --env-file .env -f docker-compose.yml -f docker-comp
 | Uploads or the WhatsApp session fail with "permission denied" | a volume is owned by root | `docker compose logs volume-owner`; the chown commands in section 14 |
 | Signup sends no welcome email | `SMTP_ADDRESS` is empty | section 8.5 |
 | Paddle webhooks answer 503 | `PADDLE_WEBHOOK_SECRET` is empty | set it; `docker compose up -d api jobs` |
-| WhatsApp messages are "logged" but not sent | no phone is linked, or the API has no `WHATSAPP_GATEWAY_URL` (local) | Admin, Settings, WhatsApp, scan the QR; locally start the gateway and pass the URL and token |
+| WhatsApp messages are "logged" ("Not sent" in Send Logs) | no phone is linked, or the API has no `WHATSAPP_GATEWAY_URL` (local) | Admin, Settings, WhatsApp, scan the QR; locally start the gateway and pass the URL and token |
+| WhatsApp messages wait, then fail with "Not sent after 6 tries" | the linked phone could not reconnect for about sixteen minutes, or the gateway was down that long | the connection card says why; `docker compose logs --since 1h whatsapp`; Disconnect and link again if it does not come back |
+| The WhatsApp card reads "Linked, not connected" | WhatsApp refused the number (403, 411), or another gateway took the link over (440). The card shows which | Connect again; for 403 or 411, Disconnect and link the phone again or another number |
+| "Codes by WhatsApp are not available right now" at login | EasAlpha's own phone is not linked and the Meta Cloud API is not set up | super panel, `/super/settings`, link the phone (section 8.5) |
+| Every gateway call answers 401 | `WHATSAPP_GATEWAY_TOKEN` is empty or differs between `api`/`jobs` and `whatsapp` | set one value in `.env`; `docker compose up -d api jobs whatsapp` |
 | Disk is filling | old images, or backups | `docker system df`, `docker system prune -f`, check `BACKUP_KEEP_DAYS` |
 | Local: Rails refuses to start, "A server is already running" | a stale `tmp/pids/server.pid` | `bin/dev` removes it; or `rm easalpha-api/tmp/pids/server.pid` |
 | Local: API cannot connect to the database | the container is stopped | `docker start easalpha-pg` |

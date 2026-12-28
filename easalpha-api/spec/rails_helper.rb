@@ -23,7 +23,9 @@ RSpec.configure do |config|
 
   config.before(:suite) do
     conn = ActiveRecord::Base.connection
-    tables = conn.tables.select { |t| conn.column_exists?(t, :business_id) && !%w[audit_logs feature_flags whatsapp_messages].include?(t) }
+    # The same tables as production's db:rls task. whatsapp_messages was left out here until 29 Dec 2026, which hid
+    # that the delivery job could not read its message under the policy and so never sent one on production.
+    tables = conn.tables.select { |t| conn.column_exists?(t, :business_id) && !%w[audit_logs feature_flags].include?(t) }
     EasAlpha::Rls.apply!(tables)
     EasAlpha::Triggers.apply!(conn)
     Plan.seed!
