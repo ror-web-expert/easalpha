@@ -107,8 +107,8 @@ test("after a scan the link restarts once and the session stays connecting until
   const first = h.last();
   first.ev.emit("connection.update", { qr: "code-1" });
   await tick();
-  // first.user stays empty, as with the real library: it copies the socket when it makes it, so the socket that
-  // showed the code never learns who scanned it. Only the reopened one knows.
+  // first.user stays empty, the harder case: Baileys 7.0.0-rc14 copied the socket when it made it, so the socket
+  // that showed the code never learned who scanned it. The gateway must not need it.
   first.ev.emit("connection.update", { isNewLogin: true, qr: undefined });
   first.ev.emit("connection.update", closeWith(515, "Stream Errored (restart required)"));
   await tick(2);

@@ -205,9 +205,10 @@ export function createGateway({ root, token = "", apiUrl = "", log, connect = ba
 
   function closed(s, sock, error) {
     const code = error?.output?.statusCode;
-    // s.linked, not only sock.user: the library copies the socket when it makes it, so on the socket that showed
-    // the code user stays empty after the scan. Read alone it called every scan "not scanned", and the link the
-    // phone had just made was thrown away at the restart WhatsApp asks for (515).
+    // s.linked, not only sock.user: Baileys 7.0.0-rc14 copied the socket when it made it, so on the socket that
+    // showed the code user stayed empty after the scan. Read alone it called every scan "not scanned", and the link
+    // the phone had just made was thrown away at the restart WhatsApp asks for (515). 7.3.1 keeps user live; the
+    // session's own record of the scan does not depend on which.
     const scanned = s.linked || !!sock.user?.id;
     s.sock = null;
     s.qr = null;
