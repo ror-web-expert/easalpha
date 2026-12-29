@@ -100,9 +100,11 @@ module Stock
       moves = moves_for_item(item, portions)
       missing << item.name_snapshot if moves.nil?
       wanted = Hash.new(BigDecimal("0"))
-      if item.product_id
-        OrderTypeConsumable.for_line(product_id: item.product_id, variant_id: item.variant_id, order_type: order.order_type).each do |c|
-          wanted[[ c.stock_item, section_default, "packaging" ]] += -(c.base_quantity * portions)
+      # Consumables belong to a product. 29 Dec 2026 review (recipes-costing-server-4): they were looked up by the
+      # line's own product only, so a deal (which has none, only the products inside it) never took the box or bag.
+      sold_products(item).each do |product_id, variant_id, each|
+        OrderTypeConsumable.for_line(product_id: product_id, variant_id: variant_id, order_type: order.order_type).each do |c|
+          wanted[[ c.stock_item, section_default, "packaging" ]] += -(c.base_quantity * each * portions)
         end
       end
       merge_moves(moves || [], section_default).each { |m| wanted[[ m[:stock_item], m[:section], "sale" ]] += -m[:quantity] }
@@ -187,14 +189,23 @@ module Stock
     end
 
     # One movement per item and section, so a recipe that lists an ingredient twice still writes one unique row.
+    #
+    # A recipe's source section is one branch's section, while the recipe is shared by every branch. 29 Dec 2026 review
+    # (recipes-costing-server-7): it was used wherever the sale was made, so a burger sold at a second branch took its
+    # bun out of the first branch's Kitchen and booked the cost of goods there (a row carries its section's branch).
+    # A source section counts at its own branch only; anywhere else the sale takes that branch's default section.
     def merge_moves(moves, section_default)
-      moves.group_by { |m| [ m[:stock_item].id, (m[:section] || section_default).id ] }.map do |_, ms|
-        { stock_item: ms.first[:stock_item], section: ms.first[:section] || section_default, quantity: ms.sum { |m| m[:quantity] } }
+      place = ->(m) { m[:section] && m[:section].branch_id == section_default.branch_id ? m[:section] : section_default }
+      moves.group_by { |m| [ m[:stock_item].id, place.call(m).id ] }.map do |_, ms|
+        { stock_item: ms.first[:stock_item], section: place.call(ms.first), quantity: ms.sum { |m| m[:quantity] } }
       end
     end
 
-    def recipe_for(product, variant_id)
-      (variant_id && Recipe.active.find_by(product_id: product.id, variant_id: variant_id)) || Recipe.active.find_by(product_id: product.id, variant_id: nil)
+    def recipe_for(product, variant_id) = recipe_of(product.id, variant_id)
+
+    # The variant's own recipe, else the product's.
+    def recipe_of(product_id, variant_id)
+      (variant_id && Recipe.active.find_by(product_id: product_id, variant_id: variant_id)) || Recipe.active.find_by(product_id: product_id, variant_id: nil)
     end
 
     def recipe_moves(recipe, portions)
@@ -202,10 +213,18 @@ module Stock
       recipe.lines.includes(:stock_item).map { |l| { stock_item: l.stock_item, quantity: (l.gross_base_quantity * per), section: recipe.source_section } }
     end
 
+    # What one portion of a line sells, as [product_id, variant_id, how many]: the line's own product, or for a deal
+    # the products inside it (deal_components, which moves_for_item reads the same way). An open item sells none.
+    def sold_products(item)
+      return Array(item.deal_components).filter_map { |c| (c = c.with_indifferent_access)[:product_id] && [ c[:product_id], c[:variant_id].presence, (c[:quantity].presence || 1).to_d ] } if item.deal_id
+      item.product_id ? [ [ item.product_id, item.variant_id, BigDecimal(1) ] ] : []
+    end
+
+    # The line's cost by its recipes, kept on the line for the order's Cost Analysis: the product's recipe, or for a
+    # deal the recipes of its parts (same review: a deal line was left at 0). nil when no part has a recipe.
     def recipe_cost_for(item)
-      return nil unless item.product_id
-      recipe = recipe_for(item.product, item.variant_id)
-      recipe && (recipe.unit_cost_minor * item.quantity).round
+      costs = sold_products(item).filter_map { |product_id, variant_id, each| (recipe = recipe_of(product_id, variant_id)) && recipe.unit_cost_minor * each }
+      costs.any? ? (costs.sum * item.quantity).round : nil
     end
 
     # One audit row per outcome: a sweep that finds the same thing again (no recipe, the same error) returns the

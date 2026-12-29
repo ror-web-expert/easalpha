@@ -16,7 +16,7 @@ import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Checkbox, Confirm
 // Delete, and an alert card of Title | Item | SKU | Stock | Severity badge | Time over GET /notifications/feed. EasAlpha's
 // alert switches (which events notify) and the browser push card sit under the feed.
 
-const KIND_LABEL: Record<string, string> = { low_stock: "Low stock", negative_stock: "Below zero", out_of_stock: "Out of stock", cash_short: "Cash short", big_void: "Big void", daily_summary: "Daily summary", online_order: "Online order", preorder_due: "Pre-order due", expiry: "Expiry", support_reply: "Support reply", table_request: "Table request", qr_order: "QR order", pending_customers: "Pending customers" };
+const KIND_LABEL: Record<string, string> = { low_stock: "Low stock", negative_stock: "Below zero", out_of_stock: "Out of stock", cash_short: "Cash short", big_void: "Big void", offline_price_lower: "Offline sale below menu price", daily_summary: "Daily summary", online_order: "Online order", preorder_due: "Pre-order due", expiry: "Expiry", support_reply: "Support reply", table_request: "Table request", qr_order: "QR order", pending_customers: "Pending customers" };
 const SEVERITY: Record<string, { label: string; variant: BadgeVariant }> = { danger: { label: "Critical", variant: "danger" }, warning: { label: "Warning", variant: "warning" }, info: { label: "Info", variant: "info" } };
 
 export default function NotificationsSettingsPage() {

@@ -91,8 +91,9 @@ describe("rules form", () => {
     const body = rulesPayload({ ...BLANK_RULES, fine_cap_minor: 0 });
     expect(body.employee_id).toBeUndefined();
     expect(body.fine_cap_minor).toBeNull();
-    expect(body.shift_start).toBeNull();
-    expect(body.late_after_minutes).toBeNull();
+    expect(body.shift_start).toBe("10:00"); // never null: the server cannot store a blank shift (payroll-rules-defaults.test.ts)
+    expect(body.late_after_minutes).toBe(15); // the rule in force before any is saved
+    expect(rulesPayload({ ...BLANK_RULES, late_after_minutes: "" }).late_after_minutes).toBeNull(); // blanked: the late rule is skipped
   });
   it("offers the four SPEC penalties", () => {
     expect(PENALTY_OPTIONS.map((o) => o.label)).toEqual(["Fine only", "Lose the day's pay", "Both", "Not charged"]);

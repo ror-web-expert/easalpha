@@ -129,8 +129,13 @@ RSpec.describe "Split bill on several accounts", type: :request do
     expect(json[:error][:details][:refundable_minor]).to eq(share)
     refund.(amount_minor: 1_000, customer_id: usman.id) # paid nothing on account
     expect(json[:error][:code]).to eq("refund.customer")
-    # The host paid cash: a refund to their account is store credit, allowed as before.
+    # With nobody named the server asks: two accounts still carry the order, and the refund must not land on the host
+    # for a share that is on someone else's account (29 Dec 2026 review, ledger-server-0).
     refund.(amount_minor: 1_000)
+    expect(response).to have_http_status(:conflict)
+    expect(json[:error][:code]).to eq("refund.customer")
+    # The host paid cash: a refund to their account is store credit, allowed when the host is named.
+    refund.(amount_minor: 1_000, customer_id: ali.id)
     expect(response).to have_http_status(:created), response.body
     expect(json[:refund][:customer_id]).to eq(ali.id)
     expect(balances).to eq([ -1_000, share, share, 0 ])

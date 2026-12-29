@@ -27,11 +27,20 @@ module StockSerializers
           posted_at: d.posted_at, cancelled_at: d.cancelled_at, by_membership_id: d.by_membership_id, posted_by_membership_id: d.posted_by_membership_id, created_at: d.created_at,
           line_count: d.lines.size, total_cost_minor: d.lines.sum { |l| l.unit_cost_minor ? (BigDecimal(l.unit_cost_minor.to_s) * l.quantity).round : 0 } }
     h[:lines] = d.lines.map { |l| line(l) } if full
+    h[:owner] = owner(d) if full
     h
+  end
+
+  # The posted goods receipt or purchase return a document was written for (Stock::Posting.owner_of). Such a document
+  # is not voided in Stock Actions: the page leaves Void out and points to the receipt or the return.
+  def owner(d)
+    o = Stock::Posting.owner_of(d) or return nil
+    { type: o.class.name.underscore, id: o.id, label: o.label }
   end
 
   def line(l)
     { id: l.id, stock_item_id: l.stock_item_id, item_name: l.stock_item.name, unit_id: l.unit_id, unit_code: l.unit.code, quantity: l.quantity.to_s, base_quantity: l.base_quantity.to_s,
+      base_unit_code: l.stock_item.base_unit.code, # the unit base_quantity is in: the item's own base unit
       unit_cost_minor: l.unit_cost_minor, batch_no: l.batch_no, expires_on: l.expires_on, counted_qty: l.counted_qty&.to_s, expected_qty: l.expected_qty&.to_s, note: l.note }
   end
 

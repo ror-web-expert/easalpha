@@ -28,6 +28,11 @@ namespace :finance do
     backfill.call(:supplier_openings!, "supplier opening(s)")
   end
 
+  desc "Journal the rider float spends and adjustments recorded before they were booked (29 Dec 2026). Dry run unless DRY_RUN=0; SLUG=... for one business."
+  task backfill_rider_float: :environment do
+    backfill.call(:rider_float!, "rider float spend(s) and adjustment(s)")
+  end
+
   desc "Move the canteen subsidy and salary deduction balances out of Cash at Bank and close those accounts (7 Nov 2026). Dry run unless DRY_RUN=0; SLUG=... for one business."
   task reclass_internal_methods: :environment do
     backfill.call(:internal_methods!, "line(s) for internal methods")

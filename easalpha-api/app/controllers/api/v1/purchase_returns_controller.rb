@@ -1,6 +1,7 @@
 module Api
   module V1
     class PurchaseReturnsController < BaseController
+      include PurchasingBranchGuard # a return, and the receipt it names, are refused when they belong to a branch the member does not work at
       before_action :authenticate!
       before_action -> { require_permission!("PURCHASE_ORDERS", "PO_RETURN", "stock.view") }, only: %i[index show summary]
       before_action -> { require_permission!("PO_RETURN") }, only: :create # SPEC: returns have their own permission
@@ -21,12 +22,15 @@ module Api
                        cash_refunds: counts["cash_refund"] || 0, cash_refunds_minor: by_kind["cash_refund"] || 0 }
       end
 
-      def show = render(json: SupplierSerializers.purchase_return(PurchaseReturn.includes(:supplier, lines: %i[stock_item unit]).find(params[:id]), full: true))
+      def show = render(json: SupplierSerializers.purchase_return(guard_branch!(PurchaseReturn.includes(:supplier, lines: %i[stock_item unit]).find(params[:id]), "purchase return"), full: true))
 
       # POST /purchase_returns { supplier_id, goods_receipt_id?, section_id?, reason, settlement (credit_note|cash_refund), method_code?, lines: [{stock_item_id, unit_id, quantity, unit_cost_minor}] }
+      # A return is filed at the branch the request works in. One that names a receipt of another branch is refused
+      # there (422 purchase_return.receipt_branch, Purchasing::Returns.check_receipt_branch!), also for a member who
+      # may work at both.
       def create
-        section = params[:section_id].present? ? StockSection.active.find(params[:section_id]) : StockSection.default_for(current_branch)
-        ret = Purchasing::Returns.create!(params.permit(:supplier_id, :goods_receipt_id, :reason, :settlement, :method_code).to_h.symbolize_keys, lines: lines_param, actor: current_membership, branch: current_branch, section: section, shift: current_shift)
+        find_goods_receipt!(params[:goods_receipt_id]) if params[:goods_receipt_id].present?
+        ret = Purchasing::Returns.create!(params.permit(:supplier_id, :goods_receipt_id, :reason, :settlement, :method_code).to_h.symbolize_keys, lines: lines_param, actor: current_membership, branch: current_branch, section: purchasing_section!(current_branch), shift: current_shift)
         render json: SupplierSerializers.purchase_return(ret.reload, full: true), status: :created
       end
 

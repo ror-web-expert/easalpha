@@ -3,8 +3,14 @@ module Api
     # ARFAPOS Settings > Membership Cards: card types with an automatic discount at the till, and the cards customers hold.
     class MembershipCardsController < BaseController
       READS = %i[types index].freeze
+      TYPE_WRITES = %i[create_type update_type destroy_type].freeze
       before_action -> { require_permission!("settings.manage", "customers.view", "customers.manage", "orders.create", "reports.view_all", "MARKETING") }, only: READS
-      before_action -> { require_permission!("settings.manage", "customers.manage", "MARKETING") }, except: READS
+      # A card type is a discount rule, set up by whoever sets up regular discounts and vouchers (MarketingController).
+      # customers.manage made and changed them too until 29 Dec 2026, and the default Cashier holds it to add customers:
+      # a cashier made a 99% card, gave it to a customer and sold at 1%, with no manager PIN. Giving a customer a card
+      # the owner made, and suspending one, stay the desk work customers.manage is for.
+      before_action -> { require_permission!("settings.manage", "MARKETING") }, only: TYPE_WRITES
+      before_action -> { require_permission!("settings.manage", "customers.manage", "MARKETING") }, except: READS + TYPE_WRITES
       before_action :read_only_guard!, except: READS
 
       # GET /membership_card_types

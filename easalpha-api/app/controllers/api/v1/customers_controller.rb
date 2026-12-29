@@ -41,8 +41,10 @@ module Api
         when "name" then rows.sort_by { |r| r[:customer][:name].downcase }
         else rows.sort_by { |r| -r[:spent_minor] }
         end
+        # balance_minor is the page's "To receive": only what is owed, as the Customers page and AR Aging count it. 29 Dec
+        # 2026 review: summing every balance took the money held in advance for some customers off what the others owe.
         render json: { from: from, to: to, sort: params[:sort].presence || "spent", rows: rows.first((params[:limit].presence || 200).to_i),
-                       totals: { customers: rows.size, spent_minor: rows.sum { |r| r[:spent_minor] }, orders: rows.sum { |r| r[:orders] }, balance_minor: rows.sum { |r| r[:balance_minor] }, with_balance: rows.count { |r| r[:balance_minor].positive? },
+                       totals: { customers: rows.size, spent_minor: rows.sum { |r| r[:spent_minor] }, orders: rows.sum { |r| r[:orders] }, balance_minor: rows.sum { |r| [ r[:balance_minor], 0 ].max }, with_balance: rows.count { |r| r[:balance_minor].positive? },
                                  by_status: customers.map(&:status).tally, by_source: customers.map(&:source).tally } }
       end
 

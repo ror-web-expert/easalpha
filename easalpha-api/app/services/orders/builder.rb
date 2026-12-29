@@ -4,6 +4,9 @@ module Orders
   #           open_item: { name, price_minor }, price_override_minor, label_price_minor, deal_id, deal_choices: [{ product_id, variant_id, quantity }] }]
   class Builder
     attr_reader :order, :added, :removed, :approvals
+    # Set only by Sync::Push, for the replay of an order rung up offline: its new lines keep the prices the till
+    # charged (Orders::TillPrices, docs/ARCHITECTURE.md 11). Never set for an online request.
+    attr_accessor :till_prices
 
     def initialize(order, actor:, device: nil, branch: nil)
       @order, @actor, @device = order, actor, device
@@ -11,7 +14,7 @@ module Orders
       @added, @removed, @approvals = [], [], {}
     end
 
-    def self.create!(attrs, lines:, actor:, device:, branch:, approvals: {})
+    def self.create!(attrs, lines:, actor:, device:, branch:, approvals: {}, till_prices: nil)
       shift = actor && Shift.for_till(device: device, membership: actor, branch: branch) # the till's shift, as its payments (QA T4)
       order = Order.new(attrs.merge(branch: branch, device: device, taken_by_membership_id: actor&.id, shift_id: shift&.id))
       apply_charge_defaults!(order, attrs, branch.business)
@@ -19,6 +22,7 @@ module Orders
       order.business_day ||= branch.business_day_for(order.client_created_at || Time.current)
       builder = new(order, actor: actor, device: device, branch: branch)
       builder.approvals.merge!(approvals)
+      builder.till_prices = till_prices
       builder.guard_charges!(default_charges(order.order_type, branch.business, zone: Deliveries::Manager.zone_for(order)))
       Order.transaction do
         builder.validate_customer!
@@ -44,10 +48,28 @@ module Orders
     # the public: a guest line is priced from the catalogue alone.
     GUEST_LINE_KEYS = %w[product_id variant_id quantity notes modifiers deal_id deal_choices course].freeze
 
+    # A guest orders whole dishes: the public pages step a quantity by one. A fraction or a huge number was taken as
+    # sent, so a Rs 80 chai at quantity 0.001 was sold for 8 paisa and sent to the kitchen (29 Dec 2026 review). The
+    # till keeps its weighed quantities (a scale label on any product), which a guest line never has.
+    GUEST_MAX_QUANTITY = 99
+    # How many of one extra a dish takes. The screens send 1; an extra that lowers the price counts once.
+    MAX_MODIFIER_QUANTITY = 20
+
+    # A whole number from 1 to max as an Integer, else nil. Never raises on what a request can carry.
+    def self.whole_number(value, max:)
+      q = value.is_a?(Numeric) || value.is_a?(String) ? value.to_d : nil
+      q && q.finite? && q.frac.zero? && q >= 1 && q <= max ? q.to_i : nil
+    rescue ArgumentError, FloatDomainError
+      nil
+    end
+
     def self.guest_lines(lines)
       plain = ->(v) { (v.respond_to?(:to_unsafe_h) ? v.to_unsafe_h : v.to_h).with_indifferent_access }
       Array(lines).map do |l|
         h = plain.call(l).slice(*GUEST_LINE_KEYS)
+        unless h[:quantity].blank? || whole_number(h[:quantity], max: GUEST_MAX_QUANTITY)
+          raise Api::Errors::Unprocessable.new("order.quantity", "Choose a whole number of each dish, from 1 to #{GUEST_MAX_QUANTITY}")
+        end
         h[:modifiers] = Array(h[:modifiers]).map { |m| plain.call(m).slice("modifier_id", "quantity").to_h } if h.key?(:modifiers)
         h[:deal_choices] = Array(h[:deal_choices]).map { |c| plain.call(c).slice("product_id", "variant_id", "quantity").to_h } if h.key?(:deal_choices)
         h.to_h.symbolize_keys
@@ -156,12 +178,15 @@ module Orders
     end
 
     # Replace or amend lines. Existing lines are matched by id; lines not in the payload are cancelled (removed).
-    def update!(attrs: {}, lines: nil, approvals: {})
+    # remove: for an update replayed from a till's queue, the ids (the server's or the till's own) of the only lines it
+    # may cancel (Sync::Push#lines_to_remove): a till without a connection does not know every line the order has.
+    def update!(attrs: {}, lines: nil, approvals: {}, remove: nil)
       @approvals.merge!(approvals)
       raise Api::Errors::Conflict.new("order.not_editable", "This order can no longer be changed") unless order.editable?
       raise Api::Errors::Conflict.new("day.locked", "#{order.business_day} is locked. A manager must reopen it first.") if order.business_day && DayClose.locked?(order.branch_id, order.business_day)
       Order.transaction do
         charges_before = Builder.charge_values(order)
+        over_limit_before = discounts_over_limit?
         order.assign_attributes(attrs.except(:id))
         Builder.apply_charge_defaults!(order, attrs, order.business) if attrs.key?(:order_type) && order.order_type_changed?
         address_moved = order.address_id_changed? || order.delivery_address_changed?
@@ -177,18 +202,33 @@ module Orders
           validate_order_taker!
           Transitions.require_order_taker!(order) if order.sent?
         end
-        apply_lines!(lines, amend: true) if lines
-        reprice_lines! if attrs.key?(:order_type)
+        apply_lines!(lines, amend: true, remove: remove) if lines
+        refuse_emptied! if lines
+        # Only a change of the order's type reprices its lines. The till sends order_type with every save, and every
+        # such save read the menu price of every line again: a price raised in the menu changed a line the kitchen
+        # already had, and a paid order reopened and saved owed the difference (29 Dec 2026 review,
+        # orders-payments-server-3). A line keeps the price it was sold at (docs/FLOWS.md 2.4).
+        reprice_lines! if attrs.key?(:order_type) && order.order_type_changed?
         Pricing.recalculate!(order)
         Marketing::RegularDiscounts.apply!(order) if order.customer_id_changed? || lines || attrs.key?(:order_type)
         Marketing::MembershipCards.apply!(order) if order.customer_id_changed? || lines || attrs.key?(:order_type)
         Pricing.recalculate!(order)
+        guard_discount_limit! unless over_limit_before
         Pricing.save_all!(order)
         assign_table!(order.table_id) if order.table_id_changed? && order.table_id
         Deliveries::Manager.follow!(order)
         record_order_taker_change!(waiter_was) if waiter_changed
       end
       self
+    end
+
+    # Taking every item off a sent order cancels the sale: that is a void, with its reason, its record and a manager's
+    # PIN where the role needs one (docs/FLOWS.md 14: a cashier must not cancel sales alone). 29 Dec 2026 review
+    # (orders-payments-server-2): a cashier refused a void saved the order with no lines and completed it at Rs 0. A
+    # draft or held order was never sent and may be emptied.
+    def refuse_emptied!
+      return unless order.sent? && order.items.none? { |i| !i.cancelled? }
+      raise Api::Errors::Conflict.new("order.empty", "Taking every item off #{order.label} cancels it. Void the order with a reason instead.")
     end
 
     # The order's story says who moved a sent order from one waiter to another (docs/FLOWS.md, D5), and the
@@ -201,7 +241,7 @@ module Orders
       order.dining_table&.update!(waiter_membership_id: to_id) if order.table_id && to_id && order.dining_table&.current_order_id == order.id
     end
 
-    def apply_lines!(lines, amend: false)
+    def apply_lines!(lines, amend: false, remove: nil)
       keep = []
       @deals = deals_for(lines)
       Array(lines).each_with_index do |raw, idx|
@@ -212,6 +252,7 @@ module Orders
           keep << existing.id
         else
           item = build_item(line, idx)
+          till_prices&.keep!(item, line)
           item.client_line_id = line[:id] if line[:id].to_s.match?(UUID)
           item.save!
           build_modifiers!(item, line[:modifiers])
@@ -222,6 +263,9 @@ module Orders
       if amend
         order.items.reload.each do |i|
           next if keep.include?(i.id) || i.cancelled?
+          # 29 Dec 2026 review (sync-offline-till-2): a till's offline update cancelled every line it did not carry,
+          # the ones it never had among them (a waiter's order it knew only from the list, lines added on a tablet).
+          next if remove && !remove.include?(i.id) && !remove.include?(i.client_line_id)
           cancel_item!(i, reason: "removed")
         end
       end
@@ -277,6 +321,24 @@ module Orders
       return unless khata.positive?
       owner = Customer.find_by(id: order.customer_id_was)&.name || "the customer"
       raise Api::Errors::Conflict.new("order.customer_locked", "Rs #{Customers::Notify.rupees(khata)} of #{order.label} is on #{owner}'s account, so its customer cannot be changed")
+    end
+
+    # The manual discounts on the order, as last priced, are above what this member may give alone.
+    def discounts_over_limit?
+      @actor.present? && DiscountLimit.over?(order, @actor.limit_for("discounts.apply"))
+    end
+
+    # The edit took the manual discounts above the member's limit: a fixed Rs 450 given on Rs 4,580 is the whole of
+    # the order once it is cut to one Rs 450 burger (29 Dec 2026 review, orders-payments-server-4). That needs
+    # discounts.above_limit, the member's own or a manager's PIN, whose name then goes on the discounts. An order
+    # already above the limit before this edit (one from before the rule) is not held up by it. A guest's round has no
+    # actor and only adds lines.
+    def guard_discount_limit!
+      return unless discounts_over_limit?
+      unless can?(DiscountLimit::ABOVE)
+        raise Api::Errors.approval_required([ DiscountLimit::ABOVE ], "The discount on #{order.label} is now above your limit for an order this size. Ask a manager for a PIN, or put the items back.")
+      end
+      DiscountLimit.back!(order, approvals[DiscountLimit::ABOVE])
     end
 
     def cancel_item!(item, reason:)
@@ -386,13 +448,43 @@ module Orders
                     sort_order: idx, deal_components: components, station_id: components.map { |c| c[:station_id] }.compact.first)
     end
 
+    # 29 Dec 2026 review: an extra was taken from any product of the business and with any quantity, so "Extra hot" at
+    # quantity -22 took a Rs 450 burger down to Rs 10, for a guest on the QR page or the storefront as for a cashier
+    # without prices.override. An extra is one the line's product offers, in a whole number from 1; one that lowers the
+    # price counts once; and the extras never take a line below zero.
     def build_modifiers!(item, mods)
-      Array(mods).each do |m|
+      mods = Array(mods)
+      offered = mods.any? ? offered_modifiers(item) : {}
+      mods.each do |m|
         m = m.to_h.with_indifferent_access
-        modifier = Modifier.find(m[:modifier_id])
-        OrderItemModifier.create!(order_item: item, modifier_id: modifier.id, name_snapshot: modifier.name, price_minor_snapshot: modifier.price_minor, quantity: (m[:quantity].presence || 1).to_d)
+        modifier = offered[m[:modifier_id].to_s] or raise Api::Errors::Unprocessable.new("modifier.unavailable", unavailable_modifier(item, m[:modifier_id]))
+        # What the line is charged for it: the menu's price, or the till's for an order rung up offline (Orders::TillPrices).
+        price = till_prices ? till_prices.modifier_price(m, modifier, item) : modifier.price_minor
+        most = price.negative? ? 1 : MAX_MODIFIER_QUANTITY
+        quantity = Builder.whole_number(m[:quantity].presence || 1, max: most)
+        raise Api::Errors::Unprocessable.new("modifier.quantity", "#{modifier.name} on #{item.name_snapshot} takes a whole number from 1 to #{most}") unless quantity
+        OrderItemModifier.create!(order_item: item, modifier_id: modifier.id, name_snapshot: modifier.name, price_minor_snapshot: price, quantity: quantity)
       end
       item.modifiers.reload
+      return item.modifiers unless item.unit_price_minor + item.modifiers.sum { |x| (x.price_minor_snapshot * x.quantity).round } < 0
+      raise Api::Errors::Unprocessable.new("modifier.below_zero", "The extras chosen for #{item.name_snapshot} take more off than it costs: choose them again")
+    end
+
+    # The extras a line may carry, by id: the modifiers of the groups its product is linked to (a deal or an open item
+    # has none). A guest's menu is read live, so a guest takes only what is on it now. A till may still list an extra
+    # the owner removed since its last sync, and an order rung up offline already carries it: a staff line keeps it.
+    def offered_modifiers(item)
+      return {} unless item.product_id
+      groups = ModifierGroup.active.where(id: ProductModifierGroup.where(product_id: item.product_id).select(:modifier_group_id))
+      scope = Modifier.where(modifier_group_id: groups.select(:id))
+      scope = scope.where(active: true) if @actor.nil?
+      scope.index_by(&:id)
+    end
+
+    def unavailable_modifier(item, id)
+      name = id.to_s.match?(UUID) ? Modifier.find_by(id: id)&.name : nil
+      return "#{item.name_snapshot} takes no extras: add it without them" if item.product_id.nil?
+      "#{name || 'One of the extras'} is not offered with #{item.name_snapshot} now: choose the extras again"
     end
 
     # SPEC: tax rates are linked to finance accounts; the cashier picks No Tax or the rate. Re-snapshots every line.
@@ -416,6 +508,7 @@ module Orders
       order.items.each do |i|
         next if i.cancelled? || i.open_item || i.price_overridden || i.product.nil?
         i.unit_price_minor = i.product.price_for(order_type: order.order_type, variant: i.variant, branch_id: @branch.id)
+        i.keep_product_discount(force: true) # priced afresh for the new order type: today's discount with today's price
         # A scale label keeps its printed price; the weight it stands for follows the new unit price, as on the till.
         weight = i.label_price_minor ? Builder.label_weight(i.label_price_minor, i.unit_price_minor) : 0
         i.quantity = weight if weight.positive?
@@ -450,10 +543,24 @@ module Orders
       raise Api::Errors.approval_required([ "prices.override" ], "A manager PIN is required to override a price") unless can?("prices.override")
     end
 
-    # The item's own rate while active, else the default; none at all while the owner has tax switched off.
+    # The item's own rate while active, else the default; none at all while the owner has tax switched off. The
+    # cashier's choice for the order comes first (No Tax, or the rate linked to a finance account): it re-priced only
+    # the lines the order had when it was made, so a chai added to a No Tax order was charged 16 percent while the
+    # order still said No Tax (29 Dec 2026 review, orders-payments-server-6; docs/FLOWS.md 2.8).
     def tax_for(own)
+      return nil if order.tax_choice == "none"
+      chosen = chosen_tax_rate
+      return chosen if chosen
       @tax_for ||= {}
       @tax_for.fetch(own&.id) { @tax_for[own&.id] = TaxRate.for_sale(own, @branch.business) }
+    end
+
+    # The rate the cashier chose for this order, as apply_tax_choice! snapshots it; nil when the order has none, when
+    # the rate is gone, or while tax is switched off (new lines then carry no tax, as on any order).
+    def chosen_tax_rate
+      return nil unless order.tax_choice == "rate" && order.tax_rate_id && TaxRate.enabled?(@branch.business)
+      return @chosen_tax_rate if defined?(@chosen_tax_rate)
+      @chosen_tax_rate = TaxRate.find_by(id: order.tax_rate_id)
     end
   end
 end

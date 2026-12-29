@@ -2,6 +2,8 @@ module Api
   module V1
     # The kitchen display reads tickets per station and bumps items or whole orders.
     class KitchenController < BaseController
+      include OrderBranchGuard # start and bump take an order or a line by id: only one of a branch the member works at
+
       before_action :require_kitchen!
 
       # An order the kitchen finished after it was paid (a takeaway paid at once) is handed over with nothing the till
@@ -41,7 +43,7 @@ module Api
       end
 
       def start
-        order = Order.find(params[:id])
+        order = kitchen_order!(Order.find(params[:id]))
         Orders::Transitions.start!(order, actor: current_membership, device: current_device)
         render json: OrderSerializers.full(order.reload)
       end
@@ -50,7 +52,7 @@ module Api
       # order once every station's are (F10); without a station the whole order. A second press on a ready order
       # changes nothing (the screen keeps the button on ready cards).
       def bump
-        order = Order.find(params[:id])
+        order = kitchen_order!(Order.find(params[:id]))
         Orders::Transitions.bump!(order, station_id: params[:station_id].presence, actor: current_membership, device: current_device)
         render json: OrderSerializers.full(order.reload)
       end
@@ -61,7 +63,7 @@ module Api
       # only that station's parts ready, and the line goes ready with its last part (L3, 7 Nov 2026).
       def bump_item
         item = OrderItem.includes(:order).find(params[:id])
-        order = item.order
+        order = kitchen_order!(item.order)
         return render json: OrderSerializers.full(order) if item.status.in?(%w[ready served])
         raise Api::Errors::Conflict.new("item.status", "Item is #{item.status}") unless item.status.in?(%w[sent preparing])
         station = params[:station_id].presence
@@ -90,6 +92,16 @@ module Api
       end
 
       private
+
+      # The order a kitchen action names by id (its own, or a line's). The display lists this branch's orders only, but
+      # start and bump took any order of the business by its id (29 Dec 2026 check, orders-payments-server-9). A member
+      # acts on an order of a branch they work at (OrderBranchGuard); a kitchen screen with nobody signed in, on its
+      # own branch's.
+      def kitchen_order!(order)
+        return guard_order_branch!(order) if current_membership
+        return order if order.branch_id == current_branch&.id
+        raise Api::Errors::Forbidden.new("branch.not_allowed", "This order belongs to another branch's kitchen")
+      end
 
       # The orders on the kitchen display (GET /kitchen/orders): in the kitchen, from `from` on, by default the previous
       # business day, so an order still being cooked when the day ends (02:01 by default) stays on the screens instead

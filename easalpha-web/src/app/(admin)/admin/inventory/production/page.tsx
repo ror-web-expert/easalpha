@@ -12,7 +12,7 @@ import { formatUnitQty } from "@/lib/units";
 import { usePagedList } from "@/lib/hooks";
 import { FilterBar, LoadMore, PageHeader } from "@/components/admin/page";
 import { sectionName, useSections } from "@/components/admin/stock";
-import { Button, Dialog, EmptyRow, Field, Input, Loading, Select, Stat, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
+import { Badge, Button, Dialog, EmptyRow, Field, Input, Loading, Select, Stat, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 
 function Production() {
@@ -55,13 +55,14 @@ function Production() {
             {list.rows.length ? list.rows.map((b) => {
               const r = subRecipes.data?.find((x) => x.id === b.recipe_id);
               return (
-                <TR key={b.id}>
+                <TR key={b.id} className={b.voided ? "text-fg-muted" : ""}>
                   <TD className="whitespace-nowrap text-fg-secondary">{formatDateTime(b.produced_at)}</TD>
                   <TD><Link href={`/admin/inventory/recipes/${b.recipe_id}`} className="font-medium text-primary hover:underline">{b.recipe_name}</Link>{r ? <div className="text-xs text-fg-muted">{r.output_item_name}</div> : null}</TD>
-                  <TD right>{formatUnitQty(b.quantity_produced, r?.yield_unit?.code)}</TD>
+                  <TD right className={b.voided ? "line-through" : ""}>{formatUnitQty(b.quantity_produced, r?.yield_unit?.code)}</TD>
                   <TD className="text-fg-secondary">{sectionName(sections.data, b.stock_section_id)}</TD>
-                  <TD right>{formatMoney(b.cost_minor)}</TD>
-                  <TD>{b.stock_document_id ? <Link href={`/admin/inventory/stock-actions/${b.stock_document_id}`} className="font-mono text-primary hover:underline">{b.document_label}</Link> : "-"}</TD>
+                  <TD right className={b.voided ? "line-through" : ""}>{formatMoney(b.cost_minor)}</TD>
+                  {/* 29 Dec 2026 review: a batch whose document was voided made nothing; it stays on the list, marked. */}
+                  <TD>{b.stock_document_id ? <Link href={`/admin/inventory/stock-actions/${b.stock_document_id}`} className="font-mono text-primary hover:underline">{b.document_label}</Link> : "-"}{b.voided ? <Badge variant="danger" className="ml-2">Voided</Badge> : null}</TD>
                 </TR>
               );
             }) : <EmptyRow colSpan={6}>No batches yet.</EmptyRow>}

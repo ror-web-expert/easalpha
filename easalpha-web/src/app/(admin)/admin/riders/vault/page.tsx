@@ -13,7 +13,7 @@ import { exportTablePdf, rangeLabel, slugify } from "@/lib/pdf";
 import { useCan } from "@/store/auth";
 import { Cards, DateRangePicker, FilterBar, PageHeader, SearchInput, useBusinessToday, type DateRange } from "@/components/admin/page";
 import { CategoryOptions, MOVEMENT_LABELS, movementVariant, useExpenseCategories, useRiders } from "@/components/admin/delivery";
-import { RIDER_PERMS, lifetimeRemaining, vaultStatementPdf } from "@/components/admin/riders-helpers";
+import { RIDER_PERMS, lifetimeRemaining, movementDelta, vaultStatementPdf } from "@/components/admin/riders-helpers";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Checkbox, Dialog, EmptyRow, EmptyState, Field, Input, Loading, MoneyInput, Select, Stat, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 
@@ -32,7 +32,9 @@ const MOVES: { kind: MoveKind; label: string; icon: typeof ArrowDownToLine; hint
 export default function RiderVaultPage() {
   const can = useCan();
   const qc = useQueryClient();
-  const riders = useRiders();
+  // include_inactive: cash a switched-off rider still holds is the company's, so the rider stays here to return or
+  // settle it and stays in Out With Riders (29 Dec 2026 review: such a rider left this page with the cash).
+  const riders = useRiders({ include_inactive: "true" });
   const [riderId, setRiderId] = useState("");
   const today = useBusinessToday();
   const [range, setRange] = useState<DateRange>({ from: today, to: today });
@@ -114,7 +116,7 @@ export default function RiderVaultPage() {
         <Checkbox label="Show riders holding nothing" checked={showEmpty} onChange={(e) => setShowEmpty(e.target.checked)} />
         <Select className="w-auto min-w-56" value={riderId} onChange={(e) => setRiderId(e.target.value)} aria-label="Rider">
           {!all.length ? <option value="">No riders</option> : null}
-          {all.map((r) => <option key={r.id} value={r.id}>{r.name}{r.temporary ? " (temporary)" : ""} · {formatMoney(r.float_minor)}</option>)}
+          {all.map((r) => <option key={r.id} value={r.id}>{r.name}{r.temporary ? " (temporary)" : ""}{r.active === false ? " (inactive)" : ""} · {formatMoney(r.float_minor)}</option>)}
         </Select>
       </FilterBar>
       {!riders.isLoading && !everyone.length ? <EmptyState icon={Vault} title="No riders" hint="Add a rider first, then issue float from here." action={<Link href="/admin/riders/manage"><Button>Manage Riders</Button></Link>} /> : null}
@@ -144,7 +146,9 @@ export default function RiderVaultPage() {
                   <THead><tr><TH>When</TH><TH>Movement</TH><TH>Reason</TH><TH right>Amount</TH><TH right>Balance</TH></tr></THead>
                   <TBody>
                     {rows.length ? [...rows].reverse().map((m) => {
-                      const out = m.kind === "return" || m.kind === "spend" || m.kind === "settle" || (m.kind === "adjust" && m.amount_minor < 0);
+                      // By what the row did to the float, as the PDF prints it: a voided spend's row is a spend that put
+                      // money back, and it read as a red minus beside a balance that went up (29 Dec 2026 check).
+                      const out = movementDelta(m) < 0;
                       return (
                         <TR key={m.id}>
                           <TD className="text-fg-secondary"><div>{formatDateTime(m.occurred_at)}</div><div className="text-xs text-fg-muted">Day {formatDate(m.business_day)}</div></TD>
@@ -217,6 +221,8 @@ function SettleDialog({ open, rider, onClose, onSettled }: { open: boolean; ride
         <div className="space-y-3">
           <Stat label="Unsettled deliveries" value={p.deliveries_count} />
           {p.paid_at_till_minor ? <Stat label="Already paid at the till" value={formatMoney(p.paid_at_till_minor)} className="text-fg-muted" /> : null}
+          {p.voided_minor ? <><Stat label="Collected on orders voided since" value={formatMoney(p.voided_minor)} tone="danger" /><p className="text-xs text-fg-muted">Not in Expected, and the till took nothing for these orders. Ask the rider whether the customer got this cash back; if not, add it to Handed in.</p></> : null}
+          {p.completed_unpaid_minor ? <><Stat label="Collected on orders completed unpaid" value={formatMoney(p.completed_unpaid_minor)} tone="danger" /><p className="text-xs text-fg-muted">Not in Expected, and the till took nothing for these orders. Reopen the order and its cash is expected here and taken as its payment; or, if the rider hands the cash in now, add it to Handed in.</p></> : null}
           <Stat label={p.paid_at_till_minor ? "Cash still with the rider" : "Cash collected"} value={formatMoney(p.cash_collected_minor)} />
           <Stat label="Float held" value={formatMoney(p.float_held_minor)} className={keepFloat ? "line-through opacity-60" : ""} />
           <Stat label="Expected" value={formatMoney(expected)} className="border-t pt-2 font-semibold" />

@@ -16,7 +16,8 @@ module Canteen
 
     # What a payslip for `month` takes: the month's meals plus those of earlier deducted months that no live or paid
     # payslip holds yet (a meal claimed after its month's run was generated). Returns the claim ids, the count, the
-    # amount and how many of them came from earlier months.
+    # amount and how many of them came from earlier months. The amount is never more than the account still owes
+    # (owed): the payslip holds the claims either way, so a meal paid at the counter is not taken by a later run.
     def due(employee, month:, deducted: deducted_months)
       month = month.beginning_of_month
       months = [ month, *deducted.select { |m| m < month } ].map { |m| m..m.end_of_month }
@@ -25,7 +26,19 @@ module Canteen
       scope = scope.where.not(id: held.to_a) if held.any?
       legacy.each { |m, at| scope = scope.where.not(plan_date: m.beginning_of_month..m.end_of_month, created_at: ..at) }
       claims = scope.order(:plan_date, :scanned_at).pluck(:id, :plan_date, :worker_price_minor)
-      { claim_ids: claims.map(&:first), meals: claims.size, carried: claims.count { |c| c[1] < month }, amount_minor: claims.sum(&:last) }
+      { claim_ids: claims.map(&:first), meals: claims.size, carried: claims.count { |c| c[1] < month }, amount_minor: [ claims.sum(&:last), owed(employee) ].min }
+    end
+
+    # What the worker's account still owes that no live payslip has set aside yet. 29 Dec 2026 review: the deduction
+    # was the sum of the claims and never looked at the account, so a meal the worker had paid for at the counter, or
+    # that was refunded to the account, came off the salary again and left the account in credit, and a credit from a
+    # meal cancelled after its run was paid was never used by a later run.
+    def owed(employee)
+      customer = employee.customer_id && Customer.find_by(id: employee.customer_id)
+      return 0 unless customer
+      set_aside = Payslip.joins(:payroll_run).where(employee_id: employee.id, payroll_runs: { status: ::Payroll::Runner::LIVE }).pluck(:detail)
+                         .sum { |d| Array(d["components"]).sum { |c| c["canteen"] ? c["amount_minor"].to_i : 0 } }
+      [ customer.balance_minor - set_aside, 0 ].max
     end
 
     # Months a payroll run took the canteen deduction for (a payslip on a live or paid run with the canteen detail, or
@@ -55,11 +68,15 @@ module Canteen
 
     def line_name(meals, carried) = carried.positive? ? "Canteen meals (#{meals}, #{carried} from earlier months)" : "Canteen meals (#{meals})"
 
-    # Called when a payroll run is paid, whatever the payslip's net. The amount is read again from the claims the
-    # payslip holds that are still live, so a meal cancelled between generate and pay is not taken; it never goes above
-    # what the payslip reserved at generate (a meal claimed since is the next run's), nor above what the salary covered,
-    # so an approved net can only go up. When the figure moves, the payslip's canteen line, deductions and net move
-    # with it before the salary is paid out. Returns what was settled.
+    # Called when a payroll run is paid, whatever the payslip's net and whatever the canteen settings say by then. The
+    # amount is read again from the claims the payslip holds that are still live, so a meal cancelled between generate
+    # and pay is not taken; it never goes above what the payslip reserved at generate (a meal claimed since is the next
+    # run's), nor above what the salary covered, nor above what the account owes at this moment (the worker may have
+    # paid at the counter since), so an approved net can only go up. When the figure moves, the payslip's canteen
+    # line, deductions and net move with it before the salary is paid out. Returns what was settled.
+    # On a payslip that was cut to what the month earned (detail["uncapped"]) the fines and the absence gave way to
+    # this line, so what the line gives up goes back to them first (given_back) and only the rest is pay. 29 Dec 2026
+    # review: the whole difference went to the net, and a worker who had earned nothing was handed the meal's price.
     def settle!(payslip, actor:, branch:)
       comps = Array(payslip.detail["components"])
       reserved = comps.select { |c| c["canteen"] }.sum { |c| c["amount_minor"].to_i }
@@ -67,18 +84,38 @@ module Canteen
       month = payslip.payroll_run.month
       live = still_live(payslip, month)
       covered = reserved + [ payslip.net_minor, 0 ].min # a negative net means the salary did not cover the whole bill
-      amount = [ live[:amount_minor], reserved, covered ].min.clamp(0, reserved)
+      customer = Workers.link!(payslip.employee)
+      amount = [ live[:amount_minor], reserved, covered, customer.balance_minor ].min.clamp(0, reserved)
       if amount < reserved
-        comps = comps.map { |c| c["canteen"] ? c.merge("name" => line_name(live[:meals], live[:carried]), "amount_minor" => amount) : c }
-        payslip.update!(detail: payslip.detail.merge("components" => comps), deductions_minor: payslip.deductions_minor - (reserved - amount), net_minor: payslip.net_minor + (reserved - amount))
+        freed = reserved - amount
+        # The line is no longer what the month could cover, so it drops the larger figure it was first asked for.
+        comps = comps.map { |c| c["canteen"] ? c.except("full_amount_minor").merge("name" => line_name(live[:meals], live[:carried]), "amount_minor" => amount) : c }
+        back, uncapped = given_back(payslip, freed)
+        detail = payslip.detail.except("uncapped").merge("components" => comps)
+        detail["uncapped"] = uncapped if uncapped.any?
+        payslip.update!(detail: detail, deductions_minor: payslip.deductions_minor - freed, late_fines_minor: payslip.late_fines_minor + back["late_fines_minor"],
+                        absence_minor: payslip.absence_minor + back["absence_minor"], net_minor: payslip.net_minor + freed - back.values.sum)
       end
       return 0 if amount <= 0
-      customer = Workers.link!(payslip.employee)
       Claims.internal_method!(Claims::PAYROLL_CODE, "Salary deduction")
       # Salary the worker earned clears what they owe for meals: the journal books it as salary expense against the
       # receivable (Finance::Journal.internal_receipt!), so the run's salary expense is gross of the deduction.
       Payments::Khata.receive!(customer, amount_minor: amount, method_code: Claims::PAYROLL_CODE, reference: "Payroll #{month}", actor: actor, branch: branch, internal: true)
       amount
+    end
+
+    # What the late fines and the absence take back of an amount the canteen line gave up: the fines first, as the
+    # payroll run covers them before the absence, each up to what it was priced at. Returns the two amounts and the
+    # priced figures that are still cut after that (the payslip's new detail["uncapped"]).
+    def given_back(payslip, freed)
+      uncapped = (payslip.detail["uncapped"] || {}).dup
+      back = { "late_fines_minor" => payslip.late_fines_minor, "absence_minor" => payslip.absence_minor }.to_h do |key, now|
+        take = (uncapped[key].to_i - now).clamp(0, freed)
+        freed -= take
+        uncapped.delete(key) if now + take >= uncapped[key].to_i
+        [ key, take ]
+      end
+      [ back, uncapped ]
     end
 
     # The payslip's claims that were not cancelled since. A payslip from before the ids were kept reads its month's

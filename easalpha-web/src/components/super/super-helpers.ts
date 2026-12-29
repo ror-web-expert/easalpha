@@ -39,6 +39,22 @@ export function invoiceActionable(status: string | null | undefined): boolean {
   return status === "reported" || status === "open" || status === "pending";
 }
 
+/** POST /super/billing/run_lifecycle: the businesses whose step failed; every other business ran. */
+export interface LifecycleRun { failed?: { id: string; name: string; error?: string | null }[] }
+
+/** What to tell the owner after "Run billing lifecycle" when a business failed; null when every business ran
+ *  (or the API answered with no content, as it did before 29 Dec 2026). */
+export function lifecycleFailure(run: LifecycleRun | null | undefined): { title: string; description: string } | null {
+  const failed = run?.failed ?? [];
+  if (failed.length === 0) return null;
+  const names = failed.slice(0, 5).map((f) => f.name).join(", ") + (failed.length > 5 ? ` and ${failed.length - 5} more` : "");
+  const cause = failed[0].error ? ` Cause${failed.length > 1 ? " of the first" : ""}: ${failed[0].error}.` : "";
+  return {
+    title: failed.length === 1 ? `The billing lifecycle failed for ${failed[0].name}` : `The billing lifecycle failed for ${failed.length} businesses`,
+    description: `Not reminded, invoiced or moved: ${names}. Every other business ran.${cause} Fix the cause, then run the billing lifecycle again.`,
+  };
+}
+
 export function supportRequestStatusVariant(status: string | null | undefined): BadgeVariant {
   switch (status) {
     case "open": return "warning";

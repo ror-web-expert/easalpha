@@ -36,6 +36,8 @@ module Api
       def destroy
         g = ModifierGroup.active.find(params[:id])
         g.update!(archived_at: Time.current)
+        # The products that offered it are sent to the tills again, without it (see sync_modifiers!).
+        Product.where(id: g.product_modifier_groups.select(:product_id)).update_all(updated_at: Time.current)
         g.product_modifier_groups.delete_all
         head :no_content
       end
@@ -53,6 +55,10 @@ module Api
           keep << row.id
         end
         Modifier.where(modifier_group_id: group.id).where.not(id: keep).update_all(active: false)
+        # The tills take a group from the change feed by the group's own updated_at (Sync::Changes). The form sends the
+        # group's fields as they were, so a new price, a new modifier or one taken away changed only the modifiers'
+        # rows, and no paired till ever got it (29 Dec 2026 review, sync-offline-till-5).
+        group.touch
       end
     end
   end

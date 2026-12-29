@@ -26,6 +26,8 @@ module Api
       def create
         read_only_guard!
         source = Role.active.find(params.require(:copy_from_role_id))
+        # 29 Dec 2026 review: a Manager copied the Owner role and gave himself the copy. A copy holds what its source holds.
+        guard_escalation!(source.permission_codes)
         role = source.copy!(name: params.require(:name))
         audit!("create", record: role, after: { copied_from: source.name })
         render json: Serializers.role(role.reload), status: :created
@@ -35,6 +37,7 @@ module Api
       def update
         read_only_guard!
         role = Role.active.find(params[:id])
+        guard_escalation!(role.permission_codes) # a role that holds more than you is not yours to rename or narrow
         before = Serializers.role(role)
         role.update!(name: params[:name]) if params[:name].present? && !role.is_system
         if params[:permissions].is_a?(Array)
@@ -48,6 +51,7 @@ module Api
 
       def destroy
         role = Role.active.find(params[:id])
+        guard_escalation!(role.permission_codes) # as update: a role that holds more than you is not yours to remove
         raise Api::Errors::Conflict.new("role.system", "System roles cannot be deleted") if role.is_system
         raise Api::Errors::Conflict.new("role.in_use", "Move members to another role first") if Membership.active.where(role_id: role.id).exists?
         role.update!(archived_at: Time.current)

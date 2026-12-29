@@ -20,9 +20,15 @@ module Api
         cycle = params[:cycle].presence_in(%w[monthly yearly]) || "monthly"
         tills = [ params[:tills].to_i, 1 ].max
         sub = Subscription.order(created_at: :desc).first || Subscription.create!(business: current_business, plan: plan, status: "trialing")
-        sub.update!(plan: plan, billing_cycle: cycle, tills: tills)
-        current_business.update!(plan: plan) if current_business.trial?
-        inv = Billing::Issuer.issue!(current_business, plan: plan, cycle: cycle, tills: tills, subscription: sub)
+        # The plan changes straight away only during the trial. A business that has paid keeps the plan, cycle and
+        # tills it paid for until this invoice is paid: the invoice carries the choice and Issuer.confirm! activates
+        # it. (29 Dec 2026 review: the subscription moved to the chosen plan at once, before any payment, so the
+        # payment of an earlier invoice activated this choice, and the next renewal was billed at it.)
+        if current_business.trial?
+          sub.update!(plan: plan, billing_cycle: cycle, tills: tills)
+          current_business.update!(plan: plan)
+        end
+        inv = Billing::Issuer.issue_choice!(current_business, sub, plan: plan, cycle: cycle, tills: tills)
         audit!("settings_change", record: current_business, after: { plan: plan.code, cycle: cycle, invoice: inv.number })
         render json: { invoice: invoice(inv), subscription: subscription(sub) }, status: :created
       end

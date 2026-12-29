@@ -199,8 +199,10 @@ function BranchPicker() {
   const load = async () => {
     if (branches) return;
     try {
-      const r = await api<{ data: { id: string; name: string }[] }>("/branches", { auth: "admin" });
-      setBranches(r.data);
+      // Only the branches this member may work at (allowed, from the server): picking another answered 403 on every
+      // page, this list included, so there was no way back (29 Dec 2026 review).
+      const r = await api<{ data: { id: string; name: string; allowed?: boolean }[] }>("/branches", { auth: "admin" });
+      setBranches(r.data.filter((b) => b.allowed !== false));
     } catch { setBranches([]); }
   };
   if (!session) return null;

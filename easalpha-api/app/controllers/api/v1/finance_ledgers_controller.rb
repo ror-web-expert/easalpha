@@ -3,11 +3,18 @@ module Api
     # ARFAPOS finance screens (24 Dec 2026): the Combined Ledger of payment-account entries with its totals, a payment
     # account's Verify, the Journal Voucher cards, the Equity transactions and the Cash Flow statement.
     class FinanceLedgersController < BaseController
+      include CashBranchGuard # Verify opens one payment account by its id, as the Payment Accounts page does
+
       before_action :authenticate!
       before_action -> { require_permission!("finance.view", "reports.view_all", "settings.manage") }
 
       # GET /finance/account_ledger?from=&to=&account_id=&cashier_id=&kind=&q=&cursor=&limit=
       def account_ledger
+        # A member limited to some branches is refused another branch's drawer or safe asked for by its id, and the
+        # register of every account leaves those out, as the Payment Accounts page does (29 Dec 2026 check: this
+        # register still handed over the entries and the balance that page refused).
+        asked = PaymentAccount.find_by(id: params[:account_id]) if params[:account_id].present?
+        guard_account_branch!(asked) if asked
         f = ledger_filters
         rows, cursor = Paginator.call(Finance::AccountLedger.scope(**f), cursor: params[:cursor], limit: params[:limit], order_column: :occurred_at)
         accounts = PaymentAccount.where(id: rows.map(&:payment_account_id).uniq).index_by(&:id)
@@ -16,7 +23,7 @@ module Api
       end
 
       # GET /payment_accounts/:id/verify
-      def verify_account = render(json: Finance::AccountLedger.verify(PaymentAccount.find(params[:id])))
+      def verify_account = render(json: Finance::AccountLedger.verify(guard_account_branch!(PaymentAccount.find(params[:id]))))
 
       # GET /finance/journal_summary?from=&to=&kind=&account_id=&q=&ref_table=&reversed=  the Journal Voucher cards
       def journal_summary
@@ -44,7 +51,8 @@ module Api
       private
 
       def ledger_filters
-        { from: range.begin, to: range.end, account_id: params[:account_id].presence, cashier_id: params[:cashier_id].presence, kind: params[:kind].presence, q: params[:q].presence }
+        { from: range.begin, to: range.end, account_id: params[:account_id].presence, cashier_id: params[:cashier_id].presence, kind: params[:kind].presence, q: params[:q].presence,
+          visible: (own_branch_accounts(PaymentAccount.all) unless current_membership.all_branches) }
       end
     end
   end

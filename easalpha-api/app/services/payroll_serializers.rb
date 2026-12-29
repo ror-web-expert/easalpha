@@ -7,8 +7,16 @@ module PayrollSerializers
     h = { id: e.id, branch_id: e.branch_id, membership_id: e.membership_id, department_id: e.department_id, department: e.department&.name, name: e.name, phone: e.phone, cnic: e.cnic, designation: e.designation,
           pay_frequency: e.pay_frequency, joined_on: e.joined_on, left_on: e.left_on, fingerprint_enrolled: e.fingerprint_enrolled, fingerprint_id: e.fingerprint_id, fingerprint_enrolled_at: e.fingerprint_enrolled_at, fingerprint_revoked_at: e.fingerprint_revoked_at, shares_tips: e.shares_tips, notes: e.notes, whatsapp_notify: e.whatsapp_notify, archived_at: e.archived_at }
     return h unless pay
-    h.merge(base_salary_minor: e.base_salary_minor,
-            components: e.employee_salary_components.map { |c| { id: c.id, salary_component_id: c.salary_component_id, name: c.salary_component.name, kind: c.salary_component.kind, amount_minor: c.amount_minor, percent: c.percent&.to_f } })
+    h.merge(base_salary_minor: e.base_salary_minor, components: e.employee_salary_components.select(&:live?).map { |c| employee_component(c) })
+  end
+
+  # One of amount_minor and percent, as the payroll run will price it (EmployeeSalaryComponent#terms): the employee's
+  # own figure, else the component's default. 29 Dec 2026 review: the stored pair was served, so a row without a
+  # figure showed Rs 0 on the profile and in the dialog while the payslip paid the component's default.
+  def employee_component(c)
+    unit, value = c.terms
+    { id: c.id, salary_component_id: c.salary_component_id, name: c.salary_component.name, kind: c.salary_component.kind,
+      amount_minor: unit == :amount ? value : nil, percent: unit == :percent ? value.to_f : nil }
   end
 
   def attendance(a)

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Ban, FileDown, HandCoins, PackageCheck, Pencil, Send, ShoppingCart, Trash2 } from "lucide-react";
+import { ArrowLeft, Ban, FileDown, HandCoins, PackageCheck, PackageX, Pencil, Send, ShoppingCart, Trash2 } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { GoodsReceipt, PurchaseOrderLine, PurchaseOrderRow } from "@/lib/types";
 import { formatMoney, formatUnitPrice } from "@/lib/money";
@@ -14,9 +14,9 @@ import { exportTablePdf } from "@/lib/pdf";
 import { useCan } from "@/store/auth";
 import { PageHeader } from "@/components/admin/page";
 import { useSections, useUnits } from "@/components/admin/stock";
-import { poStatusVariant, postedStatusVariant } from "@/components/admin/purchasing";
+import { poStatusVariant, postedStatusVariant, RecordNotShown } from "@/components/admin/purchasing";
 import { PayOrderDialog } from "@/components/admin/purchasing-dialogs";
-import { outstandingOnOrder, poActions, poPaymentLabel } from "@/components/admin/purchasing-helpers";
+import { canCloseOrder, orderDue, poActions, poPaymentLabel } from "@/components/admin/purchasing-helpers";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, ConfirmDialog, Dialog, EmptyRow, Field, Input, KeyValue, Loading, MoneyInput, Select, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 
@@ -33,6 +33,8 @@ export default function PurchaseOrderPage() {
   const sections = useSections();
   const [cancelOpen, setCancelOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState("");
+  const [closeOpen, setCloseOpen] = useState(false);
+  const [closeReason, setCloseReason] = useState("");
   const [receiveOpen, setReceiveOpen] = useState(false);
   const [payOpen, setPayOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -54,10 +56,13 @@ export default function PurchaseOrderPage() {
     setRxMeta({ invoice_ref: "", received_on: isoDay(), section_id: "", note: "" });
   }, [receiveOpen, po, units.data]);
   useEffect(() => { if (editOpen && po) setEdit({ expected_on: po.expected_on ?? "", note: po.note ?? "" }); }, [editOpen, po]);
+  // An order that did not load says why (another branch's order opened from the supplier ledger, or one that is gone);
+  // the spinner stayed for good before.
+  if (!po && order.isError) return <RecordNotShown error={order.error} what="purchase order" backHref="/admin/purchasing/purchase-orders" backLabel="Back to purchase orders" onRetry={() => order.refetch()} />;
   if (order.isLoading || !po) return <Loading />;
-  const allowed = poActions(po.status, can, po.payment_status);
+  const due = orderDue(po);
+  const allowed = poActions(po.status, can, po.payment_status, due);
   const pay = poPaymentLabel(po.payment_status);
-  const due = outstandingOnOrder(po.total_minor, po.paid_minor);
   const act = async (what: string, fn: () => Promise<unknown>, ok: string) => {
     setBusy(what);
     try { await fn(); invalidate(); toast.success(ok); return true; }
@@ -66,6 +71,7 @@ export default function PurchaseOrderPage() {
   };
   const send = () => act("send", () => api(`/purchase_orders/${po.id}/send`, { method: "POST" }), `${po.label} sent`);
   const cancel = async () => { if (await act("cancel", () => api(`/purchase_orders/${po.id}/cancel`, { method: "POST", body: { reason: cancelReason || undefined } }), `${po.label} cancelled`)) setCancelOpen(false); };
+  const close = async () => { if (await act("close", () => api(`/purchase_orders/${po.id}/close`, { method: "POST", body: { reason: closeReason || undefined } }), `${po.label} closed`)) setCloseOpen(false); };
   const remove = async () => { if (await act("delete", () => api(`/purchase_orders/${po.id}`, { method: "DELETE" }), `${po.label} deleted`)) router.replace("/admin/purchasing/purchase-orders"); };
   const saveEdit = async () => { if (await act("edit", () => api(`/purchase_orders/${po.id}`, { method: "PATCH", body: { expected_on: edit.expected_on || null, note: edit.note || null } }), `${po.label} updated`)) setEditOpen(false); };
   const receive = async () => {
@@ -89,7 +95,7 @@ export default function PurchaseOrderPage() {
     details: [["Supplier", po.supplier_name], ["Status", titleCase(po.status)], ["Order date", formatDate(po.created_at)], ...(po.expected_on ? [["Expected", formatDate(po.expected_on)] as [string, string]] : [])],
     columns: [{ header: "Item", key: "item" }, { header: "Ordered", key: "ordered", align: "right" }, { header: "Unit price", key: "cost", align: "right" }, { header: "Line total", key: "total", align: "right" }, { header: "Received", key: "received", align: "right" }, { header: "Still to come", key: "outstanding", align: "right" }],
     rows: (po.lines ?? []).map((l) => ({ item: l.item_name, ordered: `${Number(l.quantity).toLocaleString("en-US", { maximumFractionDigits: 3 })} ${l.unit_code}`, cost: `${formatUnitPrice(l.unit_cost_minor)} / ${l.unit_code}`, total: formatMoney(l.line_total_minor), received: inOrderedUnit(l, l.received_base_qty), outstanding: inOrderedUnit(l, l.outstanding_base_qty) })),
-    footer: [`Order total ${formatMoney(po.total_minor)}   ·   Paid ${formatMoney(po.paid_minor)}   ·   Balance due ${formatMoney(due)} (${pay.text})`, ...(po.note ? [`Note: ${po.note}`] : [])],
+    footer: [`Order total ${formatMoney(po.total_minor)}${po.payable_minor !== po.total_minor ? `   ·   Payable as received ${formatMoney(po.payable_minor)}` : ""}   ·   Paid ${formatMoney(po.paid_minor)}   ·   Balance due ${formatMoney(due)} (${pay.text})`, ...(po.note ? [`Note: ${po.note}`] : [])],
     filename: `${po.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.pdf`,
   });
   const rxTotal = rx.filter((r) => r.include).reduce((a, r) => a + Math.round(r.unit_cost_minor * (Number(r.quantity) || 0)), 0);
@@ -102,6 +108,7 @@ export default function PurchaseOrderPage() {
         {allowed.send ? <Button variant="secondary" onClick={send} loading={busy === "send"} disabled={!po.lines?.length}><Send className="h-4 w-4" /> Send</Button> : null}
         {allowed.delete ? <Button variant="ghost" onClick={() => setDeleteOpen(true)}><Trash2 className="h-4 w-4 text-danger" /> Delete</Button> : null}
         {allowed.cancel ? <Button variant="destructive" onClick={() => setCancelOpen(true)}><Ban className="h-4 w-4" /> Cancel</Button> : null}
+        {canCloseOrder(po.status, can) ? <Button variant="secondary" onClick={() => setCloseOpen(true)}><PackageX className="h-4 w-4" /> Close order</Button> : null}
         {allowed.receive ? <Button variant={allowed.pay ? "secondary" : "primary"} onClick={() => setReceiveOpen(true)}><PackageCheck className="h-4 w-4" /> Receive</Button> : null}
         {allowed.pay ? <Button onClick={() => setPayOpen(true)}><HandCoins className="h-4 w-4" /> Pay {formatMoney(due)}</Button> : null}
       </>} />
@@ -114,6 +121,8 @@ export default function PurchaseOrderPage() {
               ...(po.purchaser_name ? [{ label: "Purchaser", value: po.purchaser_name }] : []),
               { label: "Expected", value: po.expected_on ? formatDate(po.expected_on) : "-" },
               { label: "Total", value: formatMoney(po.total_minor) },
+              // What the receipts billed, when the delivery came at another quantity or price than was ordered.
+              ...(po.payable_minor !== po.total_minor ? [{ label: "Payable (as received)", value: formatMoney(po.payable_minor) }] : []),
               { label: "Paid", value: <span className={po.paid_minor ? "text-success" : ""}>{formatMoney(po.paid_minor)}</span> },
               { label: "Outstanding", value: <span className={due ? "text-danger" : ""}>{formatMoney(due)}</span> },
               { label: "Lines", value: po.line_count },
@@ -122,7 +131,7 @@ export default function PurchaseOrderPage() {
               ...(po.cancelled_at ? [{ label: "Cancelled", value: formatDateTime(po.cancelled_at) }] : []),
             ]} />
             {po.note ? <p className="mt-3 border-t pt-3 text-sm text-fg-secondary">{po.note}</p> : null}
-            {po.status === "partial" ? <p className="mt-3 text-xs text-fg-muted">Partly received. A partial order cannot be cancelled; receive the rest when it arrives.</p> : null}
+            {po.status === "partial" ? <p className="mt-3 text-xs text-fg-muted">Partly received. A partial order cannot be cancelled; receive the rest when it arrives, or close the order if the rest will not come.</p> : null}
             {po.status === "draft" ? <p className="mt-3 text-xs text-fg-muted">A draft can be paid only after it is sent or received.</p> : null}
             <p className="mt-3 text-xs text-fg-muted">Payments show on the <Link href={`/admin/suppliers/ledger?supplier_id=${po.supplier_id}`} className="text-primary hover:underline">supplier ledger</Link>.</p>
           </CardBody>
@@ -162,7 +171,7 @@ export default function PurchaseOrderPage() {
         footer={<><span className="mr-auto self-center text-sm text-fg-secondary">Receipt total <span className="font-semibold text-fg tabular">{formatMoney(rxTotal)}</span></span><Button variant="secondary" onClick={() => setReceiveOpen(false)}>Cancel</Button><Button onClick={receive} loading={busy === "receive"} disabled={!rx.some((r) => r.include && Number(r.quantity) > 0)}>Post receipt</Button></>}>
         <div className="mb-3 grid gap-3 sm:grid-cols-3">
           <Field label="Invoice / GRN reference"><Input value={rxMeta.invoice_ref} onChange={(e) => setRxMeta({ ...rxMeta, invoice_ref: e.target.value })} placeholder="INV-123" autoFocus /></Field>
-          <Field label="Received on"><Input type="date" value={rxMeta.received_on} onChange={(e) => setRxMeta({ ...rxMeta, received_on: e.target.value })} /></Field>
+          <Field label="Received on"><Input type="date" max={isoDay()} value={rxMeta.received_on} onChange={(e) => setRxMeta({ ...rxMeta, received_on: e.target.value })} /></Field>
           <Field label="Into section"><Select value={rxMeta.section_id} onChange={(e) => setRxMeta({ ...rxMeta, section_id: e.target.value })}><option value="">Default section</option>{sections.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
         </div>
         <Table>
@@ -185,6 +194,10 @@ export default function PurchaseOrderPage() {
       <Dialog open={cancelOpen} onClose={() => setCancelOpen(false)} title={`Cancel ${po.label}?`} description="Nothing was received, so stock is not affected. Tell the supplier." size="sm"
         footer={<><Button variant="secondary" onClick={() => setCancelOpen(false)}>Keep</Button><Button variant="destructive" onClick={cancel} loading={busy === "cancel"}>Cancel order</Button></>}>
         <Field label="Reason"><Input value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Supplier out of stock, ordered twice…" autoFocus /></Field>
+      </Dialog>
+      <Dialog open={closeOpen} onClose={() => setCloseOpen(false)} title={`Close ${po.label}?`} description="Use this when the supplier will not send the rest. What was received stays in stock and stays owed to the supplier. The rest is no longer counted as on order, and the order reads Received." size="sm"
+        footer={<><Button variant="secondary" onClick={() => setCloseOpen(false)}>Keep open</Button><Button onClick={close} loading={busy === "close"}>Close order</Button></>}>
+        <Field label="Reason"><Input value={closeReason} onChange={(e) => setCloseReason(e.target.value)} placeholder="Supplier out of stock, rest not needed…" autoFocus /></Field>
       </Dialog>
       <Dialog open={editOpen} onClose={() => setEditOpen(false)} title={`Edit ${po.label}`} description="Only drafts can be edited. To change the lines, cancel this draft and create a new order." size="sm"
         footer={<><Button variant="secondary" onClick={() => setEditOpen(false)}>Cancel</Button><Button onClick={saveEdit} loading={busy === "edit"}>Save</Button></>}>

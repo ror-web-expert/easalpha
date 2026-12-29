@@ -726,6 +726,9 @@ docker compose exec -e DRY_RUN=0 api bin/rails finance:backfill_khata_refunds   
 docker compose exec api bin/rails finance:backfill_supplier_openings             # then DRY_RUN=0
 docker compose exec api bin/rails finance:reclass_internal_methods               # then DRY_RUN=0
 docker compose exec api bin/rails orders:repair_part_refunds                     # then DRY_RUN=0
+docker compose exec api bin/rails finance:backfill_rider_float                   # dry run
+docker compose exec -e DRY_RUN=0 api bin/rails finance:backfill_rider_float      # write
+docker compose exec -e SLUG=<business slug> api bin/rails finance:backfill_rider_float   # one business, dry run
 ```
 
 | Task | What it corrects |
@@ -734,8 +737,68 @@ docker compose exec api bin/rails orders:repair_part_refunds                    
 | `finance:backfill_supplier_openings` | supplier opening balances that never reached the journal |
 | `finance:reclass_internal_methods` | the canteen's "Company subsidy" and "Salary deduction" methods that held money under Cash at Bank |
 | `orders:repair_part_refunds` | orders part-refunded before 7 Nov 2026 that still read "Partial" with a balance due |
+| `finance:backfill_rider_float` | rider float spends and adjustments made before the 29 Dec 2026 fix, which posted no voucher, so Petty Cash (1030) is overstated by them |
 
 On a database created after those dates the dry runs print nothing.
+
+`finance:backfill_rider_float` must be run once on the live server after the deploy of the 29 Dec 2026 review. Two
+things to read in its dry run before applying it. It dates each voucher to the business day of the old spend or
+adjustment, locked days included, so the profit of those past days changes by those spends. And a spend that was
+voided before the fix never gave the rider's float back, so its money is booked as short (debit 5195 Cash Over and
+Short, credit 1030 Petty Cash).
+
+**Read-only checks after the deploy of the 29 Dec 2026 review.** They change nothing. Run each with
+`docker compose exec db psql -U postgres -d easalpha_production -c "<the query>"`.
+
+```sql
+-- Salary advances whose expense was voided before the fix: the advance still stands and the next payslip would
+-- recover money that was given back. Close each by hand, as the void now does (status rejected, nothing outstanding).
+SELECT a.number, a.status, a.outstanding_minor FROM advances a JOIN expenses e ON e.id = a.expense_id
+WHERE a.status IN ('paid','repaid') AND e.voided_at IS NOT NULL;
+
+-- Payslips whose salary expense was voided before the fix (a paid payroll cannot be undone, so these need a decision).
+SELECT p.id, p.net_minor FROM payslips p JOIN expenses e ON e.id = p.expense_id WHERE e.voided_at IS NOT NULL;
+
+-- Employees whose own salary figure was ignored until now and is paid from the next payroll run.
+-- Read the list with the owner before that run.
+SELECT e.name, sc.name, sc.is_percent, esc.amount_minor, esc.percent
+FROM employee_salary_components esc
+JOIN salary_components sc ON sc.id = esc.salary_component_id
+JOIN employees e ON e.id = esc.employee_id
+WHERE sc.archived_at IS NULL
+  AND ((sc.is_percent AND esc.percent IS NULL AND esc.amount_minor > 0)
+    OR (NOT sc.is_percent AND esc.percent IS NOT NULL AND esc.amount_minor IS NULL));
+
+-- Goods receipts and purchase returns that are still posted while their stock document was voided by hand.
+-- A receipt is then cancelled in Purchasing; a return has no cancel (PLAN item 71).
+SELECT gr.business_id, gr.number, gr.total_minor FROM goods_receipts gr
+JOIN stock_documents sd ON sd.id = gr.stock_document_id
+WHERE gr.status = 'posted' AND sd.status IN ('voided','cancelled');
+SELECT pr.business_id, pr.number FROM purchase_returns pr
+JOIN stock_documents sd ON sd.id = pr.stock_document_id
+WHERE pr.status = 'posted' AND sd.status IN ('voided','cancelled');
+```
+
+What was read from the live server on 29 Dec 2026, before the deploy: no goods receipt or purchase return was posted
+with a voided stock document; each of the four businesses had exactly one active owner and no audit row of a role
+change; one attendance rule existed and its "Late after" was not blank; no holiday and no report schedule existed.
+
+That deploy runs two migrations by itself (section 8.3). One gives every saved attendance rule with a blank "Late
+after" the figure it really ran on and makes 15 minutes the default, so a blank field from now on means no late
+rule. The other adds two columns to `order_items` and fills them with each line's product discount as it stands at
+the migration.
+
+Also to do by hand after that deploy:
+
+- Staff invitations sent by email before the deploy were never delivered. Press Resend on each in Admin, Staff. The
+  mail jobs still waiting from before the deploy carry the old argument and will fail.
+- On Finance, Payment Accounts, look for a drawer that holds a balance while its cashier has no open shift. An
+  expense voided after its shift was settled left the money there; the fix covers new voids only. Clear it with an
+  adjustment.
+- A branch that already has two sections marked as default keeps both until one of them is saved in Inventory,
+  Sections. Sales take stock from the one that sorts first. Save the right one once.
+- AI Pricing keeps the insights stored before the deploy until the 05:00 job runs or someone presses Refresh on the
+  page.
 
 ### 8.5 Mail, WhatsApp, Paddle, errors
 
@@ -757,6 +820,12 @@ On a database created after those dates the dry runs print nothing.
   `queued` is waiting to send, `logged` was stored only because nothing could send.
 - **Paddle.** Webhooks arrive at `POST /api/v1/webhooks/paddle`. The API answers 503 until
   `PADDLE_WEBHOOK_SECRET` is set. It checks the signature and a five-minute freshness window on every event.
+  Only a completed transaction for a period gives a paid period, once for each transaction id; the subscription
+  events only link the Paddle subscription, and `past_due` starts the grace period.
+- **Billing lifecycle.** `BillingLifecycleJob` is not in `config/recurring.yml` and never runs by itself (`PLAN.md`
+  D27). It runs only from the super panel: Invoices, "Run billing lifecycle". The button answers with the
+  businesses whose step failed, if any, and the page names them; fix the cause and run it again. A renewal
+  invoice issued today is overdue from tomorrow, so a second run on the same day does not start the grace period.
 - **Foodpanda.** The per-business secret is set in Settings, Integrations. Foodpanda posts signed JSON to
   `POST /api/v1/webhooks/foodpanda/<business slug>` with header `X-Signature: sha256=<HMAC>`.
 - **Errors.** Set `SENTRY_DSN` in `.env`, then `docker compose up -d api jobs`.
@@ -1347,6 +1416,14 @@ cd deploy && docker compose --env-file .env -f docker-compose.yml -f docker-comp
 | 29 Dec 2026 | Same review: from 2 Dec 2026 login codes went through the phone of any business the number belonged to or was invited by. A business could add someone's number as staff, read that person's code in its own WhatsApp and sign in as them | A code goes out only through a sender EasAlpha controls: the Meta Cloud API or EasAlpha's own linked phone. Never a business's phone |
 | 29 Dec 2026 | Found in the same review, from the server's own log: live updates had never worked on production. `db/cable_schema.rb` was empty and there was no `db/cable_migrate`, so the cable database had no `solid_cable_messages` table. Every broadcast failed and was swallowed (a failed broadcast never fails a request), every `/cable` connection logged `relation "solid_cable_messages" does not exist`, and the till, kitchen display and token screen fell back to asking every 5 to 10 seconds. The tests use the test adapter and could not see it | The table comes from a migration in `db/cable_migrate` (an existing server) and from `db/cable_schema.rb` (a new one); `spec/deploy/cable_schema_spec.rb` checks both files. After a deploy, `docker compose logs api` must show no `solid_cable_messages` error |
 | 29 Dec 2026 | Same review: `ReportScheduleJob` looked its schedule up with no business set, where Row-Level Security hides it (Active Record's `unscoped` does not lift the policy), so no scheduled report could have been sent. No business had made a schedule yet | The same rule as the WhatsApp job: read the business's id inside `Tenancy::Context.unscoped`, then run inside the business; the spec runs the job in `as_app_role` |
+| 29 Dec 2026 | Whole-app review: staff invitation emails had never been delivered. The mail job was given the invitation record, started with no business set, and Row-Level Security hid the record from it | A mail job is given plain values (address, names, the link), never a record of a business. Invitations sent by email before the fix: press Resend |
+| 29 Dec 2026 | Same review: a person who belongs to two businesses saw only the one they were signed in to, and switching business answered 404. Row-Level Security hid the memberships of the other business | A read that crosses businesses for one person (`Membership.all_for_user`) goes through `EasAlpha::Rls.as_platform`, with the user id taken from the token, and reads the role and permissions there too |
+| 29 Dec 2026 | Same review: the billing lifecycle had never run. `BillingLifecycleJob` is in no schedule, so no trial reminder, renewal invoice, grace or read-only step had ever happened. The four businesses were all still in trial, so nobody was affected. Run for the first time as it was, it would have made an ended trial read-only on the spot, with no message before it | The job stays out of `config/recurring.yml` until the owner decides (`PLAN.md` D27). It now gives 7 days of notice before read-only, saves each business's step whole or not at all, and one failing business does not stop the rest. Before it is switched on: confirm reported invoices and set a far trial end on accounts that must not be billed |
+| 29 Dec 2026 | Same review: a Manager (anyone with `staff.manage`) could give himself the Owner role, copy the Owner role, or set the owner's PIN and sign in as the owner on a till. Read on the live server the same day: each business had exactly one active owner and no audit row of a role change, so it was not used | Nobody gives access he does not hold, and nobody changes a member who holds more than he does: role, permissions, branches, PIN, sessions, active or not. Only an owner changes an owner |
+| 29 Dec 2026 | Same review: any cashier could add loyalty points to a customer with `POST /loyalty/adjust` and redeem them as a discount | A manual change of points needs approval of `discounts.above_limit`: the member's own permission or a manager's PIN |
+| 29 Dec 2026 | Same review: PIN guessing was never locked out. A right PIN typed between guesses cleared the count of wrong ones, so every PIN of a business could be tried on a till. And the answer "this PIN is already in use" told a member who sets PINs which PINs exist | Wrong PINs have a second count that a right PIN does not clear: 20 in an hour lock the till, or the member's approvals, for 15 minutes. Each PIN a member who is not an owner tries to set is counted too. The counts live in the Rails cache, which is the file store of the one server |
+| 29 Dec 2026 | Same review: every signed-in member read the business-wide alerts, so a kitchen or rider session saw the day's sales in the daily summary and each shift's cash short | The alerts that carry money (`Notification::MONEY_KINDS`) are shown only to members who are also sent them as a push. The list, the bell count, mark as read and delete all use `Notification.visible_to` |
+| 29 Dec 2026 | Same review: the branch limit of a member held only for the branch a request worked at. A member limited to one branch opened, changed and paid another branch's orders, purchase orders, stock documents, drawers and expenses by their ids. Such a member also signed in at the main branch and then got 403 on every request | A record that belongs to a branch is loaded through a branch guard (`OrderBranchGuard`, `PurchasingBranchGuard`, `StockBranchGuard`, `CashBranchGuard`). A member limited to some branches signs in at one of their own |
 | 26 Nov 2026 | Tailscale SSH does not admit `tag:ci` | Tailscale SSH stays off on the server. Key expiry stays disabled |
 | 6 Dec 2026 | `easalpha-web/next.config.ts` imported from `src/`. The web image's runtime stage copies only `next.config.ts`, `.next`, `public` and `node_modules`, so `next start` crashed and the site answered 502. The deploy still reported success because it only checks the API | `next.config.ts` must never import from `src/`. A new guide page's slug goes in **both** `GUIDES` (`src/components/site/guides.ts`) and `GUIDE_SLUGS` in `next.config.ts`; the test `src/test/next-config-guides.test.ts` guards this. After every deploy, curl the home page too |
 | Dec 2026 | No page hydrated on `next dev` | The Content-Security-Policy in `next.config.ts` adds `'unsafe-eval'` only when `NODE_ENV` is `development`. Do not remove it, and do not add it for production |

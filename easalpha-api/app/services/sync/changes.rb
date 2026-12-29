@@ -6,6 +6,10 @@ module Sync
 
     def call(branch:, since: nil, device: nil)
       now = Time.current
+      # A row is picked by its own updated_at, and goes with everything inside it (a group's modifiers, a deal's items,
+      # a product's sizes, prices, modifier groups and barcodes). So whatever saves those inner rows, or a sort order,
+      # must touch the row itself: the admin's controllers do (29 Dec 2026 review, sync-offline-till-5: they did not,
+      # and no paired till got a modifier's new price), and spec/requests/api/v1/sync_changes_children_spec.rb holds them to it.
       changed = ->(scope) { since ? scope.where("#{scope.table_name}.updated_at > ?", since) : scope }
       {
         cursor: now.iso8601(6), since: since&.iso8601(6),

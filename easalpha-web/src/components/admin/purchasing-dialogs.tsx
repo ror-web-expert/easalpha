@@ -11,7 +11,7 @@ import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { useSave } from "@/components/admin/crud";
 import { useAllSuppliers, usePaymentMethods } from "@/components/admin/purchasing";
-import { adjustmentAmount, outstandingOnOrder, type AdjustmentDirection } from "@/components/admin/purchasing-helpers";
+import { adjustmentAmount, orderDue, type AdjustmentDirection } from "@/components/admin/purchasing-helpers";
 import { Button, Dialog, Field, Input, MoneyInput, Select } from "@/components/ui";
 
 /** Query keys that change when a supplier balance moves. */
@@ -114,7 +114,7 @@ export function RecordSupplierPaymentDialog({ open, onClose, supplierId }: { ope
   const method = usable.find((m) => m.code === form.method_code);
   const pickOrder = (id: string) => {
     const po = orders.data?.find((o) => o.id === id);
-    setForm((f) => ({ ...f, purchase_order_id: id, amount_minor: po && !f.amount_minor ? outstandingOnOrder(po.total_minor, po.paid_minor) : f.amount_minor }));
+    setForm((f) => ({ ...f, purchase_order_id: id, amount_minor: po && !f.amount_minor ? orderDue(po) : f.amount_minor }));
   };
   return (
     <Dialog open={open} onClose={onClose} title="Record supplier payment" description="Paid lowers what you owe; received is money back from the supplier." size="sm"
@@ -141,13 +141,13 @@ export function RecordSupplierPaymentDialog({ open, onClose, supplierId }: { ope
 // ---- Pay a purchase order (SPEC lifecycle: create -> receive -> pay) ----
 export function PayOrderDialog({ po, open, onClose }: { po: PurchaseOrderRow; open: boolean; onClose: () => void }) {
   const [form, setForm] = useState({ amount_minor: 0, method_code: "", reference: "", note: "" });
-  const due = outstandingOnOrder(po.total_minor, po.paid_minor);
+  const due = orderDue(po);
   useEffect(() => { if (open) setForm({ amount_minor: due, method_code: "", reference: "", note: "" }); }, [open, due]);
   const usable = useDefaultMethod(open, form.method_code, (c) => setForm((f) => ({ ...f, method_code: c })));
   const method = usable.find((m) => m.code === form.method_code);
   const save = useSave<Record<string, unknown>, { payment: SupplierPayment; purchase_order: PurchaseOrderRow }>(SUPPLIER_MONEY_KEYS, () => `/purchase_orders/${po.id}/pay`, { success: `${po.label} payment recorded`, onSuccess: onClose });
   return (
-    <Dialog open={open} onClose={onClose} title={`Pay ${po.label}`} description={`${po.supplier_name} · total ${formatMoney(po.total_minor)} · paid ${formatMoney(po.paid_minor)} · outstanding ${formatMoney(due)}${po.expected_on ? ` · expected ${formatDate(po.expected_on)}` : ""}`} size="sm"
+    <Dialog open={open} onClose={onClose} title={`Pay ${po.label}`} description={`${po.supplier_name} · ${po.payable_minor !== po.total_minor ? `ordered ${formatMoney(po.total_minor)} · payable as received ${formatMoney(po.payable_minor)}` : `total ${formatMoney(po.total_minor)}`} · paid ${formatMoney(po.paid_minor)} · outstanding ${formatMoney(due)}${po.expected_on ? ` · expected ${formatDate(po.expected_on)}` : ""}`} size="sm"
       footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button loading={save.isPending} disabled={form.amount_minor <= 0 || !form.method_code || (method?.needs_reference && !form.reference.trim())}
         onClick={() => save.mutate({ amount_minor: form.amount_minor, method_code: form.method_code, reference: form.reference || null, note: form.note || null })}>Record payment</Button></>}>
       <div className="space-y-3">

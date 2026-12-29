@@ -3,7 +3,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BadgeDollarSign, CreditCard, MessageCircle, Phone, RefreshCw } from "lucide-react";
 import { api } from "@/lib/api";
-import type { Billing, BillingInvoice } from "@/lib/types";
+import type { Billing, BillingInvoice, BillingPlan, BillingSubscription } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
@@ -75,7 +75,11 @@ function PlanBody() {
   // A cancelled or expired subscription row must not outrank the plan the business is actually on.
   const liveSub = sub && ["active", "trialing", "past_due"].includes(String(sub.status)) ? sub : null;
   const current = b.plans.find((p) => p.code === (liveSub?.plan_code ?? biz.plan?.code));
-  const unpaid = b.invoices.filter((i) => ["unpaid", "pending", "overdue", "issued"].includes(i.status));
+  // An invoice is open, reported, paid or void (Invoice::STATUSES in the API). 29 Dec 2026 review: this page tested
+  // unpaid, pending, overdue and issued, which the API never sends, so the card always read "0, Nothing due" and no
+  // invoice ever offered Report payment, the one way an owner can tell EasAlpha about a payment.
+  const due = b.invoices.filter((i) => i.status === "open");
+  const reported = b.invoices.filter((i) => i.status === "reported");
   const pi = b.payment_instructions;
   const cur = billingCurrency(biz.country);
   // Tills in use against the plan's allowance; the usage row carries no limit when extra tills are paid per till, so the
@@ -106,7 +110,7 @@ function PlanBody() {
       <Cards>
         <SummaryCard label="State" value={<Badge variant={subscriptionVariant(sub?.status ?? biz.status)} className="text-sm">{titleCase(sub?.status ?? biz.status)}</Badge>}
           sub={biz.trial_ends_on && (sub?.status === "trialing" || biz.status === "trial") ? `Trial ends ${formatDate(biz.trial_ends_on)} (${biz.trial_days_left} days left)` : sub?.current_period_end ? `Period ends ${formatDate(sub.current_period_end)}` : ""} tone="info" />
-        <SummaryCard label="Open invoices" value={unpaid.length} sub={unpaid.length ? `${invoicesTotalLabel(unpaid)} due` : "Nothing due"} tone={unpaid.length ? "warning" : "success"} />
+        <SummaryCard label="Open invoices" value={due.length + reported.length} sub={openInvoicesNote(due, reported)} tone={due.length ? "warning" : reported.length ? "info" : "success"} />
         <SummaryCard label="Grace period" value={sub?.grace_ends_on ? formatDate(sub.grace_ends_on) : "-"} sub={sub?.grace_ends_on ? "Pay before this date to keep selling" : "Not in grace"} tone={sub?.grace_ends_on ? "danger" : "neutral"} />
       </Cards>
       <div className="mb-6 grid gap-4 lg:grid-cols-3">
@@ -183,19 +187,22 @@ function PlanBody() {
               <TD right className="font-medium">{formatMoney(i.amount_minor, i.currency)}</TD>
               <TD><Badge variant={invoiceVariant(i.status)}>{titleCase(i.status)}</Badge></TD>
               <TD className="text-xs text-fg-secondary">{i.payment_method ? `${titleCase(i.payment_method)} ${i.payment_reference ?? ""}` : "-"}{i.reported_at ? <span className="block">Reported {formatDateTime(i.reported_at)}</span> : null}{i.confirmed_at ? <span className="block text-success">Confirmed {formatDateTime(i.confirmed_at)}</span> : null}</TD>
-              <TD right>{["unpaid", "pending", "overdue", "issued"].includes(i.status) ? <Button size="sm" variant="soft" onClick={() => setReport({ invoice: i, method: "jazzcash", reference: "" })}>Report payment</Button> : null}</TD>
+              <TD right>
+                {i.status === "open" ? <Button size="sm" variant="soft" onClick={() => setReport({ invoice: i, method: "jazzcash", reference: "" })}>Report payment</Button>
+                  : i.status === "reported" ? <Button size="sm" variant="ghost" onClick={() => setReport({ invoice: i, method: i.payment_method ?? "jazzcash", reference: i.payment_reference ?? "" })}>Change reference</Button> : null}
+              </TD>
             </TR>
           )) : <EmptyRow colSpan={8}>No invoices yet.</EmptyRow>}
         </TBody>
       </Table>
-      <Dialog open={!!choose} onClose={() => setChoose(null)} title="Choose a plan" description="An invoice is issued for the first period. The plan changes once it is paid, or straight away during the trial." size="sm"
+      <Dialog open={!!choose} onClose={() => setChoose(null)} title="Choose a plan" description="An invoice is issued for the first period; it replaces an earlier invoice that is still open. The plan changes once it is paid, or straight away during the trial." size="sm"
         footer={<><Button variant="secondary" onClick={() => setChoose(null)}>Cancel</Button><Button loading={chooseM.isPending} disabled={!choose?.plan_code} onClick={() => choose && chooseM.mutate({ plan_code: choose.plan_code, cycle: choose.cycle, tills: Math.max(1, Number(choose.tills) || 1) }, { onSuccess: () => setChoose(null) })}>Issue invoice</Button></>}>
         {choose ? (
           <div className="space-y-3">
             <Field label="Plan"><Select value={choose.plan_code} onChange={(e) => setChoose({ ...choose, plan_code: e.target.value })}>{b.plans.map((p) => <option key={p.code} value={p.code}>{p.name} - {formatMoney(planMonthlyMinor(p, cur), cur)}/month</option>)}</Select></Field>
             <Field label="Billing cycle" hint={YEARLY_TERMS}><Select value={choose.cycle} onChange={(e) => setChoose({ ...choose, cycle: e.target.value as "monthly" | "yearly" })}><option value="monthly">Monthly</option><option value="yearly">Yearly</option></Select></Field>
             <Field label="Tills"><Input type="number" min={1} className="tabular" value={choose.tills} onChange={(e) => setChoose({ ...choose, tills: e.target.value })} /></Field>
-            {(() => { const p = b.plans.find((x) => x.code === choose.plan_code); if (!p) return null; const inc = includedTills(p); return <p className="rounded-md bg-muted px-3 py-2 text-sm">Invoice for about <span className="font-medium">{formatMoney(planEstimate(p, choose.cycle, Math.max(1, Number(choose.tills) || 1), cur), cur)}</span> per {choose.cycle === "yearly" ? "year" : "month"}. {inc === null ? `${p.name} includes unlimited tills.` : `${p.name} includes ${inc} till${inc === 1 ? "" : "s"}; each extra till is ${formatMoney(EXTRA_TILL_MINOR[cur], cur)} a month.`} The exact amount is on the invoice.</p>; })()}
+            {(() => { const p = b.plans.find((x) => x.code === choose.plan_code); if (!p) return null; const inc = includedTills(p); return <p className="rounded-md bg-muted px-3 py-2 text-sm">Invoice for about <span className="font-medium">{formatMoney(planEstimate(p, choose.cycle, Math.max(1, Number(choose.tills) || 1), cur), cur)}</span> per {choose.cycle === "yearly" ? "year" : "month"}. {inc === null ? `${p.name} includes unlimited tills.` : `${p.name} includes ${inc} till${inc === 1 ? "" : "s"}; each extra till is ${formatMoney(EXTRA_TILL_MINOR[cur], cur)} a month.`} The exact amount is on the invoice.{paidPeriodNote(p, choose.cycle, sub)}</p>; })()}
           </div>
         ) : null}
       </Dialog>
@@ -210,6 +217,22 @@ function PlanBody() {
       </Dialog>
     </>
   );
+}
+
+/** Under the Open invoices count: what is still to pay, and what the owner reported and EasAlpha has yet to confirm. */
+function openInvoicesNote(due: BillingInvoice[], reported: BillingInvoice[]): string {
+  if (due.length) return `${invoicesTotalLabel(due)} due${reported.length ? `; ${invoicesTotalLabel(reported)} reported` : ""}`;
+  return reported.length ? `${invoicesTotalLabel(reported)} reported; EasAlpha confirms it` : "Nothing due";
+}
+
+/** What paying does to a period that is already paid and still running (Billing::Lifecycle.activate! in the API): the
+ *  plan the business is on is added to the end of it; another plan starts its own full period on the day the payment is
+ *  confirmed. Empty during the trial and once the period has ended. */
+function paidPeriodNote(chosen: BillingPlan, cycle: "monthly" | "yearly", sub: BillingSubscription | null): string {
+  if (!sub || sub.status !== "active" || !sub.current_period_end || new Date(sub.current_period_end).getTime() <= Date.now()) return "";
+  const until = formatDate(sub.current_period_end);
+  if (chosen.code === sub.plan_code) return ` You are on ${chosen.name} until ${until}: the ${cycle === "yearly" ? "year" : "month"} you pay for now is added after that day.`;
+  return ` ${chosen.name} starts on the day EasAlpha confirms the payment, for a full ${cycle === "yearly" ? "year" : "month"}. The days left on ${sub.plan_name} (until ${until}) are not carried over.`;
 }
 
 /** Tills on the current plan: what it includes, or the tills paid for when that is more; Business includes every till. */

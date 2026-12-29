@@ -37,9 +37,25 @@ module Purchasing
 
     def cancel!(po, reason: nil)
       raise Api::Errors::Conflict.new("purchase_order.status", "A received order cannot be cancelled") if po.status == "received"
-      raise Api::Errors::Conflict.new("purchase_order.partial", "Receive the rest or close it; goods were already received") if po.status == "partial"
+      raise Api::Errors::Conflict.new("purchase_order.partial", "Goods were already received on this order. Receive the rest, or close the order if the rest will not come.") if po.status == "partial"
       po.update!(status: "cancelled", cancelled_at: Time.current)
       AuditLog.record(action: "po_cancel", record: po, after: { reason: reason })
+      po
+    end
+
+    # 29 Dec 2026 review: cancel! told the user to close a partly received order and nothing could. The order stayed
+    # Partial for good, so what the supplier would never send counted as on order in Demand and the item was not
+    # suggested again. Closing ends the order as it stands: what came stays in stock and is owed, the rest is no
+    # longer expected. It reads Received, one of the five statuses the database allows; the lines keep what was
+    # ordered and what came, and the audit log keeps who closed it short and why. Cancelling one of its receipts
+    # opens it again (refresh_status!), so the goods can be received a second time.
+    def close!(po, reason: nil)
+      po.with_lock do
+        raise Api::Errors::Conflict.new("purchase_order.status", "Only a partly received order can be closed. This order is #{po.status}.") unless po.status == "partial"
+        po.update!(status: "received", received_at: Time.current)
+        short = po.lines.select { |l| l.outstanding_base_qty.positive? }.map { |l| { item: l.stock_item.name, not_received: l.outstanding_base_qty.to_s("F"), unit: l.stock_item.base_unit.code } }
+        AuditLog.record(action: "po_close", record: po, after: { reason: reason, number: po.number, not_received: short })
+      end
       po
     end
 

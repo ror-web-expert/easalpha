@@ -13,7 +13,7 @@ import { repriceLines } from "@/lib/pricing";
 import { OPEN_STATUSES } from "@/lib/order-views";
 import { ORDER_TYPE_LABELS } from "@/lib/pos-rules";
 import { defaultRefundMethod } from "@/lib/refund-method";
-import { refundOffer } from "@/lib/refunds";
+import { overpaidMinor, refundOffer } from "@/lib/refunds";
 import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, toastPrintFailed, type SlipItem, type SlipOrder } from "@/lib/print";
 import { reprintSlip } from "@/lib/order-slip";
 import { clearUnprinted, unprintedFor } from "@/lib/held-slips";
@@ -30,8 +30,8 @@ import { orderName } from "./orders-list";
 
 export const VOID_REASONS = ["Customer left", "Wrong order", "Duplicate", "Kitchen error", "Test order"];
 export const isRejected = (o: LocalOrder) => o.sync_status === "rejected";
-/** Open, sent, on the server and paid exactly its total: nothing is left to take, so it completes from here (QA T5). */
-export const finishable = (o: LocalOrder) => OPEN_STATUSES.includes(o.status) && !["draft", "held"].includes(o.status) && !o.local_only && !isRejected(o) && o.paid_minor > 0 && o.paid_minor === o.total_minor;
+/** Open, sent, on the server and paid its total with nothing above it to give back: nothing is left to take, so it completes from here (QA T5). */
+export const finishable = (o: LocalOrder) => OPEN_STATUSES.includes(o.status) && !["draft", "held"].includes(o.status) && !o.local_only && !isRejected(o) && o.paid_minor > 0 && o.paid_minor >= o.total_minor && overpaidMinor(o) === 0;
 export const activeLines = (o: LocalOrder) => o.lines.filter((l) => l.status !== "cancelled");
 export const slipOrder = (o: LocalOrder): SlipOrder => ({ label: o.label && o.label !== "draft" ? o.label : null, order_type: o.order_type, table_code: o.table_code, waiter_name: o.waiter_name, cashier_name: o.cashier_name, guest_name: o.guest_name, customer_name: o.customer_name });
 const slipItems = (o: LocalOrder): SlipItem[] => activeLines(o).map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: l.modifiers }));
@@ -195,14 +195,15 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
   /** An open order paid in full: completed here, its receipt shown or the payment slip printed (QA T5). */
   const complete = useCallback((o: LocalOrder) => guard("complete", async () => {
     try {
-      const r = await completeOrder(o.id);
+      // Discounts above the limit that nobody approved need a manager's PIN here: the dialog asks, as for a refund.
+      const r = await run((pin) => (pin ? completeOrder(o.id, pin) : completeOrder(o.id)), `Complete ${orderName(o)}`);
       toast.success(`${orderName(r.local)} completed`);
       if (opts.simple && hasPrinter(settings)) void printJob({ role: "receipt", lines: paymentSlipLines(r.receipt, { settings }) }, { settings }).then((res) => { if (!res.ok) toastPrintFailed("Could not print the payment slip", res); });
       else opts.onReceipt?.(r.receipt);
       opts.onChanged?.();
       opts.onCleared?.(o);
-    } catch (e) { toast.error("Could not complete", errorMessage(e)); }
-  }), [guard, settings, opts]);
+    } catch (e) { if (!(e instanceof ApiError && e.code === "approval.cancelled")) toast.error("Could not complete", errorMessage(e)); }
+  }), [guard, run, settings, opts]);
 
   /** Refund (QA T11): the dialog, then the server with a manager's PIN when the role cannot refund. */
   const refundFor = useCallback((o: LocalOrder) => (isRejected(o) ? null : refundOffer(o)), []);

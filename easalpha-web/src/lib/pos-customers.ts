@@ -1,6 +1,7 @@
 // The till's customer search helpers (pure, tested in pos-customers.test.ts).
 import type { Customer } from "@/lib/types";
 import type { CartCustomer } from "@/store/cart";
+import type { CachedCustomer } from "@/lib/offline-customers";
 import { formatMoney } from "@/lib/money";
 
 /** Search once the cashier has typed two letters, or any digit (a khata or roll number can be one digit). */
@@ -52,7 +53,8 @@ export function accountSummary(c: { balance_minor?: number; credit_limit_minor?:
 // is typed. Kept in localStorage, newest first; the server is never asked.
 const RECENT_KEY = "easalpha.pos.recent_customers";
 export const RECENT_LIMIT = 8;
-export type RecentCustomer = Pick<Customer, "id" | "name" | "phone" | "khata_no" | "room" | "member_no" | "balance_minor" | "orders_count" | "last_order_at" | "status">;
+// credit_limit_minor: null is no limit; missing (a row stored before the list kept it) is not known, never "no limit".
+export type RecentCustomer = Pick<Customer, "id" | "name" | "phone" | "khata_no" | "room" | "member_no" | "balance_minor" | "orders_count" | "last_order_at" | "status"> & { credit_limit_minor?: number | null };
 
 export function readRecentCustomers(storage: Pick<Storage, "getItem"> | null = typeof localStorage === "undefined" ? null : localStorage): RecentCustomer[] {
   try {
@@ -69,8 +71,20 @@ export function clearRecentCustomers(storage: Pick<Storage, "removeItem"> | null
 
 /** Puts the customer at the top of the recent list (dropping an older entry for the same person) and returns the new list. */
 export function rememberRecentCustomer(c: Customer | RecentCustomer, storage: Pick<Storage, "getItem" | "setItem"> | null = typeof localStorage === "undefined" ? null : localStorage): RecentCustomer[] {
-  const entry: RecentCustomer = { id: c.id, name: c.name, phone: c.phone ?? null, khata_no: c.khata_no ?? null, room: c.room ?? null, member_no: c.member_no ?? null, balance_minor: c.balance_minor ?? 0, orders_count: c.orders_count ?? 0, last_order_at: c.last_order_at ?? null, status: c.status ?? "active" };
+  const entry: RecentCustomer = { id: c.id, name: c.name, phone: c.phone ?? null, khata_no: c.khata_no ?? null, room: c.room ?? null, member_no: c.member_no ?? null, balance_minor: c.balance_minor ?? 0, orders_count: c.orders_count ?? 0, last_order_at: c.last_order_at ?? null, status: c.status ?? "active",
+    // The limit goes with the balance (29 Dec 2026 review: without it the offline over-limit check never fired for a recent pick).
+    ...(c.credit_limit_minor === undefined ? {} : { credit_limit_minor: c.credit_limit_minor }) };
   const next = [entry, ...readRecentCustomers(storage).filter((r) => r.id !== c.id)].slice(0, RECENT_LIMIT);
   try { storage?.setItem(RECENT_KEY, JSON.stringify(next)); } catch {}
   return next;
+}
+
+/**
+ * A recent row as the till shows and uses it. The list's own copy is only as new as the last pick (29 Dec 2026 review:
+ * a regular picked from it went on the order with the balance of weeks ago and no limit), so what the customer owes,
+ * the limit and the rest come from the till's saved copy of the customer (offline-customers.ts), which the sync keeps
+ * current and an offline sale or payment adds to. With no saved copy the row stays as stored.
+ */
+export function withSavedAccount<T extends RecentCustomer>(row: T, saved: CachedCustomer | undefined): T | (T & CachedCustomer) {
+  return saved ? { ...row, ...saved } : row;
 }

@@ -3,6 +3,13 @@ module Reports
   module Catalogue
     module_function
 
+    # The statuses of an order that is with the customer or on its way and can still be owed: every open status but a
+    # draft or held bill, which was never placed. 29 Dec 2026 review: the Grand Report's own list stopped at served and
+    # left out dispatched (a delivery's served), so a cash-on-delivery order out with the rider was missing from Unpaid
+    # while Order Breakdown, the Cashier Till report and the Sales overview all counted it. The daily UNPAID column
+    # (Reports::Arfapos.grand_detail) reads this list too, so the card and the column cannot drift apart again.
+    UNPAID_OPEN_STATUSES = (Order::OPEN_STATUSES - %w[draft held]).freeze
+
     # Grand Report: every payment method with count and share, Unpaid and Complimentary as a share of sales, plus
     # payments received against customer accounts.
     def grand(branch:, from:, to:)
@@ -16,7 +23,7 @@ module Reports
       methods = payments.group(:method_code).pluck(Arel.sql("method_code, count(*), sum(amount_minor)")).map do |code, c, amt|
         { method: code, count: c, amount_minor: amt.to_i, share_percent: collected.zero? ? 0 : (amt.to_i * 100.0 / collected).round(1) }
       end.sort_by { |r| -r[:amount_minor] }
-      unpaid = Order.where(branch_id: branch.id, business_day: from..to).where(status: %w[placed preparing ready served]).where("paid_minor < total_minor")
+      unpaid = Order.where(branch_id: branch.id, business_day: from..to).where(status: UNPAID_OPEN_STATUSES).where("paid_minor < total_minor")
       unpaid_direct = Order.where(branch_id: branch.id, business_day: from..to, unpaid_direct: true)
       complimentary = Order.where(branch_id: branch.id, business_day: from..to, is_staff_meal: true)
       account_receipts = CustomerPayment.where(branch_id: branch.id, business_day: from..to, direction: "received")

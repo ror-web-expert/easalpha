@@ -49,15 +49,23 @@ export function formatUnitCost(costMinorPerBase: string | number | null | undefi
   return `${formatMoney(Math.round(c * u.factor))} / ${u.code}`;
 }
 
-type Sized = Pick<Unit, "factor_to_base">;
+type Sized = Pick<Unit, "factor_to_base"> & { id?: string; conversions?: Record<string, string> | null };
 
 /**
  * How many of the item's base unit one `unit` holds, as Unit#factor_to on the server: kg on a g item is 1000, g on a
  * kg item 0.001. factor_to_base is measured against the smallest unit of the kind (g, ml, pcs), not against the item's
  * base unit, so it is only the answer when the item is counted in g, ml or pcs (review 5 Dec 2026: a kg item showed
  * "1 kg = 1000 kg" and pre-filled Rs 700,000 per kg).
+ *
+ * A stored conversion pair from `unit` to `base` comes first, exactly as on the server; the base factors are the
+ * fallback. GET /units sends the pairs with each unit. 29 Dec 2026 review: the factors alone were used, so pet12 left
+ * at factor 1 with "1 pet12 = 12 pcs" stored showed "1 pet12 = 1 pcs" and Rs 100 on a line the server stores as 12
+ * bottles and Rs 1,200.
  */
 export function factorTo(unit: Sized, base: Sized | null | undefined): number {
+  if (unit.id && unit.id === base?.id) return 1;
+  const pair = base?.id ? Number(unit.conversions?.[base.id]) : NaN;
+  if (pair > 0 && Number.isFinite(pair)) return pair;
   return (Number(unit.factor_to_base) || 1) / (Number(base?.factor_to_base) || 1);
 }
 

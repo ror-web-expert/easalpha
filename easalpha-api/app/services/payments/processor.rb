@@ -22,7 +22,10 @@ module Payments
     # or from the sync queue, never may, since it moves no money (final round, item 14).
     # business_day: the day the money is dated to when it is not now (a khata charge entered in the admin for a past
     # day, Customers::Charges); the caller has made sure it is not in the future.
-    def call(payments:, tip_minor: 0, offline: false, internal: false, business_day: nil)
+    # approvals: the manager approvals that came with a till's request or queued record ({ permission => member }).
+    # Given, even empty, the money is taken only when the order's manual discounts are inside the limit or somebody
+    # stands behind them (Orders::DiscountLimit.settle!, 29 Dec 2026 check); the system's own payments pass none.
+    def call(payments:, tip_minor: 0, offline: false, internal: false, business_day: nil, approvals: nil)
       @business_day = business_day
       lines = Array(payments).map { |p| p.to_h.with_indifferent_access }
       existing = lines.map { |l| l[:id].presence && own_payment(l[:id]) }
@@ -42,6 +45,7 @@ module Payments
         @order.tip_minor += tip_minor.to_i if tip_minor.to_i.positive?
         apply_rounding!(lines)
         Orders::Pricing.recalculate!(@order)
+        Orders::DiscountLimit.settle!(@order, actor: @actor, approver: approvals[Orders::DiscountLimit::ABOVE]) if approvals
         @order.save! # the journal reads the order's parts (tax, tip, rounding) from the row while each payment posts
         due = @order.total_minor - @order.paid_minor
         lines.each do |l|

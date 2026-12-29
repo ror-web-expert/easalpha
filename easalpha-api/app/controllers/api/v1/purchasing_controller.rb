@@ -8,7 +8,7 @@ module Api
       before_action -> { require_permission!("PURCHASE_ORDERS", "purchasing.manage", "finance.view", "reports.view_all") }, only: :price_history
 
       def summary = render(json: Suppliers::Ledger.summary)
-      def aging = render(json: Suppliers::Ledger.aging_report(as_of: params[:as_of].present? ? Date.parse(params[:as_of]) : today))
+      def aging = render(json: Suppliers::Ledger.aging_report(as_of: params[:as_of].present? ? Date.parse(params[:as_of]) : today, today: today))
       def suggestions = render(json: { data: Purchasing::Demand.suggestions(branch: current_branch) })
 
       def forecast

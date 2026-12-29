@@ -153,7 +153,7 @@ RSpec.describe "Stock", type: :request do
     expect(json[:valid_count]).to eq(2)
     api_post "/api/v1/stock_items/import", { csv: csv }, headers: headers
     expect(json[:created]).to eq(2)
-    expect(json[:opening_documents]).to eq([ "ADJ-000001" ])
+    expect(json[:opening_documents]).to eq([ "OPB-000001" ]) # an Opening Balance since 29 Dec 2026 (an adjustment booked the opening stock as profit)
     get "/api/v1/stock/levels", headers: headers
     tom = json[:rows].find { |r| r[:item][:sku] == "TOM" }
     expect(tom[:quantity]).to eq("15.0")

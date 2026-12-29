@@ -3,16 +3,59 @@ module Stock
   module Posting
     module_function
 
+    # What a form writes in a draft's header. A retry from the same form replaces all of it.
+    HEADER = %i[from_section_id to_section_id supplier_id reason invoice_ref note posting_date purchase_order_id].freeze
+
+    # The document kinds whose lines carry a price of their own, which Ledger.apply! folds into the item's average cost.
+    PRICED_KINDS = %w[receive po_receipt opening_balance production adjustment].freeze
+
+    # client_id is the form's own id: a request that is sent twice makes one document. 29 Dec 2026 review: a draft
+    # found by it was answered as it was first saved, so a form corrected after a refused post (or after a lost answer)
+    # and sent again posted the first version of its lines, not what was on screen. A draft takes what the form says
+    # this time; a document that has left draft is answered as it is and never rewritten.
     def create!(attrs, lines:, actor:, branch:)
       if attrs[:client_id].present? && (existing = StockDocument.find_by(client_id: attrs[:client_id]))
-        return existing
+        return existing.draft? ? redraft!(existing, attrs, lines) : existing
       end
       StockDocument.transaction do
         doc = StockDocument.new(attrs.merge(branch: branch, by_membership_id: actor&.id, status: "draft"))
-        doc.number = DocumentCounter.next!("stock_#{doc.kind}") # SPEC: numbered per type, GRN-000023
+        doc.number = next_number(doc.kind)
         doc.save!
         replace_lines!(doc, lines)
         doc
+      end
+    end
+
+    # SPEC: numbered per type, GRN-000023. Until 29 Dec 2026 a prep batch took its PRD number from another counter
+    # ("stock_document") than a Production document written here ("stock_production"): the two series met on the
+    # unique (business, kind, number) index and whichever came second answered 409 for good, since the refused insert
+    # rolled its own counter back. One counter now, which starts after the highest PRD number already in use.
+    def next_number(kind)
+      DocumentCounter.next!("stock_#{kind}", after: kind == "production" ? StockDocument.where(kind: kind).maximum(:number).to_i : 0)
+    end
+
+    # The same form sent again while its document is still a draft: header and lines become what the form says now.
+    # The type stays, because the number belongs to it.
+    def redraft!(doc, attrs, lines)
+      StockDocument.transaction do
+        doc.lock!
+        next doc unless doc.draft? # posted or submitted by another request in the meantime
+        if attrs[:kind].to_s != doc.kind
+          raise Api::Errors::Conflict.new("stock.document_saved", "This form was already saved as #{doc.label}. Open #{doc.label} in Stock Actions to post or delete it, and start a new form for another type.")
+        end
+        doc.update!(HEADER.index_with { nil }.merge(attrs.slice(*HEADER)))
+        replace_lines!(doc, lines)
+        doc
+      end
+    end
+
+    # The posted goods receipt or purchase return a document was written for. Purchasing cancels those: it takes the
+    # supplier balance, the voucher and the order's received quantities back together with the stock. A receipt that
+    # is already cancelled no longer holds its document.
+    def owner_of(doc)
+      case doc.kind
+      when "receive", "po_receipt" then doc.goods_receipt_id && GoodsReceipt.find_by(id: doc.goods_receipt_id, status: "posted")
+      when "supplier_return" then PurchaseReturn.find_by(stock_document_id: doc.id, status: "posted")
       end
     end
 
@@ -83,6 +126,11 @@ module Stock
         if doc.kind.in?(%w[waste adjustment count opening_balance]) || (doc.kind == "receive" && doc.goods_receipt_id.nil?)
           Finance::Journal.stock_entries!(StockLedgerEntry.where(ref_table: "stock_documents", ref_id: doc.id), ref: doc, description: "#{doc.label} #{doc.kind.humanize.downcase}", business_day: day)
         end
+        # 29 Dec 2026 review: only a supplier's goods receipt and a prep batch recosted the recipes. An Opening Balance,
+        # a Goods Receipt or a priced Adjustment written in Stock Actions (and the items import, which posts through
+        # here) moves an item's average cost as well, and Food cost, the margin badge, Product Analysis and the cost
+        # stamped on a sold line went on reading the stored figure from before.
+        Recipes::Costing.recompute_all! if doc.kind.in?(PRICED_KINDS) && doc.lines.any? { |l| l.base_quantity.positive? && l.base_unit_cost }
         AuditLog.record(action: "stock_post", record: doc, after: { kind: doc.kind, number: doc.number, lines: doc.lines.size })
         doc
       end
@@ -167,6 +215,7 @@ module Stock
         settings = InventorySetting.current
         today = doc.branch.business_day_for(Time.current)
         revaluation = 0
+        entries = []
         if doc.posted? || doc.in_transit?
           raise Api::Errors::Conflict.new("stock.day_locked", "Stock is locked up to #{settings.day_lock_date}") if doc.posted? && settings.locked?(doc.business_day)
           check_open!(doc, today, settings)
@@ -176,6 +225,9 @@ module Stock
         doc.update!(status: "voided", cancelled_at: Time.current) # SPEC: Voided
         Finance::Journal.reverse_for!(doc, actor: actor)
         revalue_journal!(doc, revaluation, day: today) unless revaluation.zero?
+        # Reversing replays each item's average cost without the voided rows, so the recipes are costed again: a void
+        # left Food cost and Product Analysis on the voided receipt's price (29 Dec 2026 review).
+        Recipes::Costing.recompute_all! if entries.any?
         AuditLog.record(action: "stock_cancel", record: doc, after: { reason: reason })
         doc
       end

@@ -36,7 +36,7 @@ module Api
 
       private
 
-      def visible = Notification.where(user_id: [ nil, current_user.id ])
+      def visible = Notification.visible_to(current_membership)
 
       def tab_scope(tab)
         case tab.to_s

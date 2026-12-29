@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { LayoutGrid, List, Percent, Plus, Pencil, Trash2 } from "lucide-react";
 import type { Promotion } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
+import { COUPON_CODE_HINT, NO_CODE_BADGE, NO_CODE_CELL, promotionHasCode } from "@/lib/promotion-labels";
 import { useLocalState } from "@/lib/hooks";
 import { Cards, FilterBar, PageHeader, SearchInput } from "@/components/admin/page";
 import { useList, useRemove, useSave } from "@/components/admin/crud";
@@ -71,7 +72,7 @@ export default function PromotionsPage() {
                   {statusBadge(p)}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5 text-xs">
-                  {p.coupon_code ? <Badge variant="info" className="font-mono">{p.coupon_code}</Badge> : <Badge>Automatic</Badge>}
+                  {promotionHasCode(p) ? <Badge variant="info" className="font-mono">{p.coupon_code}</Badge> : <Badge variant="warning">{NO_CODE_BADGE}</Badge>}
                   {p.min_order_minor ? <Badge variant="outline">min {formatMoney(p.min_order_minor)}</Badge> : null}
                 </div>
                 <p className="mt-2 text-xs text-fg-secondary">{whenOf(p)}</p>
@@ -92,7 +93,7 @@ export default function PromotionsPage() {
               <TR key={p.id}>
                 <TD className="font-medium">{p.name}</TD>
                 <TD>{discountOf(p)}{p.min_order_minor ? <span className="text-xs text-fg-muted"> min {formatMoney(p.min_order_minor)}</span> : null}</TD>
-                <TD className="font-mono text-xs">{p.coupon_code ?? "-"}</TD>
+                <TD className="font-mono text-xs">{promotionHasCode(p) ? p.coupon_code : <span className="font-sans text-warning-ink">{NO_CODE_CELL}</span>}</TD>
                 <TD className="text-xs text-fg-secondary">{whenOf(p)}</TD>
                 <TD>{statusBadge(p)}</TD>
                 <TD right>{p.units_sold}{p.unit_limit ? ` / ${p.unit_limit}` : ""}</TD>
@@ -109,7 +110,7 @@ export default function PromotionsPage() {
             <Field label="Name" className="sm:col-span-2"><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus /></Field>
             <Field label="Kind"><Select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}><option value="percent">Percent off</option><option value="fixed">Fixed amount off</option></Select></Field>
             <Field label={form.kind === "percent" ? "Percent" : "Amount (Rs)"}><Input type="number" min={0} value={form.value} onChange={(e) => setForm({ ...form, value: Number(e.target.value) })} /></Field>
-            <Field label="Coupon code" hint="Leave blank for an automatic promotion"><Input className="font-mono uppercase" value={form.coupon_code} onChange={(e) => setForm({ ...form, coupon_code: e.target.value.toUpperCase() })} /></Field>
+            <Field label="Coupon code" hint={COUPON_CODE_HINT}><Input className="font-mono uppercase" value={form.coupon_code} onChange={(e) => setForm({ ...form, coupon_code: e.target.value.toUpperCase() })} /></Field>
             <Field label="Minimum order"><MoneyInput value={form.min_order_minor} onChange={(v) => setForm({ ...form, min_order_minor: v })} /></Field>
             <Field label="Start time"><Input type="time" value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} /></Field>
             <Field label="End time"><Input type="time" value={form.end_time} onChange={(e) => setForm({ ...form, end_time: e.target.value })} /></Field>

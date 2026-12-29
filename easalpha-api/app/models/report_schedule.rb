@@ -16,9 +16,16 @@ class ReportSchedule < ApplicationRecord
   before_save { self.next_run_at ||= compute_next_run(Time.current) }
   scope :due, -> { where(active: true).where("next_run_at <= ?", Time.current) }
 
+  # The hour is read on the branch's clock (the main branch for a schedule of all branches): the form says "Branch time
+  # zone" and the days the report covers are that branch's (Reports::Scheduled.as_of_for). 29 Dec 2026 review: it was
+  # read on the business's clock, so a branch in another zone got its report at another hour than the one picked.
+  def run_zone
+    at = branch || (business ? business.branches.active.order(is_main: :desc).first : nil)
+    at&.time_zone.presence || business&.time_zone.presence || "Asia/Karachi"
+  end
+
   def compute_next_run(from)
-    zone = business&.time_zone.presence || "Asia/Karachi"
-    now = from.in_time_zone(zone)
+    now = from.in_time_zone(run_zone)
     candidate = now.change(hour: hour, min: 0, sec: 0)
     case cadence
     when "daily"
@@ -36,8 +43,9 @@ class ReportSchedule < ApplicationRecord
     update_columns(last_run_at: Time.current, last_error: error, next_run_at: compute_next_run(Time.current))
   end
 
-  # The period the report covers at run time: yesterday, last 7 days, or last month. as_of is the business day of the
-  # run (Reports::Scheduled.as_of_for: the branch's own time zone and day end, not the server's UTC date).
+  # The period the report covers at run time: yesterday, last 7 days, or last month. as_of is the date of the run on
+  # the branch's own clock, not the server's UTC date. A run asks through Reports::Scheduled.period_for, which moves
+  # these days back by one for a run before an evening day end.
   def period(as_of)
     case cadence
     when "weekly" then [ as_of - 7, as_of - 1 ]

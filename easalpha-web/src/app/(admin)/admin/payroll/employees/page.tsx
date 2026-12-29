@@ -101,7 +101,7 @@ function Employees() {
       {tab === "components" && pay ? <Card><CardBody><p className="mb-3 text-sm text-fg-secondary">Earnings (house rent, fuel, meal allowance) and deductions (EOBI, loan, uniform), fixed or a percent of base salary.</p><ComponentsPanel /></CardBody></Card> : null}
       {tab === "departments" ? <Card><CardBody><p className="mb-3 text-sm text-fg-secondary">Kitchen, Floor, Delivery, Admin. Removing one keeps its employees; they show as having no department.</p><DepartmentsPanel /></CardBody></Card> : null}
       <EmployeeDialog form={form} onClose={() => setForm(null)} employee={editing} />
-      <ConfirmDialog open={!!archive} onClose={() => setArchive(null)} onConfirm={() => archive && remove.mutate(archive.id, { onSuccess: () => setArchive(null) })} title={`Delete ${archive?.name}?`} description="They are archived: they leave today, drop out of attendance and future payroll, and their past payslips stay." confirmLabel="Delete" destructive loading={remove.isPending} />
+      <ConfirmDialog open={!!archive} onClose={() => setArchive(null)} onConfirm={() => archive && remove.mutate(archive.id, { onSuccess: () => setArchive(null) })} title={`Delete ${archive?.name}?`} description="They are archived: they leave today and drop out of attendance and of every payroll run generated from now on, this month's included; their past payslips stay. If they are still owed salary, edit them and set Left on instead, and delete them after that month's run is paid." confirmLabel="Delete" destructive loading={remove.isPending} />
     </>
   );
 }

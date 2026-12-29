@@ -1,21 +1,23 @@
 module Api
   module V1
     class PaymentAccountsController < BaseController
+      include CashBranchGuard
+
       before_action -> { require_permission!("finance.view", "settings.manage", "shifts.any") }, only: %i[index show entries]
       before_action -> { require_permission!("settings.manage", "shifts.any") }, except: %i[index show entries]
       before_action :read_only_guard!, except: %i[index show entries]
 
       def index
-        render json: { data: PaymentAccount.where(archived_at: nil).order(:kind, :name).map { |a| PaymentSerializers.account(a) },
-                       total_balance_minor: PaymentAccount.active.company.sum(:current_balance_minor) }
+        render json: { data: own_branch_accounts(PaymentAccount.where(archived_at: nil)).order(:kind, :name).map { |a| PaymentSerializers.account(a) },
+                       total_balance_minor: own_branch_accounts(PaymentAccount.active.company).sum(:current_balance_minor) }
       end
 
       def show
-        render json: PaymentSerializers.account(PaymentAccount.find(params[:id]))
+        render json: PaymentSerializers.account(find_account!)
       end
 
       def entries
-        account = PaymentAccount.find(params[:id])
+        account = find_account!
         scope = account.entries.order(occurred_at: :desc)
         scope = scope.where(business_day: params[:business_day]) if params[:business_day].present?
         rows, cursor = Paginator.call(scope, cursor: params[:cursor], limit: params[:limit], order_column: :occurred_at)
@@ -23,13 +25,16 @@ module Api
       end
 
       def create
+        unless params[:branch_id].blank? || current_membership.branch_allowed?(params[:branch_id])
+          raise Api::Errors::Forbidden.new("branch.record_not_allowed", "You cannot add an account for a branch you do not work at")
+        end
         a = PaymentAccount.create!(params.permit(:name, :kind, :bank_name, :account_no, :branch_id, :opening_balance_minor))
         a.post!(kind: "opening", amount_minor: a.opening_balance_minor, business_day: current_branch.business_day_for(Time.current), description: "Opening balance", by: current_membership) if a.opening_balance_minor.positive?
         render json: PaymentSerializers.account(a.reload), status: :created
       end
 
       def update
-        a = PaymentAccount.find(params[:id])
+        a = find_account!
         if params.key?(:active) && !ActiveModel::Type::Boolean.new.cast(params[:active])
           a.deactivate!
         else
@@ -40,8 +45,8 @@ module Api
 
       # POST /payment_accounts/:id/transfer  to_account_id, amount_minor, note
       def transfer
-        from = PaymentAccount.active.find(params[:id])
-        to = PaymentAccount.active.find(params.require(:to_account_id))
+        from = find_account!(PaymentAccount.active)
+        to = find_account!(PaymentAccount.active, params.require(:to_account_id))
         amount = params.require(:amount_minor).to_i
         raise Api::Errors::BadRequest.new("transfer.amount", "Amount must be positive") unless amount.positive?
         day = current_branch.business_day_for(Time.current)
@@ -57,7 +62,7 @@ module Api
 
       # POST /payment_accounts/:id/adjust  kind (deposit|withdrawal|adjustment), amount_minor (signed for adjustment), note
       def adjust
-        a = PaymentAccount.active.find(params[:id])
+        a = find_account!(PaymentAccount.active)
         kind = params.require(:kind).to_s
         raise Api::Errors::BadRequest.new("adjust.kind", "kind must be deposit, withdrawal or adjustment") unless kind.in?(%w[deposit withdrawal adjustment])
         amount = params.require(:amount_minor).to_i
@@ -70,6 +75,11 @@ module Api
         audit!("create", record: a, after: { kind: kind, amount_minor: amount, note: params[:note] })
         render json: PaymentSerializers.account(a.reload)
       end
+
+      private
+
+      # The account with this id, for a member who may work at its branch (CashBranchGuard).
+      def find_account!(scope = PaymentAccount, id = params[:id]) = guard_account_branch!(scope.find(id))
     end
   end
 end

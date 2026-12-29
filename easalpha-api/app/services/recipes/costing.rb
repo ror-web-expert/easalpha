@@ -13,9 +13,24 @@ module Recipes
       Recipe.active.includes(lines: %i[stock_item unit]).find_each { |r| recompute!(r) }
     end
 
-    # Selling price before tax for a product or variant, using the base price.
-    def price_ex_tax_minor(product, variant = nil)
-      ex_tax_minor(variant ? variant.price_minor : product.base_price_minor, product.tax_rate)
+    # The tax rate a sale of a product really carries, resolved as the till resolves it (TaxRate.for_sale, the rule of
+    # Orders::Builder#tax_for): none while Charge tax is switched off, the product's own rate while it is active,
+    # otherwise the default rate. 29 Dec 2026 review: food cost and Product Analysis read the product's own rate alone,
+    # so a product left on "Default" under an inclusive default rate kept the tax in its price before tax (34.5% food
+    # cost where the till's own figures give 40%), and an inclusive rate was still taken out with tax switched off.
+    # Returns a lookup that remembers each answer, so a whole list reads the switch and the default rate once.
+    def sale_tax_lookup(business = Current.business)
+      seen = {}
+      lambda do |product|
+        own = product.tax_rate
+        seen.fetch(own&.id) { seen[own&.id] = TaxRate.for_sale(own, business || product.business) }
+      end
+    end
+
+    # Selling price before tax for a product or variant, using the base price. sale_tax: a sale_tax_lookup shared by
+    # the caller's list; without one the rate is looked up for this product alone.
+    def price_ex_tax_minor(product, variant = nil, sale_tax: nil)
+      ex_tax_minor(variant ? variant.price_minor : product.base_price_minor, (sale_tax || sale_tax_lookup).call(product))
     end
 
     # A price before tax: a tax-inclusive rate is taken out of it, an added-on rate leaves it as it is.
@@ -24,9 +39,9 @@ module Recipes
       (price / (1 + tax_rate.rate.to_d / 100)).round
     end
 
-    def food_cost(recipe)
+    def food_cost(recipe, sale_tax: nil)
       return nil unless recipe.product
-      price = price_ex_tax_minor(recipe.product, recipe.variant)
+      price = price_ex_tax_minor(recipe.product, recipe.variant, sale_tax: sale_tax)
       cost = recipe.unit_cost_minor
       percent = price.positive? ? (cost.to_d * 100 / price).round(1).to_f : nil
       target = InventorySetting.current.food_cost_target_percent.to_f

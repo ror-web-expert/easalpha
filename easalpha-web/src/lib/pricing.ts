@@ -237,6 +237,20 @@ export function taxFor(product: Product | null, catalog: Catalog | null): { rate
   return { rate: t?.rate ?? 0, inclusive: t?.inclusive ?? false };
 }
 
+/**
+ * A new line priced under the order's tax choice, as the server prices it (Orders::Builder#tax_for): no tax on a
+ * No Tax order, the chosen rate on an order moved to a linked account's rate. The choice re-priced only the lines the
+ * order had when it was made, so an item added afterwards showed and charged its own rate while the order still said
+ * No Tax (29 Dec 2026 review). The line as it is when the order has no choice, when tax is switched off (taxFor gave
+ * it none already) or when the menu on this till no longer has the rate.
+ */
+export function withTaxChoice<T extends Pick<CartLine, "tax_rate" | "tax_inclusive">>(line: T, order: { tax_choice?: "none" | "rate" | null; tax_rate_id?: string | null } | null | undefined, catalog: Catalog | null | undefined): T {
+  if (order?.tax_choice === "none") return { ...line, tax_rate: 0, tax_inclusive: false };
+  if (order?.tax_choice !== "rate" || !order.tax_rate_id || !taxEnabled(catalog?.business.settings)) return line;
+  const chosen = (catalog?.tax_rates ?? []).find((r) => r.id === order.tax_rate_id);
+  return chosen ? { ...line, tax_rate: chosen.rate, tax_inclusive: chosen.inclusive } : line;
+}
+
 /** Copy the current product discounts onto lines that came from the server or an older cache (they carry none). */
 export function attachDiscounts(lines: CartLine[], catalog: Catalog | null): CartLine[] {
   if (!catalog) return lines;

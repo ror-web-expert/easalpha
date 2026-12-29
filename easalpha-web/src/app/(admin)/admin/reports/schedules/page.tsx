@@ -5,6 +5,7 @@ import { CalendarRange, Plus, Pencil, Trash2, Eye, Send, AlertTriangle } from "l
 import { api, errorMessage } from "@/lib/api";
 import type { Branch, ReportSchedule, ReportScheduleKind } from "@/lib/types";
 import { formatDateTime } from "@/lib/dates";
+import { hourHint, hourLabel, scheduleBranch } from "@/lib/report-schedule";
 import { PageHeader } from "@/components/admin/page";
 import { useList, useRemove, useSave } from "@/components/admin/crud";
 import { TagInput } from "@/components/ui/tag-input";
@@ -26,7 +27,6 @@ const KINDS: { value: ReportScheduleKind; label: string; hint: string }[] = [
 const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const blank: Form = { name: "", kind: "daily_summary", cadence: "daily", hour: 9, weekday: 1, day_of_month: 1, channel: "whatsapp", recipients: [], branch_id: "", active: true };
 const isContact = (s: string) => /^\+?[\d\s-]{7,}$/.test(s) || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s);
-const hourLabel = (h: number) => `${((h + 11) % 12) + 1}:00 ${h < 12 ? "am" : "pm"}`;
 
 export default function ReportSchedulesPage() {
   const qc = useQueryClient();
@@ -85,7 +85,7 @@ export default function ReportSchedulesPage() {
             <Field label="Name"><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Owner daily summary" autoFocus /></Field>
             <Field label="Report" hint={KINDS.find((k) => k.value === form.kind)?.hint}><Select value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as ReportScheduleKind })}>{KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}</Select></Field>
             <Field label="Cadence"><Select value={form.cadence} onChange={(e) => setForm({ ...form, cadence: e.target.value as Form["cadence"] })}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></Select></Field>
-            <Field label="Hour" hint="Branch time zone"><Select value={form.hour} onChange={(e) => setForm({ ...form, hour: Number(e.target.value) })}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</Select></Field>
+            <Field label="Hour" hint={hourHint(form.hour, scheduleBranch(branches.data, form.branch_id)?.day_end_time)}><Select value={form.hour} onChange={(e) => setForm({ ...form, hour: Number(e.target.value) })}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</Select></Field>
             {form.cadence === "weekly" ? <Field label="Weekday"><Select value={form.weekday} onChange={(e) => setForm({ ...form, weekday: Number(e.target.value) })}>{WEEKDAYS.map((d, i) => <option key={d} value={i}>{d}</option>)}</Select></Field> : null}
             {form.cadence === "monthly" ? <Field label="Day of month" hint="1 to 28"><Input type="number" min={1} max={28} value={form.day_of_month} onChange={(e) => setForm({ ...form, day_of_month: Math.min(28, Math.max(1, Number(e.target.value))) })} /></Field> : null}
             <Field label="Channel"><Select value={form.channel} onChange={(e) => setForm({ ...form, channel: e.target.value as Form["channel"] })}><option value="whatsapp">WhatsApp</option><option value="email">Email</option><option value="both">Both</option></Select></Field>

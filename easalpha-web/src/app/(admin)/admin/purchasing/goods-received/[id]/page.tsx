@@ -8,11 +8,11 @@ import { api, errorMessage } from "@/lib/api";
 import type { GoodsReceipt } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime } from "@/lib/dates";
-import { formatBaseQty } from "@/lib/units";
 import { PageHeader } from "@/components/admin/page";
 import { useApproval } from "@/components/approval";
 import { sectionName, useSections } from "@/components/admin/stock";
-import { postedStatusVariant } from "@/components/admin/purchasing";
+import { postedStatusVariant, RecordNotShown } from "@/components/admin/purchasing";
+import { lineBaseQty } from "@/components/admin/purchasing-helpers";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyRow, Field, Input, KeyValue, Loading, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { toast } from "@/store/toast";
 
@@ -28,6 +28,8 @@ export default function GoodsReceiptPage() {
   const [reason, setReason] = useState("");
   const [cancelling, setCancelling] = useState(false);
   const g = receipt.data;
+  // A receipt that did not load says why (another branch's receipt, or one that is gone); the spinner stayed for good before.
+  if (!g && receipt.isError) return <RecordNotShown error={receipt.error} what="goods receipt" backHref="/admin/purchasing/goods-received" backLabel="Back to goods received" onRetry={() => receipt.refetch()} />;
   if (receipt.isLoading || !g) return <Loading />;
   const cancel = async () => {
     setCancelling(true);
@@ -74,7 +76,7 @@ export default function GoodsReceiptPage() {
                 <TR key={l.id}>
                   <TD><Link href={`/admin/inventory/items/${l.stock_item_id}`} className="font-medium text-primary hover:underline">{l.item_name}</Link></TD>
                   <TD right>{Number(l.quantity).toLocaleString("en-US", { maximumFractionDigits: 3 })} {l.unit_code}</TD>
-                  <TD right className="text-fg-secondary">{formatBaseQty(l.base_quantity, l.unit_code === "kg" ? "g" : l.unit_code === "l" ? "ml" : l.unit_code)}</TD>
+                  <TD right className="text-fg-secondary">{lineBaseQty(l)}</TD>
                   <TD right className="text-fg-secondary">{formatMoney(l.unit_cost_minor)} / {l.unit_code}</TD>
                   <TD right className="font-medium">{formatMoney(l.line_total_minor)}</TD>
                   <TD className="text-fg-secondary">{[l.batch_no, l.expires_on ? `exp ${formatDate(l.expires_on)}` : null].filter(Boolean).join(" · ") || "-"}</TD>

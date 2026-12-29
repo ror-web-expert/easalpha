@@ -181,16 +181,14 @@ module Api
       end
 
       def destroy_plan
-        plan = MealPlan.where(branch_id: current_branch.id).find(params[:id])
-        raise Api::Errors::Conflict.new("canteen.plan_in_use", "Meals were already claimed from this plan") if plan.claims.live.exists?
-        plan.destroy!
+        Canteen::Plans.destroy!(MealPlan.where(branch_id: current_branch.id).find(params[:id]))
         head :no_content
       end
 
       # POST /canteen/plans/copy { from, to }
       def copy_plans
-        copied = Canteen::Plans.copy!(branch: current_branch, from: Date.parse(params.require(:from).to_s), to: Date.parse(params.require(:to).to_s), actor: current_membership)
-        render json: { copied: copied }
+        # { copied:, left_out: } - left_out names the dishes no longer on sale that the copy dropped
+        render json: Canteen::Plans.copy!(branch: current_branch, from: Date.parse(params.require(:from).to_s), to: Date.parse(params.require(:to).to_s), actor: current_membership)
       end
 
       # ---- reports ----

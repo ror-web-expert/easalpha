@@ -80,7 +80,10 @@ module Api
       end
 
       def reorder
-        Array(params.require(:ids)).each_with_index { |id, i| Product.where(id: id).update_all(sort_order: i) }
+        # updated_at too: the change feed sends a till only the rows changed since its cursor (Sync::Changes), so a new
+        # order written without it never reached a paired till (29 Dec 2026 review, sync-offline-till-5).
+        now = Time.current
+        Array(params.require(:ids)).each_with_index { |id, i| Product.where(id: id).update_all(sort_order: i, updated_at: now) }
         head :no_content
       end
 
@@ -215,6 +218,10 @@ module Api
             product.product_modifier_groups.create!(modifier_group: ModifierGroup.active.find(gid), sort_order: i)
           end
         end
+        # The change feed picks a product by its own updated_at (Sync::Changes). The form sends the product's fields as
+        # they were, so a size's new price, an order-type price or a modifier group changed only those rows, and no
+        # paired till ever got it (29 Dec 2026 review, sync-offline-till-5).
+        product.touch if %i[variants prices modifier_group_ids].any? { |k| params[k].is_a?(Array) }
       end
 
       # barcodes: [{ code, variant_id? | variant_name?, quantity? }] replaces the product's codes. A new size is named

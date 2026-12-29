@@ -3,8 +3,14 @@ module Reports
   module Branches
     module_function
 
-    def compare(from:, to:)
-      rows = Branch.active.order(is_main: :desc, name: :asc).map do |b|
+    # member: whose report this is. A member limited to some branches is shown those branches alone, and the totals
+    # and shares are of the branches shown (a total of the whole business would give the others away by subtraction).
+    # 29 Dec 2026 review: every branch was listed to a manager limited to one, with the other branches' revenue,
+    # expenses, cost of goods, gross profit and khata, while the API refused that manager those branches' own reports.
+    def compare(from:, to:, member: nil)
+      branches = Branch.active.order(is_main: :desc, name: :asc).to_a
+      branches.select! { |b| member.branch_allowed?(b.id) } if member
+      rows = branches.map do |b|
         # Revenue by the one rule (Reports::Revenue); gross profit is the income the profit and loss shows (net of tax
         # and tips) less the cost of goods.
         period = Revenue.period(branch: b, from: from, to: to)

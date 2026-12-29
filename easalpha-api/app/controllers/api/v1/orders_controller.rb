@@ -1,6 +1,8 @@
 module Api
   module V1
     class OrdersController < BaseController
+      include OrderBranchGuard # an order is loaded with find_order!, which refuses one of a branch the member does not work at
+
       before_action :authenticate!
       before_action :read_only_guard!, except: %i[index show summary]
 
@@ -69,19 +71,23 @@ module Api
         require_permission!("COMPLETE_ORDER", "orders.create")
         day = params[:business_day].presence || current_branch.business_day_for(Time.current)
         scope = Order.open.where(branch_id: current_branch.id, business_day: day).where.not(status: %w[draft held])
-        done, skipped, overpaid = 0, 0, 0
+        done, skipped, overpaid, empty, discount = 0, 0, 0, 0, 0
         scope.find_each do |o|
-          if o.paid_minor > o.total_minor
+          if Orders::Transitions.overpaid_minor(o).positive?
             overpaid += 1 # its excess is refunded first (order.overpaid), so it waits rather than stopping the rest
-          elsif o.payment_status == "paid" || o.total_minor.zero?
-            Orders::Transitions.close!(o, actor: current_membership, device: current_device)
-            done += 1
-          else
+          elsif o.active_items.empty?
+            empty += 1 # every item was taken off: it is voided, not completed (order.empty), and must not stop the rest
+          elsif !(o.payment_status == "paid" || o.total_minor.zero?)
             skipped += 1
+          elsif Orders::DiscountLimit.pin_needed?(o, current_membership)
+            discount += 1 # its discounts are above the limit with no manager behind them: completed alone, with a PIN
+          else
+            Orders::Transitions.close!(o, actor: current_membership, device: current_device, approvals: {})
+            done += 1
           end
         end
-        audit!("bulk_update", table_name: "orders", after: { business_day: day, completed: done, skipped_unpaid: skipped, skipped_overpaid: overpaid })
-        render json: { completed: done, skipped_unpaid: skipped, skipped_overpaid: overpaid, business_day: day }
+        audit!("bulk_update", table_name: "orders", after: { business_day: day, completed: done, skipped_unpaid: skipped, skipped_overpaid: overpaid, skipped_empty: empty, skipped_discount: discount })
+        render json: { completed: done, skipped_unpaid: skipped, skipped_overpaid: overpaid, skipped_empty: empty, skipped_discount: discount, business_day: day }
       end
 
       # POST /orders/sync_complimentary  SPEC Sync Complimentary: complimentary orders left with a due amount are settled at zero
@@ -101,7 +107,7 @@ module Api
       # POST /orders/:id/reopen  approver_pin?, approval_codes?  SPEC reopen flow
       def reopen
         require_permission!("REOPEN_ORDER", "orders.refund", "orders.create")
-        order = Order.find(params[:id])
+        order = find_order!(params[:id])
         day_lock_guard!(order.business_day)
         # A till user who may not reopen asks a manager, whose PIN approves REOPEN_ORDER as the dialog names it (QA T11:
         # the cashier was refused outright, PIN or not).
@@ -114,19 +120,23 @@ module Api
       # POST /orders/:id/complete  SPEC COMPLETE_ORDER; unpaid completes only through Direct Unpaid Orders
       def complete
         require_permission!("COMPLETE_ORDER", "orders.create")
-        order = Order.includes(:items).find(params[:id])
+        order = find_order!(params[:id], Order.includes(:items))
         raise Api::Errors::Conflict.new("order.status", "Order is #{order.status}") unless order.open? && order.sent?
         allow_unpaid = current_business.setting("pos.order_behavior.direct_unpaid_orders") && (current_membership.staff_type == "admin" || current_membership.can?("PLACE_UNPAID_DIRECT"))
-        order = Orders::Transitions.close!(order, actor: current_membership, device: current_device, allow_unpaid: allow_unpaid)
+        # A manager's PIN may come with the request: an order completed with nothing more to pay is asked for one
+        # when its discounts are above the limit with nobody behind them (Orders::DiscountLimit.settle!).
+        order = Orders::Transitions.close!(order, actor: current_membership, device: current_device, allow_unpaid: allow_unpaid, approvals: collect_approvals)
         render json: OrderSerializers.full(order.reload)
       end
 
       # GET /orders/:id/cost_analysis  SPEC Cost Analysis tab: revenue, COGS, profit and margin, itemised by ingredient
       def cost_analysis
         require_permission!("reports.view_all", "reports.view_branch", "finance.view", "ORDERS")
-        order = Order.includes(:items).find(params[:id])
+        order = find_order!(params[:id], Order.includes(:items))
         entries = StockLedgerEntry.where(ref_table: "orders", ref_id: order.id, reversed_by_entry_id: nil, reverses_entry_id: nil).includes(stock_item: :base_unit)
-        ingredients = entries.map { |e| { item: e.stock_item.name, quantity: e.quantity.abs.to_s("F"), unit: e.stock_item.base_unit.code, cost_minor: (e.quantity.abs * e.unit_cost_minor.to_i).round, line_id: e.ref_line_id, kind: e.kind } }
+        # The value the ledger row holds. Worked out again from the unit cost cut to a whole paisa, an onion at 9.5 paisa
+        # a gram was costed at 9, and an item under a paisa a gram at nothing (29 Dec 2026 review, recipes-costing-server-6).
+        ingredients = entries.map { |e| { item: e.stock_item.name, quantity: e.quantity.abs.to_s("F"), unit: e.stock_item.base_unit.code, cost_minor: e.value_minor.abs, line_id: e.ref_line_id, kind: e.kind } }
         cogs = ingredients.sum { |i| i[:cost_minor] }
         cogs = order.active_items.sum { |i| i.recipe_cost_minor_snapshot.to_i } if cogs.zero?
         labour = defined?(Overhead) && Overhead.respond_to?(:per_order_minor) ? Overhead.per_order_minor(current_branch, order.business_day) : 0
@@ -163,7 +173,7 @@ module Api
       end
 
       def show
-        order = Order.includes(items: :modifiers).find(params[:id])
+        order = find_order!(params[:id], Order.includes(items: :modifiers))
         render json: OrderSerializers.full(order)
       end
 
@@ -172,6 +182,7 @@ module Api
       def create
         require_permission!("orders.create")
         if params[:id].present? && (existing = Order.find_by(id: params[:id]))
+          guard_order_branch!(existing)
           # A repeated create answers with the order it made; a finished one is not that (refuse_closed!).
           refuse_closed!(existing)
           return render json: OrderSerializers.full(existing), status: :ok
@@ -200,7 +211,7 @@ module Api
       # POST /orders/:id/tax_choice { tax_rate_id } or { none: true }  (SPEC: No Tax / 16% choice on a linked account)
       def tax_choice
         require_permission!("orders.create")
-        order = Order.includes(:items).find(params[:id])
+        order = find_order!(params[:id], Order.includes(:items))
         refuse_closed!(order)
         if ActiveModel::Type::Boolean.new.cast(params[:none])
           Orders::Builder.apply_tax_choice!(order, none: true)
@@ -213,7 +224,7 @@ module Api
       # PATCH /orders/:id  same payload as create (lines replace the current lines; omit lines to leave them)
       def update
         require_permission!("orders.create")
-        order = Order.includes(items: :modifiers).find(params[:id])
+        order = find_order!(params[:id], Order.includes(items: :modifiers))
         refuse_closed!(order)
         approvals = collect_approvals
         require_order_update_pin!(order) if order.reopened?
@@ -238,35 +249,35 @@ module Api
 
       def place
         require_permission!("orders.create")
-        order = Order.find(params[:id])
+        order = find_order!(params[:id])
         Orders::Transitions.place!(order, actor: current_membership, device: current_device)
         render json: OrderSerializers.full(order.reload)
       end
 
       def hold
         require_permission!("orders.create")
-        render json: OrderSerializers.full(Orders::Transitions.hold!(Order.find(params[:id]), actor: current_membership, device: current_device))
+        render json: OrderSerializers.full(Orders::Transitions.hold!(find_order!(params[:id]), actor: current_membership, device: current_device))
       end
 
       def resume
         require_permission!("orders.create")
-        render json: OrderSerializers.full(Orders::Transitions.resume!(Order.find(params[:id]), actor: current_membership, device: current_device))
+        render json: OrderSerializers.full(Orders::Transitions.resume!(find_order!(params[:id]), actor: current_membership, device: current_device))
       end
 
       def serve
         require_permission!("orders.create")
-        render json: OrderSerializers.full(Orders::Transitions.serve!(Order.find(params[:id]), actor: current_membership, device: current_device))
+        render json: OrderSerializers.full(Orders::Transitions.serve!(find_order!(params[:id]), actor: current_membership, device: current_device))
       end
 
       def close
         require_permission!("orders.create")
-        render json: OrderSerializers.full(Orders::Transitions.close!(Order.find(params[:id]), actor: current_membership, device: current_device))
+        render json: OrderSerializers.full(Orders::Transitions.close!(find_order!(params[:id]), actor: current_membership, device: current_device, approvals: collect_approvals))
       end
 
       # POST /orders/:id/void  reason, approver_pin
       def void
         require_permission!("orders.create")
-        order = Order.find(params[:id])
+        order = find_order!(params[:id])
         reason = params.require(:reason).to_s.strip
         raise Api::Errors::BadRequest.new("void.reason_required", "A reason is required") if reason.blank?
         approver = require_approval!("orders.void")
@@ -277,7 +288,7 @@ module Api
       # POST /orders/:id/discounts  kind (percent|fixed; promotion with coupon_code), value, reason, order_item_id?, coupon_code?, voucher_code?, approver_pin?
       def add_discount
         require_permission!("orders.create", "discounts.apply")
-        order = Order.includes(items: :modifiers).find(params[:id])
+        order = find_order!(params[:id], Order.includes(items: :modifiers))
         raise Api::Errors::Conflict.new("order.not_editable", "This order can no longer be changed") unless order.editable?
         day_lock_guard!(order.business_day) # an open order left on a day locked by force changes no more, as in Builder#update!
         # The owner can switch discounts off for the tills (Settings, Point of Sale, Payment Screen). Loyalty points and the
@@ -311,18 +322,28 @@ module Api
         unless promotion || %w[percent fixed].include?(kind)
           raise Api::Errors::Unprocessable.new("discount.kind", "A discount given by hand is a percent or an amount. Coupons, vouchers and loyalty points are applied with their own codes.")
         end
-        approver = nil
+        approver = limit = nil
         if kind != "promotion" && kind != "fixed" || promotion.nil?
           limit = current_membership.limit_for("discounts.apply")
           over = kind == "percent" ? (limit && value > limit) : (limit && order.subtotal_minor.positive? && (value * 100 * 100 / order.subtotal_minor) > limit)
           approver = require_approval!("discounts.above_limit") if over || !current_membership.can?("discounts.apply")
         end
         raise Api::Errors::BadRequest.new("discount.reason_required", "A reason is required") if promotion.nil? && current_business.setting("discount_requires_reason") && params[:reason].blank?
-        # A coupon's own targets choose its lines, never a line the request names.
-        d = order.discounts.create!(kind: kind, value: value, reason: params[:reason].presence || promotion&.name, order_item_id: promotion ? nil : params[:order_item_id].presence, promotion_id: promotion&.id,
-                                    applied_by_membership_id: current_membership.id, approved_by_membership_id: approver && approver != current_membership ? approver.id : nil)
-        Orders::Pricing.recalculate!(order.reload)
-        Orders::Pricing.save_all!(order)
+        d = nil
+        Order.transaction do
+          # A coupon's own targets choose its lines, never a line the request names.
+          d = order.discounts.create!(kind: kind, value: value, reason: params[:reason].presence || promotion&.name, order_item_id: promotion ? nil : params[:order_item_id].presence, promotion_id: promotion&.id,
+                                      applied_by_membership_id: current_membership.id, approved_by_membership_id: approver && approver != current_membership ? approver.id : nil)
+          Orders::Pricing.recalculate!(order.reload)
+          # The limit is for everything given by hand on the order together (Orders::DiscountLimit): weighed against
+          # this discount alone, eight of 10 percent made 57 percent with no PIN. Refused, nothing of it is kept.
+          if promotion.nil? && approver.nil? && Orders::DiscountLimit.over?(order, limit)
+            approver = require_approval!("discounts.above_limit")
+            order.discounts.find { |x| x.id == d.id }&.approved_by_membership_id = approver.id unless approver == current_membership
+          end
+          Orders::Pricing.save_all!(order)
+        end
+        d.reload
         promotion&.increment!(:units_sold)
         audit!("discount", record: order, before: before, after: { kind: kind, value: value.to_f, amount_minor: d.amount_minor, reason: d.reason, discount_minor: order.discount_minor, total_minor: order.total_minor }, approved_by: approver&.user)
         render json: OrderSerializers.full(order.reload)
@@ -331,7 +352,7 @@ module Api
       # DELETE /orders/:id/discounts/:discount_id  approver_pin?, approval_codes?
       def remove_discount
         require_permission!("orders.create")
-        order = Order.find(params[:id])
+        order = find_order!(params[:id])
         approver = before = nil
         points = 0
         Order.transaction do

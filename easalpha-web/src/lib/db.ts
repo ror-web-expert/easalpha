@@ -37,6 +37,8 @@ export interface LocalOrder {
   tip_minor: number;
   total_minor: number;
   paid_minor: number;
+  /** Part refunds made while the order was completed (the server's figure): the order holds paid_minor less this. */
+  settled_refunds_minor?: number;
   payments: LocalPayment[];
   /** "cash:4500,khata:2000" from the server: how the order was paid, for the refund's default method. */
   payment_method_summary?: string | null;
@@ -94,6 +96,8 @@ export interface QueueItem {
   attempts: number;
   next_at: number;
   last_error: string | null;
+  /** How many pushes carrying this row the server answered with an error, as against a network failure (sync.ts planBatch). */
+  server_errors?: number;
   status: "pending" | "sending";
   /** When the push carrying this row started; a row still "sending" long after that never came back (recoverStuck). */
   sending_at?: number;

@@ -49,9 +49,22 @@ module Customers
     def unpaid(ids, after:)
       owed = Customers::Ledger.balances(ids, before: after + 1)
       paid = Customers::Ledger.account_payments(ids).where(direction: "received").where("customer_payments.business_day > ?", after).group(:customer_id).sum(:amount_minor)
-      refunded = Customers::Ledger.khata_refunds(ids).where("refunds.business_day > ?", after).group("orders.customer_id").sum("refunds.amount_minor")
-      written_off = Customers::Ledger.account_adjustments(ids).where("customer_adjustments.amount_minor < 0").where("customer_adjustments.effective_on > ?", after).group(:customer_id).sum(:amount_minor)
+      # By the account the refund went to, as the ledger files it. 29 Dec 2026 review: grouped by the order's customer,
+      # a split-bill share refunded to the sharer's account never settled the sharer's bill.
+      refunded = Customers::Ledger.khata_refunds(ids).where("refunds.business_day > ?", after).group(Arel.sql(Customers::Ledger::REFUND_CUSTOMER)).sum("refunds.amount_minor")
+      written_off = credits_after(ids, after).group(:customer_id).sum(:amount_minor)
       ids.index_with { |id| owed[id].to_i - paid[id].to_i - refunded[id].to_i + written_off[id].to_i }
+    end
+
+    # The corrections dated after a period that take money off an account and stand. 29 Dec 2026 review: an entry made
+    # by mistake after the bill and then reversed counted as settling it, and lifted the hold on a bill nobody had
+    # paid. A credit that was reversed is left out. So is the reversal of a debit that was itself dated after the
+    # period: that debit was never part of the bill, so taking it back pays nothing of it. The reversal of a debit
+    # that was on the bill still counts, since it takes that debit off the bill.
+    def credits_after(ids, after)
+      credits = Customers::Ledger.account_adjustments(ids).where("customer_adjustments.amount_minor < 0").where("customer_adjustments.effective_on > ?", after)
+      credits = credits.where.not(id: CustomerAdjustment.where.not(reverses_id: nil).select(:reverses_id))
+      credits.where(reverses_id: nil).or(credits.where(reverses_id: CustomerAdjustment.where(effective_on: ..after).select(:id)))
     end
 
     # The smallest amount bills chase (khata.monthly_bills.min_balance, in rupees, at least one): less is not billed,

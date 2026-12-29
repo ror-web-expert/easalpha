@@ -22,7 +22,7 @@ module Stock
         end
         cost = unit_cost.nil? ? item.avg_cost_minor_per_base : BigDecimal(unit_cost.to_s)
         repriced = quantity.positive? && unit_cost
-        item.update_columns(avg_cost_minor_per_base: weighted_average(item, before, cost, quantity)) if repriced
+        item.update_columns(avg_cost_minor_per_base: weighted_average(item, before, cost, quantity, kind: kind, reverses: reverses)) if repriced
         value = (quantity * cost).round
         entry = StockLedgerEntry.create!(
           branch_id: section.branch_id, stock_section: section, stock_item: item, kind: kind, quantity: quantity,
@@ -40,11 +40,42 @@ module Stock
       end
     end
 
-    def weighted_average(item, on_hand, cost, quantity)
+    # With nothing on hand (zero or short) there is no stock to blend with, so a receipt's own cost becomes the average.
+    # A sale return is not a receipt: it comes back at the cost its sale went out at, which says nothing of what the
+    # item costs now. 29 Dec 2026 review (stock-server-5): with nothing on hand a refund set the average to that old
+    # cost, and to 0 for a sale made before the first receipt, so every later sale cost nothing until the next
+    # receipt. The average stands; the return row still carries its own cost, which is what undoes the cost of goods.
+    # A return that names the sale row it undoes (every one Deduction writes) is worked out in returned_average.
+    def weighted_average(item, on_hand, cost, quantity, kind: nil, reverses: nil)
       total_qty = StockLevel.where(stock_item_id: item.id).sum(:quantity)
+      return returned_average(item, total_qty, cost, quantity, reverses) if kind == "sale_return" && reverses
       total_qty = 0 if total_qty.negative?
-      return cost if total_qty.zero?
+      return kind == "sale_return" ? item.avg_cost_minor_per_base : cost if total_qty.zero?
       ((total_qty * item.avg_cost_minor_per_base) + (quantity * cost)) / (total_qty + quantity)
+    end
+
+    # The average after a sale row comes back whole. held is the item's stock in every section before the return.
+    #
+    # 29 Dec 2026 check (stock-server-5): looking only at "nothing on hand at the moment of the return" was not enough.
+    # 3 buns sold before the first receipt (cost 0), then 4 received at Rs 100: 1 on hand, and the refund blended the 3
+    # in at cost 0, so 4 buns stood at Rs 25 each, Rs 100 of stock against Rs 400 in the Inventory account. What
+    # matters is how the units went out, not what is on hand when they come back:
+    # - units the sale took from the shelf come back at the cost they went out at and are blended in, as before;
+    # - units it sold short (the item was at or below zero in every section together) had no cost of their own. The
+    #   receipt that covered them has since set the average, so they come back at that average and leave it alone;
+    # - units that only cancel what the item is still short of put nothing on the shelf and are not counted.
+    # So after a full refund the stock is worth what its receipts cost, which is what the Inventory account holds.
+    # "Short" is judged on the item's stock in every section, as the average is: a Kitchen below zero while the
+    # Warehouse holds the item sold at a true cost. The ledger keeps no item total, so the total right after the sale
+    # is today's less everything that moved since (one sum over the item's later rows).
+    def returned_average(item, held, cost, quantity, sale)
+      avg = item.avg_cost_minor_per_base
+      return avg unless (held + quantity).positive? # still nothing on the shelf: the average stands
+      since = StockLedgerEntry.where(stock_item_id: item.id).where("occurred_at >= :at AND (occurred_at > :at OR created_at > :made)", at: sale.occurred_at, made: sale.created_at).sum(:quantity)
+      short = (since - held).clamp(0, quantity) # the item's total right after the sale was held - since
+      owed = (-held).clamp(0, short)
+      on_shelf = [ held, 0 ].max
+      (((on_shelf + short - owed) * avg) + ((quantity - short) * cost)) / (on_shelf + quantity - owed)
     end
 
     # Inserts a reversing row for an entry and links the two, then takes the undone entry out of the item's average.

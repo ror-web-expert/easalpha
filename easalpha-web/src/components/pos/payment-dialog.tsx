@@ -121,8 +121,10 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
   // A new amount due (a split taken, a coupon, a tip, the server's figure) puts the amount back on it; a typed tender stays.
   useEffect(() => { setDraft((d) => (d.amount === null ? d : { ...d, amount: null })); }, [remaining]);
   // A customer that came with a saved order (a table, a resumed or reopened order) has no account figures on the cart;
-  // fetch them once Khata is picked, so the account line can say what they owe and their limit.
-  const accountId = draft.method?.kind === "khata" && cart.customer && cart.customer.balance_minor === undefined ? cart.customer.id : null;
+  // fetch them once Khata is picked, so the account line can say what they owe and their limit. A customer with a
+  // balance but no known limit is fetched too (29 Dec 2026 review: a pick from the till's recent list carried none,
+  // so the line showed no limit and gave no warning).
+  const accountId = draft.method?.kind === "khata" && cart.customer && (cart.customer.balance_minor === undefined || cart.customer.credit_limit_minor === undefined) ? cart.customer.id : null;
   const onCustomerRef = useRef(onCustomer);
   onCustomerRef.current = onCustomer;
   useEffect(() => {

@@ -164,7 +164,7 @@ module Orders
     end
 
     def void!(order, reason:, actor:, approver:, device: nil)
-      stock_action = nil
+      stock_action = active = nil
       Order.transaction do
         # Row lock first: a second void of the same order (another till, a request sent again, the sync queue) waits
         # here, then finds it voided and is refused, so the vouchers, coupon uses and points it took go back once.
@@ -173,6 +173,10 @@ module Orders
         raise Api::Errors::Conflict.new("order.paid", "A paid order is refunded, not voided") if order.status.in?(%w[paid closed]) || (order.paid_minor.positive? && Payments::Refunder.held_minor(order).positive?)
         raise Api::Errors::Conflict.new("order.status", "Order is already #{order.status}") if order.status.in?(%w[voided refunded])
         raise Api::Errors::Conflict.new("day.locked", "#{order.business_day} is locked. A manager must reopen it first.") if order.business_day && DayClose.locked?(order.branch_id, order.business_day)
+        # Cash a rider collected on a delivered order is still to hand in: a void would drop it (29 Dec 2026 review).
+        # Asked whatever the order's type is now: the type can be changed after the delivery, and the delivery and
+        # its cash stay (29 Dec 2026 check); an order with no delivery passes.
+        Riders::Float.refuse_void_with_cash_out!(order)
         stock_action = order.sent? ? (order.status.in?(%w[ready served dispatched]) ? "waste" : "returned") : "none"
         Void.create!(order: order, reason: reason, stock_action: stock_action, amount_minor: order.total_minor, by_membership_id: actor&.id, approved_by_membership_id: approver&.id, voided_at: Time.current)
         order.voided_at = Time.current
@@ -193,6 +197,10 @@ module Orders
         else
           Stock::Deduction.waste!(order, reason: "void after cooking: #{reason}")
         end
+      elsif stock_action == "waste" && !Stock::Deduction.moved?(order)
+        # Cooked and thrown away before the order ever took stock (stock is taken at completion): what the lines'
+        # recipes use leaves stock as waste, so the void's "waste" is true (29 Dec 2026 review; docs/FLOWS.md 2.10, 6.6).
+        Stock::VoidWaste.record!(order, active, actor: actor, reason: reason)
       end
       Deliveries::Manager.failed_by_void!(order)
       Alerts.big_void(order, reason: reason, approver: approver)
@@ -211,6 +219,7 @@ module Orders
     end
 
     def mark_paid!(order, actor:, device: nil)
+      return_unused!(order)
       order.paid_at ||= Time.current
       number!(order)
       order.completed_by_membership_id = actor&.id
@@ -225,39 +234,106 @@ module Orders
       order
     end
 
+    # What a discount took from the customer and gives nothing for goes back when the sale is settled: paid in full
+    # (mark_paid!) or completed (close!). A voucher's minimum spend and the points cap hold on every recalculation
+    # (Pricing), so an order cut after the discount went on left a one-use voucher spent on a discount of Rs 0, and
+    # 900 points taken for Rs 450 off, with nothing on the till to say so: it hides a discount that gives nothing
+    # (29 Dec 2026 check, orders-payments-server-4). Nothing moves before that, so an order that grows again keeps
+    # its discount. A voucher that gave part of its value was used. The totals do not change: the amounts stand.
+    def return_unused!(order)
+      order.discounts.to_a.each do |d|
+        if d.kind == "voucher" && d.amount_minor.zero?
+          Marketing::Vouchers.release!(d)
+          AuditLog.record(action: "discount", record: order, after: { voucher_returned: d.reason, why: "it gave nothing on this order" })
+          order.discounts.destroy(d)
+        elsif Pricing.points_row?(d) && Loyalty.return_unused!(d)
+          order.discounts.destroy(d)
+        end
+      end
+    end
+
     # Completing (SPEC COMPLETE_ORDER). An unpaid order completes only through Direct Unpaid Orders; a reopened order
     # always goes back through the payment screen, so it must be paid again first.
-    def close!(order, actor:, device: nil, allow_unpaid: false)
+    # approvals: the manager approvals that came with a till's request or queued record ({ permission => member }).
+    # Given, even empty, an order that never went through the payment screen as it stands is completed only when its
+    # manual discounts are inside the limit or somebody stands behind them (DiscountLimit.settle!); a system step
+    # (a kiosk meal, a khata charge) passes none.
+    def close!(order, actor:, device: nil, allow_unpaid: false, approvals: nil)
       paid = order.payment_status == "paid" || order.total_minor.zero?
       raise Api::Errors::Conflict.new("order.unpaid", "Order must be paid before closing") unless paid || (allow_unpaid && !order.reopened_since_payment?)
+      # Completed unpaid while a rider still holds its cash, the order could take no payment any more and the cash
+      # left what the rider hands in, as with a void (29 Dec 2026 check): the rider is settled or the payment taken first.
+      Riders::Float.refuse_unpaid_complete_with_cash_out!(order) unless paid
+      # With every item taken off nothing was sold: the order is voided, with a reason and its record, not completed at
+      # Rs 0 with a receipt number (29 Dec 2026 review, orders-payments-server-2).
+      raise Api::Errors::Conflict.new("order.empty", "#{order.label} has no items left. Void it with a reason instead of completing it.") if order.active_items.empty?
       refuse_overpaid!(order)
       was_completed = order.completed?
-      order.closed_at = Time.current
-      order.completed_by_membership_id = actor&.id
-      order.unpaid_direct = true unless paid
-      # Settled without a payment (a staff meal, a zero total): it still gets its receipt number and paid time, so the
-      # receipt is a RECEIPT with its barcode and the hourly sales find it (review orders-money#6, QA T13).
-      if paid
-        order.paid_at ||= Time.current
-        number!(order)
+      now = Time.current
+      Order.transaction do
+        # Completed with nothing more to pay, the order passes no payment screen, where the discount limit is asked
+        # once more: a fixed discount that became the whole bill was completed at Rs 0 with no PIN (29 Dec 2026 check).
+        # A paid order was asked when its money was taken, and has not changed since.
+        DiscountLimit.settle!(order, actor: actor, approver: approvals[DiscountLimit::ABOVE]) if approvals && order.status != "paid"
+        return_unused!(order)
+        # Paid in full by its payments without ever passing Payments::Processor#finalize_paid!: the total fell to what
+        # a part payment had already covered (a line taken off, a discount), and no further payment can be taken, so
+        # the till completes it here. It is counted once: the claim on paid_at is one statement, so a second complete
+        # of the same order (another till, a request sent again) finds it taken.
+        first_paid = order.payment_status == "paid" && order.paid_minor.positive? && order.paid_at.nil? &&
+                     Order.where(id: order.id, paid_at: nil).update_all(paid_at: now) == 1
+        order.closed_at = now
+        order.completed_by_membership_id = actor&.id
+        order.unpaid_direct = true unless paid
+        # Settled without a payment (a staff meal, a zero total): it still gets its receipt number and paid time, so the
+        # receipt is a RECEIPT with its barcode and the hourly sales find it (review orders-money#6, QA T13).
+        if paid
+          order.paid_at ||= now
+          number!(order)
+        end
+        counter_served!(order) # a free canteen meal is completed at the counter without a payment
+        change!(order, "closed", actor: actor, device: device)
+        Story.record!(order, "completed", actor: actor, device: device, amount_after: order.total_minor, note: paid ? nil : "placed unpaid") unless was_completed
+        first_paid!(order) if first_paid
       end
-      counter_served!(order) # a free canteen meal is completed at the counter without a payment
-      change!(order, "closed", actor: actor, device: device)
-      Story.record!(order, "completed", actor: actor, device: device, amount_after: order.total_minor, note: paid ? nil : "placed unpaid") unless was_completed
       deduct_on_completion!(order, actor: actor)
       order.dining_table&.release! if order.table_id
       Realtime.order_changed(order)
       order
     end
 
+    # What an order gets the first time its payments cover it, besides its number and status (docs/FLOWS.md 5): it
+    # counts in the customer's orders and spend (as Payments::Processor#update_customer_stats! counts an order paid at
+    # the payment screen), earns its loyalty points and is queued as a tax invoice. close! gave none of them, so a
+    # sale completed that way was never reported to the tax authority, and a later refund took off a spend that had
+    # never been added (29 Dec 2026 review, orders-payments-server-5).
+    def first_paid!(order)
+      if order.customer_id
+        now = Time.current
+        Customer.where(id: order.customer_id).update_all([ "orders_count = orders_count + 1, net_spent_minor = net_spent_minor + ?, last_order_at = ?, updated_at = ?", order.total_minor, now, now ])
+      end
+      Loyalty.earn!(order)
+      Tax::Invoicer.enqueue_for(order)
+    end
+
     # More was taken than the order now costs (a reopened order whose total fell): completed like this, the difference
     # would stay in the takings with nothing recorded against it. It is refunded first; the open order takes that refund.
     def refuse_overpaid!(order)
-      excess = order.paid_minor - order.total_minor
+      excess = overpaid_minor(order)
       return unless excess.positive?
       rs = ->(minor) { "Rs #{Customers::Notify.rupees(minor)}" }
-      raise Api::Errors::Conflict.new("order.overpaid", "#{order.label} was paid #{rs.(order.paid_minor)} against a total of #{rs.(order.total_minor)}. Refund #{rs.(excess)} before completing it.",
-                                      details: { refund_minor: excess, paid_minor: order.paid_minor, total_minor: order.total_minor })
+      counted = order.total_minor + excess
+      raise Api::Errors::Conflict.new("order.overpaid", "#{order.label} was paid #{rs.(counted)} against a total of #{rs.(order.total_minor)}. Refund #{rs.(excess)} before completing it.",
+                                      details: { refund_minor: excess, paid_minor: counted, total_minor: order.total_minor })
+    end
+
+    # What an order holds above its total. Measured by the money it still holds (captured less refunded), not by
+    # paid_minor alone: a part refund on a completed order leaves paid_minor as it was (Payments::Refunder), so a
+    # reopened order whose refunded line was then taken off read as overpaid by money already given back, and the
+    # same amount had to be refunded a second time before it could be completed (29 Dec 2026 review, ledger-server-2).
+    def overpaid_minor(order)
+      return 0 unless order.paid_minor > order.total_minor
+      [ [ order.paid_minor, Payments::Refunder.held_minor(order) ].min - order.total_minor, 0 ].max
     end
 
     # SPEC reopen: a completed order comes back for editing. It stays open (served, a delivery too: its ride is over,

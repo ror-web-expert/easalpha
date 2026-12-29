@@ -32,11 +32,13 @@ RSpec.describe "Safety net, deduction health and balance rebuild", type: :reques
   it "re-deducts a completed order whose deduction was lost, dated to the sale day, and never twice" do
     buns = seed!
     api_post "/api/v1/recipes", { product_id: m[:burger].id, name: "Burger", lines: [ { stock_item_id: buns.id, quantity: 1 } ] }, headers: headers
-    # A lost deduction: the order completes while deduction is off, then the setting comes back on.
-    api_patch "/api/v1/inventory_settings", { deduct_stock_on_sale: false }, headers: headers
+    # A lost deduction: the stock ledger is out of reach while the order completes. (Until the 29 Dec 2026 review this
+    # example switched deduction off for the sale and on again; an order sold with the switch off is not a lost
+    # deduction and the net now leaves it alone, see spec/services/stock/safety_net_switched_off_spec.rb.)
+    allow(Stock::Ledger).to receive(:apply!).and_raise(StandardError, "database away")
     o = paid_order
+    allow(Stock::Ledger).to receive(:apply!).and_call_original
     expect(level(buns)).to eq(100)
-    api_patch "/api/v1/inventory_settings", { deduct_stock_on_sale: true }, headers: headers
     within(biz) { Order.find(o[:id]).update_columns(stock_deducted_at: nil, business_day: today_for(biz) - 2) }
     get "/api/v1/stock/deduction_health", headers: headers
     expect(json[:buckets][:pending]).to eq(1)

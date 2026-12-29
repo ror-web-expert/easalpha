@@ -17,7 +17,10 @@ class TaxRate < ApplicationRecord
     (own if own&.active) || active.find_by(is_default: true)
   end
 
-  after_save { TaxRate.where.not(id: id).update_all(is_default: false) if is_default }
+  # The rate that stops being the default is stamped as changed: the change feed picks rows by updated_at, and without
+  # the stamp it sent a till the new default alone, so the till kept two and went on charging the old one (29 Dec 2026
+  # check, sync-offline-till-5). Only a rate that was the default is touched, so saving the default again sends no other.
+  after_save { TaxRate.where.not(id: id).where(is_default: true).update_all(is_default: false, updated_at: Time.current) if is_default }
 
   # Tax on a price in minor units. Inclusive prices already contain the tax.
   def tax_on(amount_minor)

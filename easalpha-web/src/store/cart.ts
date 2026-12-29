@@ -60,12 +60,22 @@ export interface Cart {
   tax_rate_id?: string | null;
   /** Set when a manager took the regular discount off on the server: the till then works none out itself (pos-regular). */
   regular_discount_removed_at?: string | null;
+  /**
+   * The lines the order had when this cart was opened from it or last saved (the server's ids, or the till's for lines
+   * it added). An update queued offline names the ones no longer on the cart as removed (pos-actions queuedLines), so
+   * the server cancels those and not a line this till never held.
+   */
+  known_line_ids?: string[];
   /** The waiter (SPEC Order Taker) who took the order, picked on the till (docs/FLOWS.md). */
   waiter_id?: string | null;
   waiter_name?: string | null;
 }
 
 // A new order starts as Dine-in unless the business chose another type (Settings, Point of Sale, Order Behavior).
+// Its client_created_at here is only when the empty cart was made (the moment the order before it finished, or the
+// sign-in): the order's own time is stamped when its first line goes on (addLine) and again when it is first stored
+// (pos-actions storeOrder). The server dates the order and its business day from that stamp, and the first order
+// after a quiet night carried last night's (29 Dec 2026 review, sync-offline-till-0).
 const fresh = (orderType: OrderType = "dine_in"): Cart => ({
   id: uuid(), saved: false, local_only: false, status: "draft", order_type: orderType, lines: [], customer: null, table_id: null, table_code: null,
   guest_name: "", covers: null, notes: "", is_staff_meal: false, staff_meal_reason: "", label: null, client_created_at: new Date().toISOString(),
@@ -112,7 +122,9 @@ export const useCartStore = create<CartState>()(
       load: (cart) => set({ cart }),
       patch: (p) => set({ cart: { ...get().cart, ...p } }),
       addLine: (line) => {
-        const cart = get().cart;
+        // The first line of a new order is when the order begins, not when the empty cart was made (see fresh()).
+        const held = get().cart;
+        const cart = !held.saved && held.lines.length === 0 ? { ...held, client_created_at: new Date().toISOString() } : held;
         // Merge with an identical unsent line (same product/variant, no notes, same modifiers). A scale-label line stays
         // its own line: each label is one pack at its printed price.
         const same = !line.label_price_minor && cart.lines.find((l) => !l.sent && !l.open_item && !l.label_price_minor && l.product_id && l.product_id === line.product_id && (l.variant_id ?? null) === (line.variant_id ?? null) && !l.notes && !line.notes && !l.price_override_minor && !line.price_override_minor && JSON.stringify(l.modifiers) === JSON.stringify(line.modifiers));

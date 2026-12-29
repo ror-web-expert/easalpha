@@ -7,13 +7,13 @@ import { FileStack, Plus, Trash2, ArrowLeft, AlertTriangle } from "lucide-react"
 import { api, errorCode, errorMessage } from "@/lib/api";
 import type { InventorySettings, StockDocument, StockDocumentInput, StockDocumentKind, StockItem } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { formatDate, isoDay } from "@/lib/dates";
+import { formatDate } from "@/lib/dates";
 import { conversionLabel, costPerUnit, formatBaseQty, fromBase, unitsOfKind } from "@/lib/units";
 import { uuid } from "@/lib/utils";
 import { useCan } from "@/store/auth";
-import { PageHeader } from "@/components/admin/page";
+import { PageHeader, useBusinessToday } from "@/components/admin/page";
 import { ItemPicker, useSections, useUnits } from "@/components/admin/stock";
-import { DOC_KIND_META, docKindMeta, postingDateProblem, sectionsRequiredByKind } from "@/components/admin/inventory-helpers";
+import { MANUAL_DOC_KINDS, docKindMeta, postingDateProblem, sectionsRequiredByKind } from "@/components/admin/inventory-helpers";
 import { Button, Card, CardBody, CardHeader, CardTitle, Field, Input, Loading, MoneyInput, Select, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 
@@ -36,10 +36,14 @@ function NewStockActionForm() {
   const sections = useSections();
   const units = useUnits();
   const settings = useQuery({ queryKey: ["inventory_settings"], queryFn: () => api<InventorySettings>("/inventory_settings") });
-  const [kind, setKind] = useState<StockDocumentKind>(() => DOC_KIND_META.find((k) => k.value === params.get("kind"))?.value ?? "receive");
+  const [kind, setKind] = useState<StockDocumentKind>(() => MANUAL_DOC_KINDS.find((k) => k.value === params.get("kind"))?.value ?? "receive");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [postingDate, setPostingDate] = useState(isoDay());
+  // 29 Dec 2026 review (inventory-screens-7): the calendar date was used here. Between midnight and the branch's day
+  // end (02:01) that is one day ahead of the business day the server checks against, so the date the form offered,
+  // allowed and did not warn about was refused on Post as "after today". Closing waste is entered at that hour.
+  const today = useBusinessToday();
+  const [postingDate, setPostingDate] = useState(today);
   const [reason, setReason] = useState("");
   const [invoiceRef, setInvoiceRef] = useState("");
   const [note, setNote] = useState("");
@@ -58,7 +62,7 @@ function NewStockActionForm() {
   const goodsIn = req.to && !req.from; // receive, po_receipt, opening_balance, production: stock lands in `to`
   const countingClosed = isCount && settings.data && !settings.data.counting_open;
   const dayLock = settings.data?.day_lock_date ?? null;
-  const dateProblem = postingDateProblem(postingDate, dayLock, isoDay());
+  const dateProblem = postingDateProblem(postingDate, dayLock, today);
 
   const problems = useMemo(() => {
     const p: string[] = [];
@@ -143,13 +147,13 @@ function NewStockActionForm() {
           <CardBody className="space-y-3">
             <Field label="Type">
               <Select value={kind} onChange={(e) => { setKind(e.target.value as StockDocumentKind); setFrom(""); setTo(""); setApiError(null); }}>
-                {DOC_KIND_META.map((k) => <option key={k.value} value={k.value}>{k.label} ({k.prefix})</option>)}
+                {MANUAL_DOC_KINDS.map((k) => <option key={k.value} value={k.value}>{k.label} ({k.prefix})</option>)}
               </Select>
             </Field>
             {req.from ? <Field label={kind === "transfer" ? "From section" : "Section"}><Select value={fromId} onChange={(e) => setFrom(e.target.value)}><option value="">Choose…</option>{sections.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field> : null}
             {req.to ? <Field label={kind === "transfer" ? "To section" : "Into section"}><Select value={toId} onChange={(e) => setTo(e.target.value)}><option value="">Choose…</option>{sections.data?.filter((s) => kind !== "transfer" || s.id !== fromId).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field> : null}
             <Field label="Posting date" hint={`Never on or before the day lock${dayLock ? ` (locked up to ${formatDate(dayLock)})` : ""}; never after today. Drafts keep the date until they post.`} error={dateProblem && postingDate ? dateProblem : undefined}>
-              <Input type="date" value={postingDate} max={isoDay()} min={dayLock ?? undefined} onChange={(e) => setPostingDate(e.target.value)} />
+              <Input type="date" value={postingDate} max={today} min={dayLock ?? undefined} onChange={(e) => setPostingDate(e.target.value)} />
             </Field>
             {goodsIn ? <Field label={kind === "po_receipt" ? "Supplier invoice / PO reference" : "Invoice / reference"}><Input value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} placeholder="INV-123" /></Field> : null}
             <Field label={kind === "waste" ? "Reason (required)" : "Reason"}><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder={kind === "waste" ? "Spoiled, burnt, dropped…" : "Optional"} /></Field>

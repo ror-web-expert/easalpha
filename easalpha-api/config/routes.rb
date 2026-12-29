@@ -511,6 +511,7 @@ Rails.application.routes.draw do
         member do
           post :send, action: :send_order
           post :cancel
+          post :close
           post :receive
           post :pay
         end

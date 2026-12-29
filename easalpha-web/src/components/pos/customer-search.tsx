@@ -7,7 +7,7 @@ import type { Customer } from "@/lib/types";
 import { useDebounced, useOnline } from "@/lib/hooks";
 import { formatDate } from "@/lib/dates";
 import { formatMoney } from "@/lib/money";
-import { customerDetails, readRecentCustomers, rememberRecentCustomer, searchReady, type RecentCustomer } from "@/lib/pos-customers";
+import { customerDetails, readRecentCustomers, rememberRecentCustomer, searchReady, withSavedAccount, type RecentCustomer } from "@/lib/pos-customers";
 import { searchCachedCustomers, type CachedCustomer } from "@/lib/offline-customers";
 import { useCustomerStore } from "@/store/customers";
 import { Badge } from "@/components/ui";
@@ -27,8 +27,12 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
   const [active, setActive] = useState(0);
   // The text Enter was pressed on before its results arrived.
   const [enterFor, setEnterFor] = useState<string | null>(null);
-  const [recent, setRecent] = useState<RecentCustomer[]>([]);
+  const [stored, setRecent] = useState<RecentCustomer[]>([]);
   useEffect(() => { setRecent(readRecentCustomers()); }, []);
+  // The recent rows carry what each customer owes and their limit as the till's saved copy has them now, not as they
+  // were at the last pick (29 Dec 2026 review: a stale "owes", and no limit for the offline check to read).
+  const savedById = useCustomerStore((s) => s.byId);
+  const recent = useMemo(() => stored.map((r) => withSavedAccount(r, savedById.get(r.id))), [stored, savedById]);
   const term = useDebounced(q.trim(), 250);
   const online = useOnline();
   const ready = searchReady(term);

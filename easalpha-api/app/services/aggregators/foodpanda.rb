@@ -22,6 +22,9 @@ module Aggregators
       raise Api::Errors::BadRequest.new("foodpanda.payload", "order.id is required") if external_id.blank?
       existing = AggregatorEvent.find_by(provider: "foodpanda", external_id: external_id, event: event)
       return existing if existing
+      # 29 Dec 2026 review: a read-only business (subscription lapsed) cannot accept or be paid for an order, so a new
+      # one is refused. Foodpanda calling off an order it sent before still closes that order.
+      raise Api::Errors::ReadOnly if business.read_only? && event == "order.new"
       branch = (cfg["branch_id"] && Branch.active.find_by(id: cfg["branch_id"])) || Branch.active.order(is_main: :desc).first
       ev = AggregatorEvent.create!(provider: "foodpanda", branch: branch, external_id: external_id, event: event, payload: payload, received_at: Time.current)
       begin

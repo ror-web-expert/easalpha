@@ -14,7 +14,7 @@ import { downloadCsv } from "@/lib/csv";
 import { Cards, FilterBar, PageHeader, SearchInput, useBusinessToday } from "@/components/admin/page";
 import { useAction, useList } from "@/components/admin/crud";
 import { toast } from "@/store/toast";
-import { useCan } from "@/store/auth";
+import { useAuthStore, useCan } from "@/store/auth";
 import { addOutcome, type AddResult } from "./staff-helpers";
 import { WaitingInvitations } from "./staff-invitations";
 import { Badge, Button, Checkbox, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, Select, SummaryCard, Table, TBody, TD, TH, THead, TR, Tabs } from "@/components/ui";
@@ -73,7 +73,11 @@ export function StaffList({ staffType, title, description, icon }: { staffType: 
   const sessions = useQuery({ queryKey: ["cashier_sessions", "staff-list", today], queryFn: () => api<CashierSessionsResponse>("/staff/cashier_sessions", { query: { from: daysAgo(29), to: today, limit: 200 } }), enabled: isCashier && canManage });
   const sessionsBy = useMemo(() => { const out: Record<string, number> = {}; for (const s of (Array.isArray(sessions.data?.data) ? sessions.data.data : [])) out[s.cashier_membership_id] = (out[s.cashier_membership_id] ?? 0) + 1; return out; }, [sessions.data]);
   const roles = useList<Role>("roles", "/roles", {}, canManage);
-  const branches = useList<Branch>("branches", "/branches", {}, canManage);
+  const branches = useList<Branch & { allowed?: boolean }>("branches", "/branches", {}, canManage);
+  // A member limited to some branches gives only those: the API refuses All branches and any branch that is not theirs
+  // (403 staff.branch_not_yours, 29 Dec 2026 check). The dialogs offer what will be accepted; an owner places anyone.
+  const isOwner = useAuthStore((s) => s.session?.membership?.role?.system_key === "owner");
+  const limited = !isOwner && (branches.data ?? []).some((b) => b.allowed === false);
   const invitations = useList<StaffInvitation>("staff_invitations", "/staff/invitations", {}, canManage);
   const waiting = (invitations.data ?? []).filter((i) => i.staff_type === staffType);
   const [form, setForm] = useState<Form | null>(null);
@@ -95,10 +99,13 @@ export function StaffList({ staffType, title, description, icon }: { staffType: 
     const def = roles.data?.find((r) => r.system_key === DEFAULT_ROLE_KEY[staffType]) ?? roles.data?.find((r) => r.system_key !== "owner");
     setForm({ ...blank, role_id: def?.id ?? "" });
   };
+  const addAll = !!form?.all_branches && !limited;
+  // What the member being edited has now: a limited manager may leave it or take from it, not add to it.
+  const editing = edit ? (list.data ?? all.data ?? []).find((m) => m.id === edit.id) : undefined;
   const submit = () => {
     if (!form) return;
     const body: CreateBody = {
-      name: form.name, role_id: form.role_id, all_branches: form.all_branches, branch_ids: form.branch_ids, staff_type: staffType,
+      name: form.name, role_id: form.role_id, all_branches: addAll, branch_ids: form.branch_ids, staff_type: staffType,
       phone: form.phone.length > 4 ? form.phone : null, email: form.email || null, password: form.password || null, pin: form.pin || null,
     };
     if (isCashier) body.cashier_role = form.cashier_role;
@@ -249,7 +256,7 @@ export function StaffList({ staffType, title, description, icon }: { staffType: 
       )}
       {canManage && tab === "members" ? <WaitingInvitations invitations={waiting} description="Added by a phone or email that is on an EasAlpha login which never confirmed it. They join when they confirm it with the code we send; until then they have no access." /> : null}
       <Dialog open={!!form} onClose={() => setForm(null)} title={ADD_LABEL[staffType]} description="A phone sends a WhatsApp invite; email plus password lets them open the admin."
-        footer={<><Button variant="secondary" onClick={() => setForm(null)}>Cancel</Button><Button loading={create.isPending} disabled={!form?.name || !form?.role_id || (!form?.phone && !form?.email)} onClick={submit}>Add</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setForm(null)}>Cancel</Button><Button loading={create.isPending} disabled={!form?.name || !form?.role_id || (!form?.phone && !form?.email) || (!addAll && !form?.branch_ids.length)} onClick={submit}>Add</Button></>}>
         {form ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Name"><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus /></Field>
@@ -262,8 +269,11 @@ export function StaffList({ staffType, title, description, icon }: { staffType: 
             <Field label="Password" hint="Only for admin access"><Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Field>
             <Field label="Till PIN (4 digits)"><Input inputMode="numeric" maxLength={4} value={form.pin} onChange={(e) => setForm({ ...form, pin: e.target.value.replace(/\D/g, "") })} /></Field>
             <div className="sm:col-span-2 space-y-2">
-              <Checkbox label="All branches" checked={form.all_branches} onChange={(e) => setForm({ ...form, all_branches: e.target.checked })} />
-              {!form.all_branches ? <div className="flex flex-wrap gap-3">{branches.data?.map((b) => <Checkbox key={b.id} label={b.name} checked={form.branch_ids.includes(b.id)} onChange={(e) => setForm({ ...form, branch_ids: e.target.checked ? [...form.branch_ids, b.id] : form.branch_ids.filter((x) => x !== b.id) })} />)}</div> : null}
+              <Checkbox label="All branches" checked={addAll} disabled={limited} onChange={(e) => setForm({ ...form, all_branches: e.target.checked })} />
+              {!addAll ? <div className="flex flex-wrap gap-3">{branches.data?.map((b) => <Checkbox key={b.id} label={b.name} checked={form.branch_ids.includes(b.id)} disabled={limited && b.allowed === false} onChange={(e) => setForm({ ...form, branch_ids: e.target.checked ? [...form.branch_ids, b.id] : form.branch_ids.filter((x) => x !== b.id) })} />)}</div> : null}
+              {/* With no branch a member can work nowhere: every page answers "You cannot work at this branch" (29 Dec 2026 review). */}
+              {!addAll && !form.branch_ids.length ? <p className="text-xs text-fg-muted">{limited ? "Tick at least one of your branches." : "Tick at least one branch, or All branches."}</p> : null}
+              {limited ? <p className="text-xs text-fg-muted">You work at some branches only, so you can place staff at those. An owner can give the others.</p> : null}
             </div>
           </div>
         ) : null}
@@ -276,8 +286,9 @@ export function StaffList({ staffType, title, description, icon }: { staffType: 
             <Field label="Role"><Select value={edit.role_id} onChange={(e) => setEdit({ ...edit, role_id: e.target.value })}>{roles.data?.filter((r) => r.system_key !== "owner" || r.id === edit.role_id).map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</Select></Field>
             {isCashier ? <Field label="Cashier role"><Select value={edit.cashier_role} onChange={(e) => setEdit({ ...edit, cashier_role: e.target.value as CashierRole })}>{CASHIER_ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}</Select></Field> : null}
             <div className="sm:col-span-2 space-y-2">
-              <Checkbox label="All branches" checked={edit.all_branches} onChange={(e) => setEdit({ ...edit, all_branches: e.target.checked })} />
-              {!edit.all_branches ? <div className="flex flex-wrap gap-3">{branches.data?.map((b) => <Checkbox key={b.id} label={b.name} checked={edit.branch_ids.includes(b.id)} onChange={(e) => setEdit({ ...edit, branch_ids: e.target.checked ? [...edit.branch_ids, b.id] : edit.branch_ids.filter((x) => x !== b.id) })} />)}</div> : null}
+              <Checkbox label="All branches" checked={edit.all_branches} disabled={limited && !editing?.all_branches} onChange={(e) => setEdit({ ...edit, all_branches: e.target.checked })} />
+              {!edit.all_branches ? <div className="flex flex-wrap gap-3">{branches.data?.map((b) => <Checkbox key={b.id} label={b.name} checked={edit.branch_ids.includes(b.id)} disabled={limited && b.allowed === false && !editing?.all_branches && !editing?.branch_ids.includes(b.id)} onChange={(e) => setEdit({ ...edit, branch_ids: e.target.checked ? [...edit.branch_ids, b.id] : edit.branch_ids.filter((x) => x !== b.id) })} />)}</div> : null}
+              {limited ? <p className="text-xs text-fg-muted">You work at some branches only, so you can add those. An owner can give the others.</p> : null}
             </div>
           </div>
         ) : null}

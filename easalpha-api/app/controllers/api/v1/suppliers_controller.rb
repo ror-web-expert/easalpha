@@ -3,6 +3,7 @@ require "csv"
 module Api
   module V1
     class SuppliersController < BaseController
+      include PurchasingBranchGuard # a payment against an order or a receipt is refused when that belongs to a branch the member does not work at
       before_action :authenticate!
       READS = %i[index show ledger aging insights payments aging_report summary ranking adjustments all_payments].freeze
       # SPEC Suppliers permissions: SUPPLIERS, SUPPLIER_LEDGER, SUPPLIER_VIEW_LEDGER, Record Supplier Payment; PO_ADD_SUPPLIER creates inline.
@@ -70,8 +71,9 @@ module Api
         render json: { supplier: SupplierSerializers.supplier(s), tiles: Suppliers::Ledger.tiles(s, entries), entries: entries, aging: Suppliers::Ledger.aging(s) }
       end
 
-      def aging = render(json: Suppliers::Ledger.aging(Supplier.find(params[:id]), as_of: params[:as_of].present? ? Date.parse(params[:as_of]) : today))
-      def aging_report = render(json: Suppliers::Ledger.aging_report(as_of: params[:as_of].present? ? Date.parse(params[:as_of]) : today))
+      # today: the branch's business day, so the aging knows a day in the past from today (29 Dec 2026 review).
+      def aging = render(json: Suppliers::Ledger.aging(Supplier.find(params[:id]), as_of: params[:as_of].present? ? Date.parse(params[:as_of]) : today, today: today))
+      def aging_report = render(json: Suppliers::Ledger.aging_report(as_of: params[:as_of].present? ? Date.parse(params[:as_of]) : today, today: today))
       def summary = render(json: Suppliers::Ledger.summary)
 
       def insights
@@ -115,6 +117,8 @@ module Api
 
       def pay
         s = Supplier.active.find(params[:id])
+        find_purchase_order!(params[:purchase_order_id]) if params[:purchase_order_id].present?
+        find_goods_receipt!(params[:goods_receipt_id]) if params[:goods_receipt_id].present?
         sp = Purchasing::Payments.record!(s, amount_minor: params.require(:amount_minor).to_i, method_code: params.require(:method_code), actor: current_membership, branch: current_branch, shift: current_shift,
                                           reference: params[:reference], note: params[:note], goods_receipt_id: params[:goods_receipt_id].presence, purchase_order_id: params[:purchase_order_id].presence,
                                           direction: params[:direction].presence_in(%w[paid received]) || "paid",

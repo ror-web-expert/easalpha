@@ -8,7 +8,7 @@ import { useDeviceStore, usePosCan } from "@/store/device";
 import { ApiError, errorMessage } from "@/lib/api";
 import type { Deal, DiningTable, Order, PaymentInput, Product, QuickAddItem, Receipt, Variant } from "@/lib/types";
 import type { BarcodeMatch } from "@/lib/barcode";
-import { attachDiscounts, displaySettings, menuPriced, priceFor, productDiscountFields, repriceLines, sameServerItem, taxFor, withLabel, type CartLine } from "@/lib/pricing";
+import { attachDiscounts, displaySettings, menuPriced, priceFor, productDiscountFields, repriceLines, sameServerItem, taxFor, withLabel, withTaxChoice, type CartLine } from "@/lib/pricing";
 import { holdOrder, payOrder, payStep, saveOrder, loadOrderForEdit, completeUnpaid, applyTaxChoice, applyServerDiscount, syncForPayment, TotalChangedError, regularPricing, fetchFullOrder, resumeOrder } from "@/lib/pos-actions";
 import type { LocalOrder } from "@/lib/db";
 import { businessDayFor } from "@/lib/business-day";
@@ -65,7 +65,10 @@ function SellScreen() {
   const refreshCatalog = useCatalogStore((s) => s.refresh);
   const session = useDeviceStore((s) => s.session);
   const can = usePosCan();
-  const { cart, reset, load, patch, addLine, updateLine, removeLine, restoreLine, setQty } = useCartStore();
+  const { cart, reset, load, patch, addLine: addCartLine, updateLine, removeLine, restoreLine, setQty } = useCartStore();
+  // Every new line follows the order's tax choice (No Tax, or a linked account's rate), as the server prices it: an
+  // item added after the choice showed its own rate on the till (29 Dec 2026 review).
+  const addLine = (line: Omit<CartLine, "key">) => addCartLine(withTaxChoice(line, cart, catalog));
   // The cart as it will be charged. Offline the till takes a regular customer's discount off itself (pos-regular), so
   // the panel, the bill and the payment screen show the figure the server will ask for once the order syncs.
   const syncStatus = useSyncStore((s) => s.status);
@@ -268,7 +271,7 @@ function SellScreen() {
       } else {
         const was: CartLine = { ...editing };
         delete was.replaced;
-        updateLine(editing.key, { ...menuPriced(line, catalog, cart.order_type), key: uuid(), id: undefined, status: undefined, sent: false, sent_at: null, sent_quantity: null, replaced: origin ?? was });
+        updateLine(editing.key, { ...withTaxChoice(menuPriced(line, catalog, cart.order_type), cart, catalog), key: uuid(), id: undefined, status: undefined, sent: false, sent_at: null, sent_quantity: null, replaced: origin ?? was });
       }
       setEditing(null);
     } else addLine(quickLabel && line.product_id ? withLabel(line, quickLabel) : line); // a scanned label's price on the size picked
@@ -302,7 +305,7 @@ function SellScreen() {
       const tax = taxFor(p, catalog);
       return { key: crypto.randomUUID(), product_id: i.product_id ?? undefined, variant_id: i.variant_id, deal_id: i.deal_id ?? undefined, name: i.name, unit_price_minor: p ? (i.variant_id ? p.variants?.find((v) => v.id === i.variant_id)?.price_minor ?? p.base_price_minor : p.base_price_minor) : i.unit_price_minor, quantity: Number(i.quantity), notes: i.notes, modifiers: (i.modifiers ?? []).filter((m) => m.modifier_id).map((m) => ({ modifier_id: m.modifier_id!, name: m.name, price_minor: m.price_minor, quantity: Number(m.quantity) })), tax_rate: tax.rate, tax_inclusive: tax.inclusive, open_item: i.open_item ? { name: i.name, price_minor: i.unit_price_minor } : undefined, ...productDiscountFields(p) };
     });
-    patch({ lines: repriceLines(lines, cart.order_type, catalog, catalog?.branch?.id), order_type: o.order_type });
+    patch({ lines: repriceLines(lines, cart.order_type, catalog, catalog?.branch?.id).map((l) => withTaxChoice(l, cart, catalog)), order_type: o.order_type });
     toast.success("Last order repeated");
   };
   const pickTable = async (t: DiningTable | null) => {

@@ -3,8 +3,12 @@ module Api
     class BranchesController < BaseController
       before_action :authenticate!
 
+      # Every branch of the business, each with allowed: whether this member may work there. The admin's branch picker
+      # offers only those; it offered them all, and picking one that was not the member's answered 403 on every page,
+      # this list included, so there was no way back (29 Dec 2026 review). Other screens name branches from the whole
+      # list (a device's branch, a rule's branch), so it is not cut down.
       def index
-        render json: { data: Branch.active.order(:created_at).map { |b| view(b) } }
+        render json: { data: Branch.active.order(:created_at).map { |b| view(b).merge(allowed: current_membership.branch_allowed?(b.id)) } }
       end
 
       def show
@@ -43,12 +47,25 @@ module Api
         require_permission!("settings.manage")
         branch = Branch.find(params[:id])
         raise Api::Errors::Conflict.new("branch.is_main", "The main branch cannot be archived") if branch.is_main
+        only_here!(branch)
         branch.update!(archived_at: Time.current)
         audit!("update", record: branch, after: { archived_at: branch.archived_at })
         head :no_content
       end
 
       private
+
+      # 29 Dec 2026 check: closing a branch left the members limited to that branch alone with nowhere to work. They
+      # signed in at the main branch and every request answered 403 "You cannot work at this branch", with no warning
+      # to the owner who closed it. The owner is told who they are and what to do first.
+      def only_here!(branch)
+        open = Branch.active.where.not(id: branch.id).pluck(:id)
+        stranded = Membership.active.where(all_branches: false).includes(:user).select { |m| m.branch_ids.include?(branch.id) && !m.branch_ids.intersect?(open) }
+        return if stranded.empty?
+        names = stranded.first(5).map { |m| m.user.name }
+        names << "#{stranded.size - 5} more" if stranded.size > 5
+        raise Api::Errors::Conflict.new("branch.only_branch_of_staff", "#{names.to_sentence} #{stranded.size == 1 ? 'works' : 'work'} only at #{branch.name}. Give them another branch, or deactivate them, in Staff first.")
+      end
 
       # Staff see the registration numbers only; whoever manages settings also sees whether a token is saved (S1).
       def view(branch) = Serializers.branch(branch, tax: current_membership.can?("settings.manage") ? :manage : :public)

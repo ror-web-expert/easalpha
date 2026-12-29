@@ -11,23 +11,30 @@ module Api
       def all
         scope = CustomerPayment.includes(:payment_method, :customer).order(received_at: :desc)
         scope = scope.where(customer_id: params[:customer_id]) if params[:customer_id].present?
-        scope = scope.where(direction: params[:direction]) if params[:direction].present?
         scope = scope.where(business_day: Date.parse(params[:from])..) if params[:from].present?
         scope = scope.where(business_day: ..Date.parse(params[:to])) if params[:to].present?
         scope = scope.where(payment_method_id: PaymentMethod.where(code: params[:method_code]).select(:id)) if params[:method_code].present?
         if params[:q].present?
           # ARFAPOS Customer Payments search (24 Dec 2026): payment number, reference, or the customer's name, phone or khata no.
+          # 29 Dec 2026 review: every match stays inside the filters above (the number match was a relation of its own,
+          # so a number typed in the box brought that payment back whatever the dates, method or customer picked), and
+          # the customer is found as the customer search finds them, so 0349... matches a phone stored as +92349...
           q = params[:q].to_s.strip
           like = "%#{ActiveRecord::Base.sanitize_sql_like(q)}%"
-          matched = Customer.unscoped.where(business_id: current_business.id).where("name ILIKE :l OR phone ILIKE :l", l: like)
-          matched = matched.or(Customer.unscoped.where(business_id: current_business.id, khata_no: q.delete("#").to_i)) if q.delete("#").match?(/\A\d+\z/)
-          scope = scope.where(customer_id: matched.select(:id)).or(scope.where("customer_payments.reference ILIKE ?", like))
-          scope = scope.or(CustomerPayment.where(number: q.to_i)) if q.match?(/\A\d+\z/)
+          matched = Customers::Search.scope(q, Customer.unscoped.where(business_id: current_business.id))
+          found = scope.where(customer_id: matched.select(:id)).or(scope.where("customer_payments.reference ILIKE ?", like))
+          found = found.or(scope.where(number: q.to_i)) if q.match?(/\A\d+\z/)
+          scope = found
         end
+        # 29 Dec 2026 review: the page always sends its open tab as direction, and totals taken after that filter showed
+        # one side as Rs 0 and a net that was never a net. Received and paid out are summed over both sides of the
+        # same filters; the rows, the payment count and the customer count follow the tab.
+        both = scope
+        scope = scope.where(direction: params[:direction]) if params[:direction].present?
         rows, cursor = Paginator.call(scope, cursor: params[:cursor], limit: params[:limit], order_column: :received_at)
         collectors = Membership.unscoped.where(id: rows.map(&:collected_by_membership_id).compact).includes(:user).to_h { |m| [ m.id, m.user&.name ] }
         render json: { data: rows.map { |p| PaymentSerializers.customer_payment(p).merge(customer_name: p.customer.name, khata_no: p.customer.khata_no, collected_by_name: collectors[p.collected_by_membership_id]) }, next_cursor: cursor,
-                       totals: { received_minor: scope.where(direction: "received").sum(:amount_minor), paid_minor: scope.where(direction: "paid").sum(:amount_minor), count: scope.count,
+                       totals: { received_minor: both.where(direction: "received").sum(:amount_minor), paid_minor: both.where(direction: "paid").sum(:amount_minor), count: scope.count,
                                  customers: scope.distinct.count(:customer_id) } }
       end
 

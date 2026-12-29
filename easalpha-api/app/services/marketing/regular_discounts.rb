@@ -61,7 +61,7 @@ module Marketing
 
     def excluded?(tier, item) = tier.excluded_product_ids.include?(item.product_id) || (item.product && tier.excluded_category_ids.include?(item.product.category_id))
 
-    def product_discount(item) = item.product && !item.price_overridden ? item.product.discount_minor_for(item.line_subtotal_minor, item.quantity) : 0
+    def product_discount(item) = item.product_discount_minor
 
     def report(branch:, from:, to:)
       rows = DiscountApplied.joins(:order).where(kind: "regular", orders: { branch_id: branch.id, business_day: from..to, status: %w[paid closed refunded] })

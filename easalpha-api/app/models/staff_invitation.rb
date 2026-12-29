@@ -62,7 +62,9 @@ class StaffInvitation < ApplicationRecord
       end
       Whatsapp::Sender.deliver(phone: phone, template: "staff_invite", variables: variables)
     elsif ApplicationMailer.enabled?
-      AccountMailer.invitation(self).deliver_later
+      # Plain values, read here while the business is set: the worker that builds the mail has none, and could load
+      # neither this invitation nor its role (29 Dec 2026 review: the mail never left on the live server).
+      AccountMailer.invitation(email: email, name: name, business_name: business.name, role_name: role.name, url: url).deliver_later
     end
   end
 

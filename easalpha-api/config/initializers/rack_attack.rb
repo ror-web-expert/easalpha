@@ -23,7 +23,9 @@ class Rack::Attack
   throttle("login/email", limit: 10, period: 10.minutes) { |req| LOGIN_EMAIL.call(req) if req.path == "/api/v1/auth/login" && req.post? }
   throttle("super_login/ip", limit: 10, period: 10.minutes) { |req| req.ip if req.path == "/api/v1/super/login" && req.post? }
   throttle("super_login/email", limit: 10, period: 10.minutes) { |req| LOGIN_EMAIL.call(req) if req.path == "/api/v1/super/login" && req.post? }
-  throttle("otp/phone", limit: 5, period: 10.minutes) { |req| PARAM.call(req, "phone") if req.path == "/api/v1/auth/otp/request" && req.post? }
+  # The phone as the controller will send to it (User.normalize_phone), not as typed: "0300 1234567", "0300-1234567"
+  # and "+923001234567" are one phone, and counted as typed each spelling had five codes of its own (29 Dec 2026 review).
+  throttle("otp/phone", limit: 5, period: 10.minutes) { |req| User.normalize_phone(PARAM.call(req, "phone")) if req.path == "/api/v1/auth/otp/request" && req.post? }
   # A pairing code is six digits and lives 24 hours: five tries a minute per address keeps guessing hopeless.
   throttle("pair/ip", limit: 5, period: 1.minute) { |req| req.ip if req.path == "/api/v1/devices/pair" && req.post? }
   # The storefront, which a guest reaches without a token (A12).

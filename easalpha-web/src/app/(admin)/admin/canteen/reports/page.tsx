@@ -6,6 +6,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BarChart3, Download, FileDown } from "lucide-react";
 import { api } from "@/lib/api";
 import type { CanteenSummary, CanteenWorkersReport, MealClaim } from "@/lib/types";
+import { csvCell } from "@/lib/csv";
 import { formatMoney } from "@/lib/money";
 import { exportTablePdf, rangeLabel, type PdfColumn } from "@/lib/pdf";
 import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
@@ -18,8 +19,8 @@ type View = "day" | "session" | "dish" | "department" | "workers";
 const VIEWS: { value: View; label: string }[] = [{ value: "day", label: "By day" }, { value: "session", label: "By session" }, { value: "dish", label: "By dish" }, { value: "department", label: "By department" }, { value: "workers", label: "Per worker" }];
 
 function csvDownload(name: string, header: string[], rows: (string | number | null | undefined)[][]) {
-  const esc = (v: string | number | null | undefined) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  const blob = new Blob([[header, ...rows].map((r) => r.map(esc).join(",")).join("\n")], { type: "text/csv" });
+  // csvCell: the quoting and the formula guard every file built in the browser shares (29 Dec 2026 review: this copy had no guard).
+  const blob = new Blob([[header, ...rows].map((r) => r.map(csvCell).join(",")).join("\n")], { type: "text/csv" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); URL.revokeObjectURL(a.href);
 }
 

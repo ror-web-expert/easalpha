@@ -2,6 +2,8 @@ module Api
   module V1
     # Cashier side of QR ordering: pending orders to accept or reject, and table requests to handle.
     class QrOrdersController < BaseController
+      include OrderBranchGuard # accept and reject take an order by id: only one of a branch the member works at
+
       before_action :authenticate!
       before_action -> { require_permission!("orders.create", "kitchen.view") }
       before_action :read_only_guard!, except: %i[index requests]
@@ -25,14 +27,14 @@ module Api
       end
 
       def accept
-        order = Order.find(params[:id])
+        order = find_order!(params[:id])
         Qr::Ordering.accept!(order, actor: current_membership, device: current_device)
         audit!("qr_accept", record: order)
         render json: OrderSerializers.full(order.reload)
       end
 
       def reject
-        order = Order.find(params[:id])
+        order = find_order!(params[:id])
         Qr::Ordering.reject!(order, actor: current_membership, reason: params[:reason].presence || "not accepted")
         audit!("qr_reject", record: order, after: { reason: params[:reason] })
         render json: OrderSerializers.full(order.reload)

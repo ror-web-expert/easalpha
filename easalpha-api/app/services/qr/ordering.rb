@@ -14,7 +14,8 @@ module Qr
       cfg = branch.qr_config
       base = { business: { name: business.name, currency: business.currency, logo_key: business.respond_to?(:logo_key) ? business.logo_key : nil }, branch: { id: branch.id, name: branch.name, address: branch.address, phone: branch.phone },
                table: { id: table.id, code: table.code, name: table.name, seats: table.seats }, settings: cfg.slice("enabled", "cashier_accept", "call_waiter", "ask_bill", "running_bill", "guest_name", "welcome") }
-      return base.merge(ordering: false, message: "Ordering is not available right now. Please ask a waiter.") unless cfg["enabled"]
+      # A read-only business (subscription lapsed) cannot accept an order at the till, so its tables take none (29 Dec 2026 review).
+      return base.merge(ordering: false, message: "Ordering is not available right now. Please ask a waiter.") unless cfg["enabled"] && !business.read_only?
       # SPEC: a hidden menu or category keeps its products off the customer-facing site while staff can still sell them.
       menus = Menu.active.where(show_online: true).order(:sort_order).select { |m| m.available_at?(Time.current, zone: business.time_zone) }
       categories = Category.active.where(menu_id: menus.map(&:id), show_online: true).order(:sort_order)
@@ -52,7 +53,7 @@ module Qr
       if ref && (again = submitted(table, ref))
         return again # a retry of the same submit: the first order stands
       end
-      raise Api::Errors::Conflict.new("qr.disabled", "Ordering is not available right now") unless cfg["enabled"]
+      raise Api::Errors::Conflict.new("qr.disabled", "Ordering is not available right now") unless cfg["enabled"] && !branch.business.read_only?
       raise Api::Errors::Unprocessable.new("qr.guest_name", "Please tell us your name") if cfg["guest_name"] && guest_name.blank?
       raise Api::Errors::Unprocessable.new("qr.empty", "Add at least one item") if Array(lines).empty?
       # The round's lines carry the submit's key, so a cashier who turns the round away takes off those lines only.

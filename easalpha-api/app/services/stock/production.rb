@@ -14,8 +14,10 @@ module Stock
       raise Api::Errors::Conflict.new("day.locked", "#{day} is locked. A manager must reopen it first.") if DayClose.locked?(branch.id, day)
       batches = quantity / recipe.yield_qty
       source = recipe.source_section || section
+      own_sections!(recipe, section, source, branch)
       StockDocument.transaction do
-        doc = StockDocument.create!(branch: branch, number: DocumentCounter.next!("stock_document"), kind: "production", status: "draft", to_section_id: section.id, from_section_id: source.id,
+        # Numbered with the Production documents of Stock Actions (Posting.next_number says why).
+        doc = StockDocument.create!(branch: branch, number: Posting.next_number("production"), kind: "production", status: "draft", to_section_id: section.id, from_section_id: source.id,
                                     note: note || "Produced #{quantity.to_s('F')} #{recipe.yield_unit&.code || recipe.output_stock_item.base_unit.code} of #{recipe.name}", by_membership_id: actor&.id)
         consumed_minor = 0
         recipe.lines.includes(:stock_item).each do |l|
@@ -33,6 +35,20 @@ module Stock
         AuditLog.record(action: "production", record: batch, after: { recipe: recipe.name, quantity: quantity.to_s, cost_minor: consumed_minor, document: doc.label })
         batch
       end
+    end
+
+    # A batch is made at the branch whose stock it moves, the rule every stock document follows. 29 Dec 2026 review:
+    # the section was taken by its id alone, whatever its branch, so a member limited to one branch took ingredients
+    # out of another branch's Kitchen and put the output there, on a document filed (and its day lock checked) at
+    # their own branch, which they could then neither open nor void. The recipe's own source section is held to the
+    # same rule: it is one branch's section, and recipes are shared by every branch.
+    def own_sections!(recipe, section, source, branch)
+      if section.branch_id != branch.id
+        raise Api::Errors::Unprocessable.new("stock_section.other_branch", "#{section.name} is a section of another branch. Choose a section of #{branch.name}, or switch to the other branch to produce the batch there.")
+      end
+      return if source.branch_id == branch.id
+      raise Api::Errors::Unprocessable.new("stock_section.other_branch", "#{recipe.name} takes its ingredients from #{source.name} of #{source.branch.name}, so it is produced at that branch. " \
+                                                                         "To produce it at #{branch.name}, open the recipe and set its Source section to Default section: each branch then uses its own stock.")
     end
   end
 end

@@ -11,7 +11,7 @@ import { formatDate, formatDateTime } from "@/lib/dates";
 import { cn, titleCase } from "@/lib/utils";
 import { usePagedList } from "@/lib/hooks";
 import { useModules } from "@/lib/modules";
-import { Cards, PageHeader, useBusinessToday } from "@/components/admin/page";
+import { Cards, LoadMore, PageHeader, useBusinessToday } from "@/components/admin/page";
 import { useList, useSave } from "@/components/admin/crud";
 import { loyaltyKindVariant } from "@/components/admin/phase3";
 import { balanceLabel, balanceVariant } from "@/components/admin/marketing-helpers";
@@ -158,7 +158,9 @@ export default function CustomerDetailPage() {
       ) : null}
       <Tabs value={activeTab} onChange={setTab} items={[
         ...(khata ? [{ value: "ledger" as const, label: "Ledger", count: ledger.data?.entries.length }] : []),
-        { value: "orders" as const, label: "Orders", count: orders.rows.length }, // includes bills they only shared
+        // Includes bills they only shared. The list comes a page of 50 at a time: until the last page is in, the count
+        // reads "50+" (29 Dec 2026 review: it read 50 for every customer with more, and the rest could not be reached).
+        { value: "orders" as const, label: "Orders", count: orders.nextCursor ? `${orders.rows.length}+` : orders.rows.length },
         { value: "loyalty" as const, label: "Loyalty", count: c.loyalty_points },
       ]} className="mb-4 w-fit" />
       {activeTab === "ledger" ? (
@@ -181,14 +183,17 @@ export default function CustomerDetailPage() {
           </Table>
         )
       ) : activeTab === "orders" ? (
-        <Table>
-          <THead><tr><TH>Order</TH><TH>Status</TH><TH>When</TH><TH right>Total</TH></tr></THead>
-          <TBody>
-            {orders.rows.length ? orders.rows.map((o) => (
-              <TR key={o.id} onClick={() => setSelected(o.id)}><TD className="font-mono">{o.label}</TD><TD><Badge variant={orderStatusVariant(o.status)}>{o.status}</Badge></TD><TD className="text-fg-secondary">{formatDateTime(o.created_at)}</TD><TD right>{formatMoney(o.total_minor)}</TD></TR>
-            )) : <EmptyRow colSpan={4}>No orders yet.</EmptyRow>}
-          </TBody>
-        </Table>
+        <>
+          <Table>
+            <THead><tr><TH>Order</TH><TH>Status</TH><TH>When</TH><TH right>Total</TH></tr></THead>
+            <TBody>
+              {orders.rows.length ? orders.rows.map((o) => (
+                <TR key={o.id} onClick={() => setSelected(o.id)}><TD className="font-mono">{o.label}</TD><TD><Badge variant={orderStatusVariant(o.status)}>{o.status}</Badge></TD><TD className="text-fg-secondary">{formatDateTime(o.created_at)}</TD><TD right>{formatMoney(o.total_minor)}</TD></TR>
+              )) : <EmptyRow colSpan={4}>No orders yet.</EmptyRow>}
+            </TBody>
+          </Table>
+          <LoadMore cursor={orders.nextCursor} onLoad={() => orders.fetchNextPage()} loading={orders.isFetchingNextPage} />
+        </>
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3">

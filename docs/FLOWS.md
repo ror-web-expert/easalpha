@@ -1,6 +1,6 @@
 # EasAlpha: how the product works
 
-State on 24 Dec 2026. This file describes the flows: who does what, on which screen, and what the system records.
+State on 29 Dec 2026. This file describes the flows: who does what, on which screen, and what the system records.
 It replaces the older feature, spec and plan documents. How the system is built is in `ARCHITECTURE.md`.
 
 EasAlpha is a cloud restaurant POS. It has three code folders: `easalpha-web` (Next.js: admin panel, till, kitchen,
@@ -158,7 +158,11 @@ Payment status is separate:
    phone, or add a new one.
 5. The cashier adds items: tap a tile, scan a barcode, use Quick Add, or search. An item with sizes or extras opens the
    modifier screen (size, modifier groups, kitchen note, quantity). A deal adds its fixed items as one line.
-6. The system prices each line: the price for the order type, modifiers, the product's own discount, then tax.
+   An extra must be one that the line's product offers, in a whole number from 1 to 20. An extra that lowers the
+   price counts once, and the extras never take a line below zero. A line from a guest (QR page, website) carries a
+   whole quantity from 1 to 99 and only extras that are on sale.
+6. The system prices each line: the price for the order type, modifiers, the product's own discount, then tax. When
+   the cashier has chosen a tax rate or No Tax for the order, every line added later follows that choice.
 7. The cashier sends the order (F5 on classic; "Order & Pay" or Unpaid on simple). Hold (F4) parks a draft instead.
 
 What the system records when an order is placed (`Orders::Transitions.place!`):
@@ -169,7 +173,10 @@ What the system records when an order is placed (`Orders::Transitions.place!`):
 - a story entry "punched" with the user, device and amount;
 - a delivery record for a delivery order.
 
-Each line stores a snapshot of name, price, tax and recipe cost. Later menu changes never change old orders.
+Each line stores a snapshot of name, price, tax, recipe cost and the product's own discount (its type and value) as
+they stood when the line was made. Later menu changes never change old orders: a new price or a new product discount
+applies to lines made after it. Saving an order reprices its lines only when the order type is changed; the lines
+then take the new type's prices and the product discount of that moment.
 
 Permission-gated actions on a line, each written to the audit log: open item with a typed name and price
 (`items.open`), price override (`prices.override`), staff meal or complimentary with a reason (`orders.staff_meal`).
@@ -185,6 +192,10 @@ Permission-gated actions on a line, each written to the audit log: open item wit
 5. Changing the waiter on a sent order writes "Waiter changed: A → B" in the order's story.
 
 Editing a sent order needs `orders.edit_after_send`.
+
+Taking every item off a sent order is refused for everyone, managers included (`order.empty`): that is a cancelled
+sale, so the order is voided with a reason instead. An order with no items left cannot be completed either. A draft
+or a held order was never sent and may be emptied.
 
 ### 2.6 Payment
 
@@ -224,7 +235,16 @@ What the system records on payment:
   and a tax invoice when tax reporting is set up;
 - stock deduction (section 6.2).
 
+An order can also become fully paid without a new payment, when its total falls to what a part payment already
+covered. It then gets the same first-paid steps (customer count and spend, points, tax invoice) once, when it is
+completed. A free order (a staff meal, or a total of nothing) completed without a payment gets a receipt number but
+no customer count, no points and no tax invoice.
+
 Rules the processor applies:
+
+- The discount limit is asked once more before the money is taken (section 2.7).
+- A voucher that gives nothing on the order as it stands, and points above the loyalty cap, go back to the customer
+  when the order is paid in full or completed (section 11).
 
 - Cash above the amount due is change. Any other method above the amount due is refused.
 - A method marked "needs reference" is refused without one.
@@ -239,12 +259,26 @@ Order-level discounts are spread over the lines so that tax is worked out on the
 
 | Kind | Who applies it | Limit |
 |---|---|---|
-| Manual percent or fixed | Cashier, with a reason | The role's limit (Cashier 10 percent). Above it a manager PIN is asked and both names are saved |
-| Coupon (promotion with a code) | Cashier types the code | The promotion's own rules, minimum order and use limit |
-| Voucher | Cashier types the code | Never counts against the cashier's limit. A personal voucher works only for its customer |
+| Manual percent or fixed | Cashier, with a reason | The role's limit (Cashier 10 percent), for all manual discounts on the order together. Above it a manager PIN is asked and both names are saved |
+| Coupon (promotion with a code) | Cashier types the code | The promotion's own rules, minimum order and use limit. A promotion saved without a code is applied to no order |
+| Voucher | Cashier types the code | Never counts against the cashier's limit. A personal voucher works only for its customer. Below its batch's minimum spend it gives nothing |
 | Regular discount | The system | Automatic by recency tier (section 11) |
 | Membership card | The system | Automatic for a customer with a live card |
 | Loyalty redemption | Cashier | Capped at a percent of the bill |
+
+How the discount limit is applied (`Orders::DiscountLimit`):
+
+- It counts the manual discounts nobody who may go above the limit stands behind: no manager's PIN is on them, and
+  the member who gave them cannot go above the limit alone. Coupons, vouchers, points, the regular discount and
+  membership cards never count. A discount on a line that was taken off the order gives nothing and is not counted.
+- It is asked when a discount is added and when a save changes the order. A save of an order that was already above
+  the limit before the edit is not held up.
+- It is settled at payment: when money is taken for the order, and when an order is completed with nothing more to
+  pay, the order must be inside the limit or carry a manager's name. A manager taking the money stands behind the
+  discounts; otherwise the till asks for a manager PIN. This catches the roads round the first two checks, such as
+  two tables merged into one order or a guest round rejected after a fixed discount was given.
+- A voucher's minimum spend and the points cap are checked again every time the order is priced, so an order cut
+  after the discount went on gets a smaller discount, or none.
 
 ### 2.8 Tax
 
@@ -253,7 +287,10 @@ Order-level discounts are spread over the lines so that tax is worked out on the
 - Each tax rate is inclusive or exclusive (`easalpha-api/app/models/tax_rate.rb`). Inclusive tax is taken out of the
   price. Exclusive tax is added on top.
 - A tax rate can be linked to a finance account. The cashier can choose a rate or No Tax on the order. The choice
-  re-prices every line while the order is editable.
+  re-prices every line while the order is editable, and every product, deal or open item added afterwards carries
+  the same choice.
+- A product's tax is its own rate while that rate is active, else the default rate (`TaxRate.for_sale`). Food cost
+  and Product Analysis work out the price before tax with the same rule.
 - Tax invoices go to the tax authority through a queue (Finance, Tax invoices). A failed send is retried by a job.
 
 ### 2.9 Unpaid orders and reopening
@@ -274,8 +311,9 @@ Reopen:
 3. The user edits it. Deleting a line needs `DELETE_ORDER_ITEM`. Lowering a quantity needs
    `MODIFY_REOPEN_DECREASE_QTY`. A user with the `REQUIRE_PIN_FOR_ORDER_UPDATE` restriction must give a PIN to save.
 4. Stock follows the edit by the difference only.
-5. The order must go through the payment screen again. If the total fell below what was paid, the server refuses to
-   complete it until the difference is refunded.
+5. The order must go through the payment screen again. If the total fell below the money the order still holds
+   (what was paid less what was already refunded), the server refuses to complete it until the difference is
+   refunded. Money already given back is not asked for a second time.
 
 ### 2.10 Void and refund
 
@@ -286,13 +324,23 @@ Reopen:
 | Needs | A reason | A reason, an amount and a method |
 | Order becomes | `voided` | `refunded` when the whole amount goes back |
 | Kitchen | A `cancelled` ticket if it was sent | Nothing |
-| Stock | Not cooked yet: returned (when Return stock on cancellation is on). Ready or served: recorded as waste | Full refund: returned or wasted by the same rule. Part refund: no stock moves |
-| Also | Table freed, vouchers and coupon uses given back, loyalty points returned, owner alerted on a large void | Money leaves the account it is refunded from |
+| Stock | Not cooked yet: returned (when Return stock on cancellation is on). Ready, served or dispatched: recorded as waste | Full refund: returned or wasted by the same rule. Part refund: no stock moves |
+| Also | Table freed, vouchers and coupon uses given back, loyalty points returned, owner alerted on a large void | Money leaves the account it is refunded from. Full refund: the points the order earned are taken back and the points spent on it are returned. Part refund: no points move |
 
 - A paid order cannot be voided. It is refunded.
-- A refund to khata goes back to the account the money came from. On a split bill the cashier picks whose account.
+- A void after cooking writes the recipe ingredients and extras of the order's lines out of stock as waste, also when
+  the order had taken no stock yet. Packaging is not wasted. Nothing is written while Deduct on sale is off.
+- A delivery order cannot be voided while its rider still holds the cash collected for it (section 4.3).
+- A refund to khata goes back to the account the money came from. When nobody is named, it goes to the one account
+  that still carries part of the order. When several accounts do, the server asks whose (`refund.customer`) and the
+  cashier picks. When none does, it is store credit for the order's customer. The walk-in customer has no account
+  and is refused. A person's refund is capped at what their share put on their account.
+- A refund in money is capped so that an amount already given as store credit is not paid out again in cash.
 - An order on a locked day cannot be voided or refunded until a manager reopens the day.
 - Nothing financial is ever deleted. "Delete order" in the admin Orders list is a void with a reason.
+- A member limited to some branches cannot open, change, pay, void or refund an order of another branch
+  (`branch.not_allowed`, 403). The same holds for a record from a till's offline queue, for the kitchen's start and
+  bump, and for accepting or rejecting a QR order.
 
 ### 2.11 Receipt and slips
 
@@ -383,7 +431,7 @@ Both have a sound switch on the screen. Neither needs a staff login.
 | `failed` | Rider, with a reason | Can be assigned again |
 
 A rider marking an order delivered does not close it. The cashier takes the payment and completes the order at the
-till.
+till. A delivered delivery cannot be unassigned: it stays with its rider until the rider is settled.
 
 ### 4.2 The rider app (`/rider`)
 
@@ -416,14 +464,40 @@ Settlement (Riders, Rider Vault, or the till's Delivery tab):
 
 Cash on delivery is counted once. If the till already took the payment, the rider owes nothing for that order.
 
-A float "spend" (for example fuel) records an expense. Temporary riders have a lifetime: one order, N orders, the rest
-of today or N hours.
+While a rider holds the cash of a delivered, unsettled delivery, the order is protected (`order.rider_cash`, 409):
+
+- It cannot be voided, whatever its order type is by then. Take the payment and refund it, or, when the customer got
+  the cash back, set Cash collected to 0 on the delivery and then void.
+- It cannot be completed unpaid (Direct Unpaid Orders). Settle the rider or take the payment first, or set Cash
+  collected to 0.
+- A void made on an offline till arrives refused and waits on the Attention page.
+
+For orders that were voided or completed unpaid in this state before 29 Dec 2026, the settlement preview shows their
+cash on its own lines ("Collected on orders voided since", "Collected on orders completed unpaid") and not as paid
+at the till.
+
+Float movements and the books:
+
+- A float "spend" (for example fuel) records an expense dated to the business day, and posts a voucher: the expense
+  category's account out of 1030 Petty Cash. Voiding that expense reverses the voucher and puts the money back on
+  the rider's float, with a row on the statement. It is refused when the rider was removed.
+- An adjustment can be up or down, never below a float of nothing. It posts 1030 Petty Cash against 5195 Cash Over
+  and Short.
+
+A rider who is switched off stays listed as Inactive in Delivery Boy Management and Rider Vault, can be switched on
+again, and can still return float and be settled. Switching a rider off is refused while the rider holds float or has
+unsettled deliveries, as a delete is.
+
+Temporary riders have a lifetime: one order, N orders, the rest of today or N hours.
 
 ---
 
 ## 5. Online ordering and QR table ordering
 
 Both arrive in one place: the till's QR orders tab and Admin, Orders, Online & QR orders.
+
+A business that is read-only (an unpaid or cancelled subscription) takes no order from the storefront or the QR
+menu. The storefront answers "Online ordering is closed right now" and the QR menu asks the guest to call a waiter.
 
 ### 5.1 Storefront (`/store/<slug>`)
 
@@ -495,7 +569,18 @@ Rules:
 - A reopened order that is edited moves stock by the difference only.
 - A void or full refund returns the ingredients when Return stock on cancellation is on. Otherwise it records waste.
 - Safety net: a job every 10 minutes finds completed orders whose stock never moved and deducts them, dated to the day
-  of the sale. Inventory Reports, Deduction Health shows the job, checks one order number and has a Retry button.
+  of the sale. It leaves out orders sold while Deduct on sale was switched off, so switching it on does not deduct
+  past sales. Inventory Reports, Deduction Health shows the job, checks one order number and has a Retry button;
+  Retry still deducts one such order on purpose.
+- A recipe's source section counts only at its own branch. A sale at another branch takes that branch's default
+  section and books the cost there. A refund returns stock to the section the sale took it from.
+- A deal takes the order-type consumables (box, bag) of every product inside it, and its recipe cost is the sum of
+  its parts' recipes.
+- A branch has one default section. Saving a section as the default takes the mark off the branch's other sections.
+- Stock in Hand, Items, the item page with its ledger, Demand (also its "on order" figure) and the Low only filter
+  read the stock of the branch being viewed, not the whole business.
+- An item cannot be archived while an active recipe, a prep recipe that makes it, a product's Order Inventory line, a
+  packaging rule or a modifier still uses it (`stock.item_in_use`, 409). The message names what uses it.
 
 ### 6.3 Stock documents
 
@@ -515,16 +600,42 @@ Every manual stock change is a numbered document (Inventory, Stock Actions). Eac
 
 Document statuses: draft, awaiting approval, in transit, posted, voided.
 
-- Someone who can view stock drafts and submits. Posting and approving need `stock.actions`.
-- A document cannot post on or before the stock day lock, on a closed business day, or with a future date.
+Who may write which kind (a saved document is always judged by its own kind, never by a kind or an id sent with the
+request):
+
+| Kind | Draft, change, submit | Post |
+|---|---|---|
+| Waste | `stock.actions` or `stock.waste` | The same |
+| Count | `stock.actions` or `stock.count`; any till user while Counting open is on | The same |
+| Goods receipt, transfer, adjustment, opening balance | `stock.view`, `stock.actions` or `PURCHASE_ORDERS` | `stock.actions`. A create that posts in the same request is a posting |
+| PO receipt, supplier return, production | Never by hand (`stock.kind_not_manual`, 409) | Written by Purchasing (Receive, Purchase Returns) and by Inventory, Production |
+
+- A document cannot post on or before the stock day lock, on a closed business day, or with a future date. The form's
+  default date is the branch's business day.
+- Saving and posting from the form is one step: a refused post leaves no draft behind and takes no number. A draft
+  the form did save is rewritten with what the form sends now.
 - A manual move that would take a level below zero is refused unless the setting allows it.
 - Ledger rows are never edited. A voided document is reversed with new rows.
+- The stock document of a posted goods receipt or purchase return cannot be voided in Stock Actions. The receipt is
+  cancelled in Purchasing, which takes the supplier balance and the voucher back with the stock.
+- Branches: a document belongs to the branch that wrote it, and its sections must be sections of that branch
+  (`stock_section.other_branch`, 422). Only the far end of a transfer may be at another branch, and whoever works
+  there may read and receive it. A member limited to some branches cannot write, post, change or void a document or
+  read a section of another branch (`branch.record_not_allowed`, 403).
+- Recosting: posting a document that carries a cost (goods receipt, PO receipt, opening balance, production,
+  adjustment) and cancelling a posted document both work the recipe costs out again.
+- Opening stock: the item import posts opening quantities as one Opening Balance document per section. In the books
+  an opening balance goes against 3010 Owner's Capital, not against Waste and Spoilage as a count or an adjustment
+  does. An item that already has stock movements in the section keeps its level; the import leaves that quantity out
+  and says so. Movements of a voided document do not count as movements.
 
 ### 6.4 Purchasing and receiving
 
 1. Purchasing, Purchase Orders: create a PO for a supplier with items, quantities and prices. A purchaser can be
    named. A supplier or item can be created inline with the right permission.
-2. PO statuses: draft, sent, partial, received, cancelled.
+2. PO statuses: draft, sent, partial, received, cancelled. Close ends a partly received order as it stands: it reads
+   Received, what came stays in stock and is owed, the rest is no longer expected and no longer counts as on order.
+   The audit log keeps who closed it and what was not received. Cancelling one of its receipts opens it again.
 3. Receive the PO (in full or in part). The system:
    - posts a PO receipt into the chosen section;
    - updates each item's weighted average cost;
@@ -535,9 +646,35 @@ Document statuses: draft, awaiting approval, in transit, posted, voided.
 5. Purchasing, Purchase Returns: return goods against a receipt. Settle it as a credit note (lowers the balance) or a
    cash refund (money into an account).
 
+Rules for receipts:
+
+- A receipt against an order is filed under the order's own branch.
+- A receipt can name only an open order (sent or partial) placed with the same supplier, and each of its lines can
+  name only a line of that order, with that line's item (`purchase_order.status`, `goods_receipt.order_supplier`,
+  `goods_receipt.order_line`). A closed order is not opened again by a new receipt.
+- A receipt dated after today at the branch is refused (`goods_receipt.future_date`).
+- Cancelling a receipt takes the stock, the supplier balance and the voucher back and recosts the recipes.
+
+Paid, Partial and Unpaid compare the payments with what the supplier is to be paid for the order
+(`PurchaseOrder::PAYABLE_SQL`): for a received order, what its posted receipts billed less the credit notes on them;
+for a sent or partial order, the ordered total, or the billed figure once that is higher; for a draft or cancelled
+order, the ordered total. A cash refund changes nothing here.
+
+Rules for returns:
+
+- A return that names a receipt is checked against it: the receipt is posted, it came from the same supplier, every
+  returned item is on it, and no more goes back than was received less what was already returned.
+- Such a return is made at the receipt's branch (`purchase_return.receipt_branch`); the message says to switch to it.
+- The price of a return line is not checked against the receipt (`PLAN.md` D22). A return cannot be cancelled.
+
+A member limited to some branches cannot open another branch's order, receipt or return (`branch.not_allowed`, 403).
+
 Other screens: Goods received (receipts without a PO), Purchase Price History (flags "wrong unit" when a purchase is
 20 times off the usual price, and "valued below what you pay" when the booked cost is under 80 percent of the paid
 price), Payables aging, Purchases report, and Inventory, Demand (reorder suggestions: buy or transfer).
+
+Payables aging is built from dated charges, with payments and credits applied to the oldest charge first. For a past
+"as of" day it shows what was owed on that day. The page asks for the branch's own today until the user picks a date.
 
 The nine PO permissions (`PO_CREATE`, `PO_EDIT`, `PO_DELETE`, `PO_RECEIVE`, `PO_RETURN`, `PO_PAYMENT`, `PO_ADD_ITEM`,
 `PO_ADD_SUPPLIER`, `PURCHASE_ORDERS`) are checked one by one.
@@ -560,13 +697,25 @@ Inventory Reports, Actual vs Theoretical compares two counts against what recipe
   Inventory Reports, Waste & Adjustments lists it by entry, reason and item.
 - Prep batch: Inventory, Production. A sub-recipe (for example a sauce) is produced in a quantity. The system takes
   the ingredients out of the section and puts the output item in at the batch cost. After that the output is deducted
-  like any item. Inventory Reports, Prep Batches lists the batches.
+  like any item. Inventory Reports, Prep Batches lists the batches; a voided batch is left out of the report and
+  marked on the Production list. Prep batches and Production documents share one number series.
+- A batch's section must belong to the branch it is made at, and so must the recipe's source section
+  (`stock_section.other_branch`, 422). A recipe that takes its ingredients from another branch's section is produced
+  at that branch, or its Source section is set to Default section.
 
 ### 6.7 Costing and valuation
 
 - Cost is the weighted average, updated on each receipt.
-- Food cost percent is recipe cost over the selling price before tax. It shows red above the target in Inventory
-  Settings. Inventory, Food cost and the Product Analysis view show it per product and per order type.
+- A sale return is not a receipt. Units the sale took from stock come back at the cost they went out at. Units that
+  were sold with nothing on hand come back at the current average and leave it alone. With nothing on hand after
+  the return, the average stands.
+- Food cost percent is recipe cost over the selling price before tax. The price before tax uses the tax a sale
+  really carries: none while tax is switched off, the product's own active rate, else the default rate. It shows red
+  above the target in Inventory Settings. Inventory, Food cost and the Product Analysis view show it per product and
+  per order type.
+- AI Pricing compares the price with the recipe's cost per serving, not the cost of a whole batch.
+- The order's Cost Analysis takes each ingredient's cost from the value its stock ledger row holds.
+- A unit's stored conversion comes before its Factor to base, on the screens as on the server.
 - An ingredient used at more than 10 times its typical amount is flagged as a probable wrong-unit recipe.
 - Inventory Reports, Valuation & COGS: stock value by section, category and item at average cost, and cost of sales
   against revenue. Items below zero are listed as short, not subtracted.
@@ -592,6 +741,10 @@ items and hides Khata on the till. No record is deleted by switching off.
 - Old balance from a paper register: one opening entry per customer, with a reason.
 - Add charge / credit: a correction up or down, with a reason. It needs `khata.adjust` or a manager PIN.
 - Entries are insert-only. A mistake is reversed with a new entry. Both stay on the ledger.
+- A reversal and its voucher are dated today. It is refused (`day.locked`, 409) when today is closed at the branch
+  the reversal is made from, or at the branch where the entry was made, because the reversing voucher is filed under
+  that branch. The message names the branch; a manager reopens the day there, or the entry is reversed on the next
+  open day.
 - Charge products (Customers, Customer Ledger): puts products on the account from the admin. It is a real takeaway
   order paid by khata, with no kitchen ticket, and it deducts stock.
 
@@ -612,6 +765,7 @@ items and hides Khata on the till. No record is deleted by switching off.
 | Credit hold | Refused while a bill is overdue by more than `khata.credit_hold_days` (0 means never) |
 | Walk-in | Never on account |
 | Offline | The till checks the saved limit before taking a khata part. If a sale made offline breaches a limit at sync, the sale stands and the breach is written to the audit log |
+| Quick Pay | Khata is not offered while the Customer accounts module is off. Offline, Quick Pay refuses a sale that passes the saved limit or a customer who may not buy on account. Online it warns and the server decides |
 
 ### 7.4 Split bill over several accounts
 
@@ -631,7 +785,9 @@ What stays per order and what is per person:
 | Stock, kitchen tickets, revenue, tax, commissions | The khata charge, the ledger entry, the WhatsApp message |
 | Customer spend, order count and loyalty points (all go to the host) | The name on each receipt line |
 
-A refund of a share goes back to that person's account, up to what their share put there.
+A refund of a share goes back to that person's account, up to what their share put there (the rules for choosing
+the account are in section 2.10). The overdue check and the credit hold count such a refund for the person whose
+account it went to, so a sharer is not held or reminded for a bill the refund settled.
 
 ### 7.5 Payments from customers
 
@@ -640,7 +796,13 @@ A refund of a share goes back to that person's account, up to what their share p
 2. The system lowers the balance, posts the money to the method's account and writes a journal voucher.
 3. The customer gets a WhatsApp balance message when auto-send is on.
 
-Money can also be paid back to a customer (direction "paid").
+Money can also be paid back to a customer (direction "paid"). A pay-out is new debt dated on its own day. It does
+not undo an earlier receipt, so a payment that was received and later paid back still counts as having settled the
+bill it paid (`PLAN.md` D18). A credit entry that was reversed does not count as settling a bill.
+
+On Customers, Customer Payments the Received and Paid out totals always cover both directions for the chosen dates,
+method, customer and search, whichever tab is open; the rows and the counts follow the tab. Search matches the
+payment number and whatever the customer search matches (a phone typed as 0349... finds +92349...).
 
 ### 7.6 Statements and bills
 
@@ -658,6 +820,16 @@ while WhatsApp can send. An overdue reminder goes out only if the owner sets `kh
 
 A nightly job rebuilds every stored balance from the ledger.
 
+Rules for aging (the customer ledger, Customer AR Aging and the aging block of Financial Reports):
+
+- Payments and refunds settle the oldest debt first.
+- For today, aging reads today's balances. For a past "as of" day it reads the ledger as it stood on that day: the
+  customers who owed then, and only the entries dated up to that day, so each total equals that customer's ledger
+  closing on that day. "Past" is judged by the branch's business day, not the server's date.
+- An opening balance or correction that was reversed takes no part in aging, and neither does its reversal.
+- Customer Insights "To receive" adds up only the customers who owe. Money held in advance for one customer is not
+  taken off what the others owe.
+
 ---
 
 ## 8. Money
@@ -672,6 +844,11 @@ A nightly job rebuilds every stored balance from the ledger.
 - Account entries cannot be edited. A mistake is reversed.
 - Khata has no account. Two internal methods (the canteen's company subsidy and the payroll salary deduction) move no
   money and have no account. The till never offers them.
+- Accounts and branches: a cashier's drawer and a branch's safe belong to that branch. An account with no branch
+  (Cash, Bank, the wallets) belongs to the whole business. A member limited to some branches sees the business-wide
+  accounts and the drawers and safes of their own branches, in the list, the totals and the Combined Ledger. Opening,
+  changing, adjusting, transferring to or from, or verifying an entry of another branch's account is refused
+  (`branch.record_not_allowed`, 403). The same goes for opening, changing or voiding another branch's expense.
 
 ### 8.2 Shifts
 
@@ -688,8 +865,14 @@ A nightly job rebuilds every stored balance from the ledger.
 7. Settle: the shift's takings move from the drawer to company cash. Finance, Shifts lists each shift with its
    settlement state.
 
+The Z report's orders are the shift's own orders, plus orders rung up with no shift (a waiter's tablet, a QR code,
+the website, Foodpanda) whose money this shift took. An order paid across two shifts belongs to the shift that took
+its last payment, so it is counted once. Voids and discounts follow the same set of orders. The stored Z report of a
+closed shift is not rewritten.
+
 With the payroll module on, a cashier who is an employee enrolled for fingerprint attendance must check in before
-closing the shift.
+closing the shift. "Fingerprint to close shift" applies when it is on in the Defaults rule or in the employee's own
+rules, at the shift close and when a close made offline is replayed.
 
 The Shift screen also shows "Waiters today": each waiter's orders, sales and open bills.
 
@@ -714,6 +897,17 @@ one go. Open tills block it unless forced. The Cashier Till Report shows "In til
   on the till.
 - An expense posts money out of its account and writes a journal voucher. A voided expense is reversed.
 - Sources: admin, till, payroll sync (salaries, wages, advances) and rider float spend.
+- Voiding an expense paid from a drawer: while the shift is open the drawer expects the cash again, and a closed
+  shift is put right by its settlement. When the shift is already settled, the void posts a shortage to Cash Over
+  and Short for exactly the amount it put back, so nothing stays on the drawer.
+- Voiding a rider float spend puts the money back on the rider's float (section 4.3).
+- Salary money on the Expenses screen is not voided like other expenses:
+
+  | Expense | Void |
+  |---|---|
+  | A wage payment | Refused here. Void it from Pay Wages, which also gives back any advance it recovered |
+  | The salary of a paid payslip | Refused. A paid payroll cannot be undone |
+  | A salary advance | Cancels the advance with the expense: the advance becomes rejected with nothing outstanding, the reason is noted and no later pay recovers it. It needs payroll access (`payroll.manage` or `PAYROLL`) as well as `expenses.manage`. It is refused once part of the advance was recovered from pay, or while a payroll run that is not paid yet is set to recover it (cancel the run first) |
 - Finance, Overheads: labour, gas and rent as a cost per order or per month. They are never stock items.
 
 ### 8.5 Supplier ledger and payments
@@ -754,6 +948,15 @@ Finance screens:
 | Reports, Financial Reports | Profit and loss |
 | Tax invoices | Invoices sent to the tax authority and the queue |
 
+In the Cash Flow statement a float, a cash in or a drop between a drawer and the safe is one move inside the
+business: the safe's side is set against the drawer's side (same reference, same business day). Only what the journal
+books to the owner counts as a contribution or a withdrawal, and the three blocks plus transfers add up to the change
+in cash.
+
+Reports, Branch comparison lists only the branches the member works at, and its totals and shares are of the branches
+shown. The other statements (journal vouchers, equity, cash flow, trial balance, balance sheet, liabilities) show the
+whole business to anyone who may open them.
+
 ---
 
 ## 9. People
@@ -771,6 +974,37 @@ Finance screens:
   edited, the member's own list is the whole truth and the role no longer applies.
 - A change takes effect at the member's next sign-in or token refresh, within 15 minutes.
 - Every check runs on the server.
+
+What a member with `staff.manage` (a staff manager) may change:
+
+- Nobody gives access he does not hold. Adding a member, changing a member's role, editing permissions and putting
+  a member back on their role are all checked against the caller's own permissions. Copying, editing or removing a
+  role is refused when the role holds more than the caller does. A restriction such as
+  `REQUIRE_PIN_FOR_ORDER_UPDATE` is not access and can always be put on.
+- Nobody changes a member who holds more than he does: role, permissions, branches, PIN, sessions, deactivate or
+  reactivate. Only an owner changes an owner. Everyone may still change their own PIN and details. The refusal reads
+  "Ask an owner to make this change" (`staff.higher_access`, 403).
+- Branches: a member needs All branches or at least one open branch (`staff.no_branch`). A staff manager who works
+  at some branches only cannot give All branches, or a branch he does not work at, to himself or anyone
+  (`staff.branch_not_yours`). A branch cannot be archived while a member works only there.
+- A member limited to some branches signs in at one of their own branches, and the admin's branch picker offers only
+  those. A till never moves: it sells at the branch it stands in.
+
+PIN lockouts (`Auth::PinThrottle`). Wrong PINs are counted where they are typed: per till for a sign-in, per member
+for a manager approval or an attendance PIN.
+
+| Count | Rule |
+|---|---|
+| Quick | 5 wrong PINs lock for 15 minutes. A right PIN clears the count |
+| Slow | 20 wrong PINs within an hour lock for 15 minutes, and so does every further wrong PIN in that hour. A right PIN does not clear this count |
+| Setting PINs | Each PIN that a member who is not an owner tries to set is counted: 30 in an hour lock PIN setting for 15 minutes. "This PIN is already in use" also counts as a wrong PIN against that member and is written to the audit log |
+
+Alerts that carry the business's money (the daily summary, a scheduled report, cash short, a big void, a rider's
+shortfall, an offline sale below the menu price) are shown only to members who hold `settings.manage`,
+`reports.view_all`, `staff.manage` or `finance.view`. Stock and order alerts, and a member's own alerts, are shown to
+everyone.
+
+A staff invitation by email carries the link and the names; it is sent again with Resend on the invitation.
 
 Permission codes are in `easalpha-api/app/models/permission.rb`. There are two families in one registry:
 
@@ -806,14 +1040,45 @@ Reports, Leave, Holidays, Employee Rules and Defaults.
 1. An employee is enrolled with a fingerprint id.
 2. A scan (from a reader, a kiosk tap or a manual mark) checks the employee in. A second scan checks out. A second
    tap inside the checkout gap shows "Already marked".
-3. The status is decided at check-in from the minutes after shift start: present, late, half day or absent.
-4. A job every 30 minutes closes yesterday's open rows as missing punches. A missing punch earns no overtime.
+3. The status is decided at check-in from the minutes after shift start: present, late, half day or absent. Late is
+   more than "Late after" minutes after the shift start. A blank "Late after" means there is no late rule; the
+   default is 15 minutes.
+4. A job every 30 minutes closes open rows nobody checked out, each at the end of its own business day, as missing
+   punches. A missing punch earns no overtime.
 5. Days without a scan are filled as weekly off, holiday or approved leave by name, and otherwise absent when the rule
-   says so.
+   says so. Only days that have ended are filled, and only an employee who keeps attendance is filled as absent.
 
-Rules (Defaults, and per employee): a master switch, shift start, thresholds for late, half day and absent, overtime,
-weekly offs, free allowances, penalties (fine, lose the day's pay, both or none) and a fine cap. With the master
-switch off every scan is Present. When no rule exists the branch's business-day start is the shift start.
+Late check-out: a scan after the business day has ended is taken as yesterday's check-out, with its overtime, when
+it is nearer to the end of yesterday's shift than to the start of today's, and comes within 4 hours of the later of
+the shift's end and the day's end. Any other scan is the new day's check-in. Shifts are placed by business day, so a
+shift from 00:00 to 08:00 belongs to the day before.
+
+Who keeps attendance (`Payroll::Attendance.kept?`). An employee is counted absent on a working day without a scan
+only when they keep attendance:
+
+- they have a day scanned or marked by hand in the period or the 30 days before it; or
+- somebody in the business has such a day, and the employee is enrolled on the reader or was ever scanned or marked
+  up to the end of the period.
+
+Rows the system filled in on its own do not count. So staff who were never scanned or marked are not absent, an
+employee marked by hand who stops coming is absent, and a business that stops keeping attendance clears after 30
+days. To stop absences for one person, set Left on, or switch "A day with no scan counts as absent" off in that
+employee's own rules.
+
+Rules (Defaults, and per employee): a master switch, shift start and end, thresholds for late, half day and absent,
+overtime, weekly offs, free allowances, penalties (fine, lose the day's pay, both or none) and a fine cap. With the
+master switch off every scan is Present. Until rules are saved the branch's business hours are the shift. Saved rules
+hold both shift times; a time left blank keeps the saved one, or 10:00 to 22:00 on a new rule. The Salary
+Calculation Method and the fixed divisor are read from the Defaults rule for every employee, also for one who has
+rules of their own.
+
+Holidays are paid or unpaid. A holiday saved as Unpaid costs a monthly employee one day at the divisor, and a weekly
+or daily wage pays nothing for that day, also for staff who keep no attendance. An unpaid holiday on the employee's
+weekly off costs nothing. A day that an earlier run filled in as absent is read again when leave or a holiday is
+recorded for it later; an absence a manager marked stays.
+
+On the Today tab, Check in and Manual check out are offered only for the business day running now. An earlier day
+is recorded with Mark.
 
 Leave requests are paid, unpaid or sick, and are approved or rejected.
 
@@ -824,26 +1089,41 @@ weekly or daily.
 
 Monthly run (Payroll, Run Payroll):
 
-1. Generate the run for a month, for one branch or all branches. One payslip per employee and month.
+1. Generate the run for a month, for one branch or all branches. One payslip per employee and month. Everyone whose
+   time with the business overlaps the month is paid for it, also someone who joined and left inside the month. An
+   employee who was deleted gets no payslip, so set Left on and delete after the run is paid (`PLAN.md` D20).
 2. Each payslip holds: base pay (pro-rated for joiners and leavers), salary components, absence deduction (calendar
    days or a fixed 26), late fines, tips and commissions, advance recovery and canteen meals.
+   - A payslip never goes below zero. What the month earned covers the deduction components in their order (the
+     canteen line last), then the fines, then the absence. A figure that had to be cut keeps what was asked beside
+     it. A run's total counts an older negative payslip as zero.
+   - A salary component pays the employee's own figure first: an own percent on a Fixed component is a percent of
+     base, an own amount on a Percent component is that amount, and a row with no figure of its own takes the
+     component's default. A component removed from the list is not paid, even where it still sits on employees.
 3. The run saves a snapshot of the rules it used. Later rule changes never move a paid month.
 4. Approve the run, then pay it from an account. Paying records salary expenses, closes the advances recovered and
-   settles the canteen meals on each worker's account.
+   settles the canteen meals on each worker's account. The canteen amounts a run holds are settled even when the
+   canteen module or its payroll setting was switched off after the run was generated.
 5. A run can be cancelled before it is paid. That releases its advance reservations.
 
 Run statuses: generated, approved, paid, cancelled.
+
+Payroll is business-wide: a member who holds `payroll.manage` sees every branch's employees and can run any
+branch's payroll, also when limited to some branches elsewhere (`PLAN.md` D21).
 
 Daily and weekly wages (Payroll, Pay Wages):
 
 1. The screen lists daily and weekly employees with what is due.
 2. Days worked come from attendance. The manager can change the days and the amount.
-3. A daily wage pays the days worked. A weekly wage also pays the weekly off, holidays and approved paid leave.
+3. A daily wage pays the days worked. A weekly wage also pays the weekly off, paid holidays and approved paid leave.
+   A holiday saved as Unpaid is not paid, and a day of approved paid leave or a paid holiday is paid even when an
+   earlier payroll run had filled that day in as absent.
 4. Paying records a Wages expense from the drawer or an account, can recover advances, and messages the employee.
 5. A wage payment can be voided with a reason. It needs `wages.pay` or `payroll.manage`.
 
 Other screens: Overview, Ledger, Reports, Settings, Employee Statement (earned, paid, advances, balance; can be sent
-on WhatsApp).
+on WhatsApp). In the Employee Ledger an advance recovered from pay is two lines, a debit for the amount held back and
+the credit for the advance repaid, so the ledger agrees with the statement.
 
 ### 9.4 Advances
 
@@ -853,6 +1133,9 @@ on WhatsApp).
 4. The next payroll run, or a wage payment, recovers it. When nothing is outstanding the advance is repaid.
 
 Statuses: pending, approved, rejected, paid, repaid.
+
+A paid advance is undone by voiding its expense (section 8.4), which needs payroll access. The advance then reads
+rejected, with the reason "payment voided", and nothing is recovered from pay.
 
 ---
 
@@ -874,10 +1157,22 @@ customer accounts with it.
 
 A blank worker price means the menu price. A lower price means the company pays the difference.
 
+Rules for a plan:
+
+- A dish added to a plan must be on sale. A dish the plan already holds keeps its row when the product is switched
+  off or archived later, so the plan can still be saved.
+- A dish with a meal claimed cannot be removed. A dish whose only meals were cancelled cannot be removed either
+  (`canteen.item_has_record`), because the cancelled meal's record is kept.
+- A plan with cancelled meals on record cannot be deleted (`canteen.plan_has_record`). Unpublish it to stop serving
+  it.
+- Copying a day copies every session or none. A dish no longer on sale is left out, a session with no other dish is
+  not copied, and the answer names the dishes left out.
+
 ### 10.2 At the kiosk and counter
 
 1. The worker puts a finger on the reader. The reader types an id and Enter, like a keyboard. A card reader works the
-   same way. With `canteen.manual_lookup` on, staff can find a worker by name, phone or CNIC.
+   same way. With `canteen.manual_lookup` on, staff can find a worker by name, phone or CNIC. A short id, such as a
+   device's user number 42, is read only when a worker in the kiosk's list is enrolled with exactly that id.
 2. The kiosk shows the dishes of the session being served now. The worker taps one. With one dish there is nothing to
    choose.
 3. A green screen shows the token (for example `Q1-017`), the worker's name and the dish. A slip prints when a printer
@@ -897,6 +1192,13 @@ both shares and frees the dish count. The worker may then take a meal again in t
 - A free meal is just placed and completed.
 - With `canteen.payroll_deduction` on, the monthly run adds a line "Canteen meals (n)" with the month's worker share.
   Paying the run records a receipt on the worker's account with method "Salary deduction", so the account clears.
+- The deduction is never more than the worker's account still owes, when the run is generated and again when it is
+  paid. A meal the worker paid at the counter, or one that was cancelled, is not taken from the salary a second
+  time. A meal claimed after its month's run was generated is taken by the next run.
+- When the canteen line gets smaller at payment on a payslip that had been cut to what the month earned (section
+  9.3), the amount freed goes back to the fines and the absence first. Only the rest is paid out.
+- Paying a run settles the canteen amounts it holds, also when the module or `canteen.payroll_deduction` was
+  switched off after the run was generated.
 - Daily and weekly wage earners keep their balance on the account for the statement.
 
 ### 10.4 Reports, offline and business day
@@ -924,11 +1226,11 @@ Delivery, Reopen, Cancel, Complete. Complete on an unpaid order opens Quick Pay.
 
 | Feature | Set up in | How it works at the till | Report |
 |---|---|---|---|
-| Loyalty points | Settings, Loyalty Points | Points are earned when an order is paid, per rupees spent. A named customer redeems points as a discount before payment, above a minimum and up to a percent of the bill. Redemption options: a fixed amount, a percent, or a free item. Off by default | Reports, Loyalty Points Report |
+| Loyalty points | Settings, Loyalty Points | Points are earned when an order is paid, per rupees of the order's total. A named customer redeems points as a discount before payment, above a minimum and up to a percent of the bill. Redemption options: a fixed amount, a percent, or a free item. Off by default | Reports, Loyalty Points Report |
 | Vouchers | Settings, Vouchers | Batches with a value (fixed or percent), a minimum spend and an expiry. Personal codes belong to one customer. A public code works for anyone until it expires or hits its limit. The cashier types the code on the payment screen | Reports, Voucher Performance |
-| Membership cards | Settings, Membership Cards | Card types (percent or fixed). A customer holds a card that is live, suspended or cancelled. The till applies a live card's discount by itself | Reports, Membership Card Report |
+| Membership cards | Settings, Membership Cards | Card types (percent or fixed). A customer holds a card that is live, suspended or cancelled. The till applies a live card's discount by itself. Making or changing a card type needs `settings.manage` or `MARKETING`; `customers.manage` issues a card of an existing type and suspends one | Reports, Membership Card Report |
 | Regular discounts | Settings, Regular Discounts | Recency tiers: a customer who ordered within N days gets the tier's discount. The smallest window wins. A blocked list excludes customers. Applied automatically when the customer is set | Reports, Regular Discount Report |
-| Promotions | Products, Promotions | Percent, fixed, happy hour or coupon, on the order, a category or a product, with date and time rules and a unit limit that shows Sold Out | Reports, Sales Reports |
+| Promotions | Products, Promotions | Percent, fixed, happy hour or coupon, on the order, a category or a product, with date and time rules and a unit limit that shows Sold Out. A promotion reaches an order only when the cashier types its coupon code. One saved without a code is applied to nothing, and the page shows "No code: not applied yet" (`PLAN.md` D23) | Reports, Sales Reports |
 | Deals | Products, Deals & Offers | A combo of fixed items sold as one line at one price | Reports, Product & Deal Reports |
 
 Rules:
@@ -937,6 +1239,14 @@ Rules:
 - Removing a voucher discount, or voiding its order, gives the voucher back.
 - Points spent on a voided order go back to whoever spent them. Points are earned once per order, even if it is
   reopened and paid again.
+- Points are earned on the order's total, which is already net of a points discount. A staff meal and the walk-in
+  customer earn none.
+- A sale refunded in full takes back the points it earned and gives back the points spent on it. A balance can go
+  below zero when the earned points were already spent elsewhere (`PLAN.md` D32).
+- A voucher or points discount that an order did not use in full gives the unused part back when the order is
+  settled (section 2.6).
+- Adding or taking points by hand (the customer's page) needs the approval `discounts.above_limit`: a manager's PIN
+  for a cashier, nothing more for a manager.
 - Loyalty, spend and order counts follow the order's own customer, not each payer of a split bill.
 - A customer who never ordered gets no regular discount. Online orders get none.
 - Birthday offers: a one-use coupon sent by WhatsApp on the customer's birthday, to customers who opted in.
@@ -1024,7 +1334,7 @@ Every report uses one frame (`easalpha-web/src/components/admin/report-shell.tsx
 | Default | Today, meaning the branch's current business day, not the calendar date |
 | Business day | Every figure is grouped by business day. A sale at 01:30 belongs to the previous day |
 | Revenue | Counts completed orders only. Open orders are shown separately |
-| Export CSV | Built from the rows on screen |
+| Export CSV | Built from the rows on screen. A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading apostrophe, so a spreadsheet does not run it as a formula. Numbers and the reports' own signed figures stay as they are (`easalpha-web/src/lib/csv.ts`) |
 | Export PDF | Built in the browser from the same rows (`easalpha-web/src/lib/pdf.ts`): band with the business and title, the period and filters, a striped table, totals, page numbers |
 | Refresh | A button on every report |
 | Permissions | A report shows only what the session may see: all, the branch, or the user's own shift or deliveries |
@@ -1037,9 +1347,27 @@ Two rules worth knowing when reading reports:
 - Payment totals by method count payment lines. A bill split three ways is three payments and one order.
 - The Order Taker report credits the waiter picked on the order, else whoever punched it. The Cashier and Cashier Till
   reports credit whoever rang the order up.
+- Unpaid in the Grand Report counts every open order that is not paid in full, in any open status except draft and
+  held. A delivery out with the rider is in it.
+- The orders export of the Orders page (`exports/orders.csv`) can be reconciled with the reports: subtotal -
+  discount + service_charge + tax - tax_in_prices + delivery_charge + tip + rounding is the total. `tax_in_prices`
+  is the part of the tax that is already inside tax-inclusive prices. `refunded` is what has gone back on the
+  order. A staff meal is the one row that does not add up, because its total is 0, and the column `staff_meal`
+  marks it. The rows are written by business day and serial.
 
-Reports, Scheduled reports sends chosen reports by WhatsApp or email on a schedule. The AI reports (AI Pricing
-Analysis, AI Stock Forecast) are advisory. A rules engine builds them daily. No language model is called today.
+Reports, Scheduled reports sends chosen reports by WhatsApp or email on a schedule.
+
+- The hour is read on the branch's clock; a schedule for all branches uses the main branch.
+- A run reports the days before the date of the run on the branch's clock. A run at 03:00 on 1 Dec reports 30 Nov.
+- A run at 12, 1 or 2 am comes before the day end, so the last day it reports is still open. The report then carries
+  a note saying until when that day is open and up to what time it was counted (`PLAN.md` D30).
+- A branch whose business day ends in the evening (from noon on) files a date's trade under the date before. Its
+  runs report the days before the branch's business day, so every day is in one monthly report and none is missed.
+- A member limited to some branches lists, previews, sends, changes and deletes only the schedules of those
+  branches, and can pick only those branches for a schedule. Anything else answers `branch.record_not_allowed`.
+
+The AI reports (AI Pricing Analysis, AI Stock Forecast) are advisory. A rules engine builds them daily. No language
+model is called today.
 
 ---
 
@@ -1053,24 +1381,57 @@ What the cashier can keep doing with no connection:
 - Take payment by cash, card and khata. Wallet, bank and QR methods need the connection.
 - Scan barcodes, pick a waiter, split a bill between saved customers.
 - Print receipts and slips from the till's own copy.
-- Open and close a shift, record cash movements, receive a khata payment, void and refund.
+- Open and close a shift, record cash movements, receive a khata payment, cancel an order that holds no payment.
 
 What needs the connection: adding a new customer in the split panel, staff meal approval, accepting online and QR
-orders, the canteen counter.
+orders, the canteen counter, and these till actions, which the server has to price or decide:
+
+- a voucher, points or another discount, and the cashier's tax choice;
+- reopening an order, and completing an order that is already paid;
+- cancelling an order that holds a payment. A paid order is refunded, not voided, and a refund needs the server;
+- editing an order whose items the till does not hold: one it knows only from the Orders list, such as an order
+  from a waiter's tablet, the QR menu or another till. Its payment can still be taken from Orders.
 
 How it works:
 
-1. Every till action is saved on the device first, then pushed to the server in order.
+1. Every till action is saved on the device first, then pushed to the server in the order it was made.
 2. An order made offline gets a label with the till's code, for example `T1-059`.
 3. On reconnect the queue pushes by itself. Each record carries its own id, so a retry is recorded once.
 4. The server applies the same rules as online: customer required, waiter required, limits, locked days.
 5. A record the server refuses moves to the Needs attention list (till: Attention tab; admin: Settings, Needs
    attention). The cashier fixes it and retries.
 
+The order of the queue:
+
+- Nothing made after a record that is still waiting is sent before it. So a shift's sales reach the server before
+  the shift's close, and the Z report holds them. A record the server has refused five times no longer holds back
+  the records behind it.
+- A failed connection is not the record's fault. No answer at all, or the gateway's 502, 503, 504 and 520 to 530
+  while the server restarts on a deploy, is not counted against the record.
+- A shift opened offline goes first. While its opening is still in the queue, a new sale is queued behind it, also
+  when the connection is back, so the sale and its cash belong to that shift.
+- Closing a shift pushes the queue first. If anything is still waiting, the close is queued behind it.
+
 Differences from online:
 
 - A sale already happened, so the server does not undo it. A khata sale over the limit stands and is written to the
   audit log. A non-cash payment above what the server asks for is taken at the amount due.
+- Prices. The till sends what it charged for each line: the price, the tax and each extra's price. The server keeps
+  the till's figure only where it can see why the till had it: the menu row the figure comes from (the product, its
+  size or order-type price, the deal, the extra's group, the tax rates or the tax switch) was changed in the 24
+  hours before the record was made. The audit log then holds `offline_price_kept` with the cashier's name, and a
+  sale kept below the menu price also sends the money alert `offline_price_lower`. On a row nobody changed the line
+  is priced from the menu. A manager's price override and an open item keep the cashier's price as online.
+- When the total the till charged is a rupee or more away from the total the server stores, the audit log holds
+  `offline_total_differs`. The order stays as the server priced it: part paid, or paid with change to give
+  (`PLAN.md` D31).
+- An extra the owner switched off since the till's last sync stays on an order rung up offline. An extra from a
+  group the product is not linked to is refused (`modifier.unavailable`).
+- An order cancelled on the till after money was taken on it is not voided. Its payments are recorded, the order
+  stays open, it is not sent to the kitchen, and the record goes to Needs attention (`order.paid`): refund the
+  payment, then void the order.
+- A queued order or update is numbered by the till. Sent again with the same number it changes nothing. A newer
+  number brings the new quantities and the lines the cashier took off.
 - The rider app and the canteen kiosk have their own offline queues with the same idea.
 
 ---
@@ -1093,7 +1454,9 @@ Differences from online:
 | Who may void | `orders.void`, or a manager's PIN on the cashier's screen. A reason is required | A cashier must not cancel sales alone |
 | Void or refund | Unpaid orders are voided. Paid orders are refunded | Money that was taken must be given back on record |
 | Nothing deleted | Orders, payments, ledger rows, vouchers and shifts are voided or reversed. Menu items and staff are archived | The audit trail must stay complete |
-| Discount limit | A limit per role (Cashier 10 percent). Above it a manager PIN, both names saved | Discounts are the easiest way to lose money |
+| Discount limit | A limit per role (Cashier 10 percent), for all manual discounts on the order together. Above it a manager PIN, both names saved. It is asked when a discount is added and settled again when the order is paid or completed (section 2.7) | Discounts are the easiest way to lose money |
+| Line price and discount | A line keeps the price, the tax and the product discount it was sold with. A later menu change does not move it. Only a change of order type prices the lines again | A bill must not change after the customer saw it |
+| Emptied order | Taking the last line off an order that went to the kitchen is refused (`order.empty`). Such an order is voided | An order with no lines hides what was cooked |
 | Vouchers | Do not count against the discount limit | Their value was fixed when the batch was made |
 | Credit limit | A khata sale that would exceed the limit is refused online. Offline it stands and is logged | An offline sale already happened |
 | Credit hold | No new khata sales while a bill is overdue past `khata.credit_hold_days` | The owner decides how long to wait |
@@ -1101,9 +1464,11 @@ Differences from online:
 | Split bill | A split changes who pays. It never multiplies the order | Stock, tickets and revenue are per order |
 | Split spend and points | The host gets the whole bill's spend and points | Kept simple until the owner decides otherwise |
 | Reopen | Needs `REOPEN_ORDER`. The order must be paid again through the payment screen | An edited bill must match its money |
-| Overpaid after edit | Completion is refused until the excess is refunded | No unexplained money in the takings |
+| Overpaid after edit | Completion is refused until the excess is refunded. The excess is measured against the money the order still holds, so money already given back is not asked for twice | No unexplained money in the takings |
+| Points on a refund | A sale refunded in full takes back the points it earned and gives back the points spent on it | A sale that no longer exists earns nothing |
 | Delivered | A rider marking Delivered does not close the order | The cashier holds the cash record |
 | Cash on delivery | Counted once, as the order's cash payment | Till and settlement must not both count it |
+| Rider's cash | While a rider holds the cash of a delivered, unsettled delivery, the order cannot be voided or completed unpaid (`order.rider_cash`) | The cash must be settled or given back on record first |
 | Paying is not cooking | A paid order stays on the kitchen display until bumped | The kitchen still has to make it |
 | Waiter credit | The waiter picked on the order, else who punched it | The report must answer who sold |
 | Cashier credit | Who rang it up and took the money | The till report must answer who holds the cash |
@@ -1114,6 +1479,18 @@ Differences from online:
 | Time | Stored in UTC, shown in the business's time zone | Branches may be in different zones |
 | Permission change | Applies at the next sign-in or refresh, within 15 minutes | The token carries the codes |
 | Manager and payroll | The Manager role has no payroll, settings or billing | Those belong to the owner |
+| Who changes staff | A member with `staff.manage` gives only permissions and branches they hold themselves, and cannot change a member who holds more than they do (section 9.1) | Nobody raises themselves or a friend above their own access |
+| Branch limit | A member limited to some branches works only at those, on every road: the admin, the till, the offline queue, the kitchen display and the records of another branch opened by id | A limit that holds on one screen only is no limit |
+| PIN lockout | Five wrong PINs lock the PIN for 15 minutes. Wrong PINs and PIN changes are also counted per hour (section 9.1) | A four-digit PIN can be guessed |
+| Money alerts | The daily summary, scheduled reports, cash short, big void, rider short and offline price alerts reach only members with `settings.manage`, `reports.view_all`, `staff.manage` or `finance.view` | A cashier need not read the day's takings |
+| Offline price | A till's own price is kept only when the menu row behind it was changed in the 24 hours before the sale, and it is written to the audit log. Otherwise the menu's price stands (section 13) | A price typed into a browser is not a price of the menu |
+| Queue order | An offline till's records reach the server in the order they were made. A shift's sales go before its close | The Z report must hold the shift's sales |
+| Payslip floor | A payslip never goes below zero. Deductions give way in a fixed order (section 9.3) | Nobody owes the employer for having worked |
+| Who keeps attendance | Only an employee who keeps attendance is counted absent on a day without a scan (section 9.2) | Staff who never scan must not lose pay |
+| Stock documents by hand | Each kind of stock document needs its own permission, and the kinds the system writes itself cannot be written or posted by hand (section 6.3) | Stock must not be moved round the screens that guard it |
+| Purchase order paid | Paid and Partial are measured against what was received and billed, not only the ordered total (section 6.4) | A short delivery must not read as owed in full |
+| Aging on a past date | Aging as of an earlier date counts what was owed on that date (section 7.6) | A statement of the past must not change with today's payments |
+| Read-only business | A business made read-only by its subscription can look at everything and change nothing. What stays open: signing in and out, paying and choosing a plan, EasAlpha support, alerts, taking a person's or a device's access away, and a copy of a receipt that exists. It takes no online or QR order | The owner must still be able to see the data and pay |
 | Modules | Customer accounts, payroll and canteen are off until the owner switches them on. Off never deletes records | A small shop should not see screens it does not use |
 | Canteen meal | One meal per worker per session, by a unique index | "I never ate" is settled by the record |
 | Night canteen session | Belongs to the business day it opened | It is one meal on one plan |

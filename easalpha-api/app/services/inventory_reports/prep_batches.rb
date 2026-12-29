@@ -8,7 +8,10 @@ module InventoryReports
     def fmt(x) = BigDecimal(x.to_s).to_s("F")
 
     def build(branch:, from:, to:, recipe_id: nil)
+      # 29 Dec 2026 review: a batch whose document was voided (its stock went back) still counted, with its quantity
+      # and cost. The report is what the kitchen made, so a voided batch is left out.
       scope = ProductionBatch.includes(:stock_document, recipe: :yield_unit).where(branch_id: branch.id).left_joins(:stock_document)
+                             .where("stock_documents.status IS NULL OR stock_documents.status NOT IN ('voided', 'cancelled')")
                              .where("COALESCE(stock_documents.business_day, DATE(production_batches.produced_at)) BETWEEN ? AND ?", from, to)
       scope = scope.where(recipe_id: recipe_id) if recipe_id.present?
       batches = scope.order(produced_at: :desc).to_a

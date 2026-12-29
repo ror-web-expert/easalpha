@@ -53,7 +53,14 @@ module Deliveries
       delivery
     end
 
+    # Only a delivery that has not set out, or that failed, is taken off its rider (Delivery::FLOW; the till offers
+    # no other). 29 Dec 2026 review: a delivered one could be unassigned through the API, which cleared its rider, so
+    # the cash collected on it left that rider's settlement.
     def unassign!(delivery, actor:)
+      unless delivery.can_move_to?("unassigned") || delivery.status == "unassigned"
+        why = delivery.status == "delivered" ? "This order is delivered, so it stays with its rider until the rider is settled" : "This delivery is #{delivery.status.humanize.downcase}. Mark it failed first, then take it off the rider"
+        raise Api::Errors::Conflict.new("delivery.status", why)
+      end
       Delivery.transaction do
         delivery.update!(rider: nil, status: "unassigned", assigned_at: nil)
         delivery.order.update_columns(rider_id: nil)

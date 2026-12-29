@@ -54,6 +54,9 @@ module Api
           product = Product.find(i[:product_id])
           deal.deal_items.create!(product: product, variant_id: i[:variant_id].presence, quantity: (i[:quantity].presence || 1).to_i, choice_group: i[:choice_group].presence)
         end
+        # The change feed picks a deal by its own updated_at (Sync::Changes): new items alone never reached a paired
+        # till (29 Dec 2026 review, sync-offline-till-5).
+        deal.touch
       end
     end
   end

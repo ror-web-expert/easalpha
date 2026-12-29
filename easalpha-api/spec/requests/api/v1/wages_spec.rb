@@ -246,8 +246,11 @@ RSpec.describe "Wages and the employee statement", type: :request do
       expect(now[:attendance].map { |a| a.except(:recorded) }).to eq(was[:attendance].map { |a| a.except(:recorded) })
       expect(now[:attendance].map { |a| a[:recorded] }).to all(be(true))
       expect(within(biz) { Attendance.where(employee_id: bashir[:id], business_day: monday + 5).exists? }).to be(false)
-      expect(within(biz) { Attendance.find_by!(employee_id: gul[:id], business_day: monday + 5).status }).to eq("absent") # the run marked him absent,
-      expect(due_on(monday + 5)["Gul"]).to include(attendance_tracked: false, days_worked: 1.0, gross_minor: 150_000) # but he keeps no attendance
+      # Gul keeps no attendance, so the run no longer marks him absent (29 Dec 2026 review: the monthly run deducted
+      # such days). A row an earlier run left for him is still ignored.
+      expect(within(biz) { Attendance.where(employee_id: gul[:id], business_day: monday + 5).exists? }).to be(false)
+      within(biz) { Attendance.create!(employee_id: gul[:id], business_day: monday + 5, status: "absent", source: "manual") }
+      expect(due_on(monday + 5)["Gul"]).to include(attendance_tracked: false, days_worked: 1.0, gross_minor: 150_000)
     end
 
     it "does not pay a weekly employee for approved unpaid leave, before or after a payroll run fills the days" do

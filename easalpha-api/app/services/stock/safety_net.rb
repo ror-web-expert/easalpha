@@ -8,9 +8,22 @@ module Stock
 
     # Completed orders of this business not yet checked. An order with some movement already (a re-deduct after an
     # edit that failed half way) is a candidate too: deduct! skips every row that exists, so a retry never doubles.
+    #
+    # Not the orders sold while "Deduct stock on sale" was off. Their stamp is empty too, and until the 29 Dec 2026
+    # review (stock-server-7) the first run after the switch came on deducted up to 14 days of those past sales from
+    # the stock the owner had just counted in, although the switch reads "Off: nothing is deducted on sale". Retry on
+    # Deduction Health still deducts one such order on purpose.
     def candidates
-      Order.where(status: %w[paid closed]).where(stock_deducted_at: nil).where("orders.business_day >= ?", (Date.current - LOOKBACK))
+      Order.where(status: %w[paid closed]).where(stock_deducted_at: nil).where("orders.business_day >= ?", (Date.current - LOOKBACK)).where.not(SOLD_SWITCHED_OFF)
     end
+
+    # The order's newest audit row is "skipped": the last time it was checked, the switch was off. A later row (a
+    # Retry that failed, a completion after the switch came on) makes the order a candidate again. Asked per order,
+    # through the index on order_id, so a business that ran for a year with the switch off costs no more to sweep.
+    SOLD_SWITCHED_OFF = <<~SQL.squish.freeze
+      EXISTS (SELECT 1 FROM deduction_audits skipped WHERE skipped.order_id = orders.id AND skipped.status = 'skipped'
+              AND NOT EXISTS (SELECT 1 FROM deduction_audits newer WHERE newer.order_id = skipped.order_id AND newer.checked_at > skipped.checked_at))
+    SQL
 
     def sweep!(trigger: "job", by: nil)
       run = SafetyNetRun.new(trigger: trigger, by_membership_id: by&.id, ran_at: Time.current)

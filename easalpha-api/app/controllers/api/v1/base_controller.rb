@@ -5,6 +5,8 @@ module Api
 
       around_action :tenant_scope
       before_action :set_request_context
+      before_action :read_only_default!
+      around_action :pin_setting_throttle
 
       rescue_from Api::Errors::ApiError, with: :render_api_error
       rescue_from ActiveRecord::RecordNotFound do |_e| render_error("not_found", "Not found", 404) end
@@ -73,12 +75,25 @@ module Api
         end
       end
 
+      # The branch a request works at: the one it names (X-Branch-Id, the admin's branch picker), else the session's.
+      # A branch the request names is refused when it is not the member's. A session's own branch that is not the
+      # member's (issued before 29 Dec 2026, when every sign-in started at the main branch, or before the owner changed
+      # the member's branches) moves to one that is, so the member is not locked out until they sign in again. A till
+      # never moves: it sells at the branch it stands in.
+      # The refusal says which branch it is about (details.branch_id: the one the request named, else the session's).
+      # The admin lets go of the branch picked in the top bar only when that is the branch refused (lib/api.ts): an
+      # order or a purchase order of another branch is refused with the same code and no branch_id, and that must not
+      # move the member to another branch (29 Dec 2026 check).
       def resolve_branch
-        wanted = request.headers["X-Branch-Id"].presence || @claims[:brid].presence
+        named = request.headers["X-Branch-Id"].presence
+        wanted = named || @claims[:brid].presence
         branches = Branch.unscoped.where(business_id: @business.id, archived_at: nil)
         branch = wanted ? branches.find_by(id: wanted) : nil
         branch ||= @device&.branch || branches.find_by(is_main: true) || branches.first
-        raise Api::Errors::Forbidden.new("branch.not_allowed", "You cannot work at this branch") if branch && !@membership.branch_allowed?(branch.id)
+        branch = @membership.home_branch if branch && !@membership.branch_allowed?(branch.id) && named.nil? && @device.nil?
+        if branch && !@membership.branch_allowed?(branch.id)
+          raise Api::Errors::Forbidden.new("branch.not_allowed", "You cannot work at this branch", details: { branch_id: named || branch.id })
+        end
         branch
       end
 
@@ -123,6 +138,29 @@ module Api
         raise Api::Errors::ReadOnly if @business&.read_only? && !request.get?
       end
 
+      # A read-only business (its subscription lapsed) can look but not sell or change anything. 29 Dec 2026 review:
+      # the guard was a line each controller had to remember, and about a dozen that write never had it (payment
+      # methods, customer groups, stations, delivery zones, stock sections, units, overheads, commission rules, report
+      # schedules, packaging rules, checklists, inventory settings, the kitchen's start and bump), so a lapsed business
+      # kept changing its set-up. Every write is now refused unless it is named here. What stays open: signing in and
+      # out, the person's own login, paying and choosing a plan, answering EasAlpha support, push and alerts, taking a
+      # person's or a device's access away, a copy of a receipt or ticket that exists, a sale already made going to
+      # the tax authority, and the POSTs that only read. A controller's own read_only_guard! line still runs.
+      READ_ONLY_OPEN = {
+        "auth" => :all, "me" => :all, "invitations" => :all, "billing" => :all, "push" => :all, "support_sessions" => :all,
+        "notifications" => %w[read], "notification_feed" => %w[destroy clear_all],
+        "devices" => %w[pair pin_login heartbeat destroy], "staff" => %w[deactivate revoke_session cancel_invitation],
+        "whatsapp" => %w[logout_connection], "receipts" => %w[reprint printed], "kitchen" => %w[ticket_printed],
+        "tax_invoices" => %w[retry], "sync" => %w[resolve check], "customer_accounts" => %w[preview_charge],
+        "inventory_reports" => %w[ai_stock_forecast]
+      }.freeze
+
+      def read_only_default!
+        return if request.get? || request.head?
+        open = READ_ONLY_OPEN[controller_path.delete_prefix("api/v1/")]
+        read_only_guard! unless open == :all || open&.include?(action_name)
+      end
+
       # EasAlpha support may look and fix, never change how anyone signs in: no profile, staff, role, PIN, device or
       # billing change, so nothing it does outlives the approved hour (QA of 6 Nov 2026, P3: a support login moved the
       # owner's phone to its own and kept owner access by OTP).
@@ -165,11 +203,49 @@ module Api
         raise Api::Errors::Conflict.new("day.locked", "#{day} is locked. A manager must reopen it first.") if day && DayClose.locked?(current_branch.id, day)
       end
 
-      # Nobody hands out a permission they do not hold themselves; the owner holds them all.
+      # Nobody hands out a permission they do not hold themselves; the owner holds them all. A restriction
+      # (REQUIRE_PIN_FOR_ORDER_UPDATE) adds a step instead of opening anything, so it is not counted: a manager may put
+      # it on a cashier, and may give a role that carries it.
       def guard_escalation!(codes)
         return if current_membership.role.owner?
-        extra = Permission.expand(codes.map(&:to_s)) - current_membership.permission_codes
+        extra = Permission.expand(codes.map(&:to_s)) - current_membership.permission_codes - Permission.restriction_codes
         raise Api::Errors::Forbidden.new("permission.escalation", "You cannot grant permissions you do not hold: #{extra.first(5).join(', ')}") if extra.any?
+      end
+
+      # A member who holds more than you is not yours to change: their role, access, branches, PIN, sessions, or whether
+      # they are active (29 Dec 2026 review: a Manager set the owner's PIN and signed in as the owner on a till). An
+      # owner changes anyone; everyone keeps their own PIN and details. Restrictions are not access.
+      def guard_member!(m)
+        return if current_membership.role.owner? || m.id == current_membership.id
+        raise Api::Errors::Forbidden.new("staff.higher_access", "Only an owner can change an owner. Ask an owner to make this change.") if m.owner?
+        extra = m.permission_codes - current_membership.permission_codes - Permission.restriction_codes
+        return if extra.empty?
+        raise Api::Errors::Forbidden.new("staff.higher_access", "#{m.user.name} holds access you do not hold (#{extra.first(5).join(', ')}). Ask an owner to make this change.")
+      end
+
+      # 29 Dec 2026 check: "this PIN is already in use" is an answer about somebody else's PIN. A Manager sent POST
+      # /staff with one PIN after another and no name, so nothing was saved, and read which PINs were in use: all
+      # 10,000 in about 17 minutes, the owner's among them, and then signed in as the owner on a till. No wrong PIN was
+      # counted anywhere, and the guard on setting the owner's PIN was never asked. A PIN that is free tells as much as
+      # one that is taken (a small business has a handful of PINs, so counting only the taken ones would stop nobody),
+      # so every PIN a member tries to set is counted against that member (Auth::PinThrottle, "Setting a PIN"), and a
+      # taken one is a strike like a wrong PIN at a till. An owner is not counted: he may set anyone's PIN as it is.
+      # The actions that take a new PIN are named here; a taken PIN is a strike wherever it is answered.
+      PIN_SETTING = { "staff" => %w[create set_pin], "riders" => %w[create] }.freeze
+
+      def pin_setting_throttle
+        scope = "pinset:#{@membership.id}" if @membership && !@membership.role.owner?
+        if scope && params[:pin].present? && PIN_SETTING[controller_path.delete_prefix("api/v1/")]&.include?(action_name)
+          raise Api::Errors::ApiError.new("pin.set_locked", "Too many PINs tried. Wait 15 minutes, or ask an owner to set this PIN.", status: 429) if Auth::PinThrottle.locked?(scope)
+          audit!("pin_set_refused", after: { reason: "too_many_tries", at: "#{controller_name}##{action_name}" }) if Auth::PinThrottle.set_tried!(scope)
+        end
+        yield
+      rescue Membership::PinTaken
+        if scope
+          Auth::PinThrottle.failed!(scope)
+          audit!("pin_set_refused", after: { reason: "in_use", at: "#{controller_name}##{action_name}", locked: Auth::PinThrottle.locked?(scope) })
+        end
+        raise
       end
 
       # Manager approval by PIN for a sensitive action. Returns the approving membership. A permission the till's

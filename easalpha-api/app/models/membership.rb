@@ -32,16 +32,25 @@ class Membership < ApplicationRecord
   validates :user_id, uniqueness: { scope: :business_id }
   scope :active, -> { where(status: "active") }
 
-  # All active memberships of a user across businesses, with role and business loaded outside any tenant scope.
+  # All active memberships of a user across businesses, with role, business and permissions loaded outside any tenant
+  # scope. Active Record's unscoped drops the default scope but not the Row-Level Security policy, and this runs while
+  # a business is signed in (the session's list of businesses, POST /auth/switch): on the live server a person in two
+  # businesses saw one and the switch answered 404 (29 Dec 2026 review). as_platform lifts the policy for these reads
+  # and hands the connection back to the business. The permissions are read here too: read later, inside the signed-in
+  # business, the other business's role and user permissions are hidden and the membership opens no app. The user id
+  # is always the caller's own: from their token, or the login they just proved.
   def self.all_for_user(user_id)
-    ms = Membership.unscoped.where(user_id: user_id, status: "active").order(:created_at).to_a
-    roles = Role.unscoped.where(id: ms.map(&:role_id)).index_by(&:id)
-    businesses = Business.where(id: ms.map(&:business_id)).index_by(&:id)
-    ms.each do |m|
-      m.association(:role).target = roles[m.role_id]
-      m.association(:business).target = businesses[m.business_id]
+    EasAlpha::Rls.as_platform do
+      ms = Membership.unscoped.where(user_id: user_id, status: "active").order(:created_at).to_a
+      roles = Role.unscoped.where(id: ms.map(&:role_id)).index_by(&:id)
+      businesses = Business.where(id: ms.map(&:business_id)).index_by(&:id)
+      ms.each do |m|
+        m.association(:role).target = roles[m.role_id]
+        m.association(:business).target = businesses[m.business_id]
+        m.permission_codes if m.role
+      end
+      ms
     end
-    ms
   end
 
   def active? = status == "active"
@@ -90,6 +99,17 @@ class Membership < ApplicationRecord
 
   def branch_allowed?(branch_id)
     all_branches || branch_ids.include?(branch_id)
+  end
+
+  # Where a session with no branch of its own starts (the admin panel; a till's session takes its device's branch): the
+  # main branch, or for a member limited to some branches the first of theirs that is still open. Before 29 Dec 2026
+  # every sign-in started at the main branch, and a member limited to another branch was refused on every request.
+  # With no open branch of their own it is the main one, where they are told they cannot work.
+  def home_branch
+    open = Branch.unscoped.where(business_id: business_id, archived_at: nil)
+    main = open.find_by(is_main: true) || open.order(:created_at).first
+    return main if main.nil? || branch_allowed?(main.id)
+    open.where(id: branch_ids).order(:created_at).first || main
   end
 
   # A till signs in whoever a PIN names first, so two active members with one PIN put sales under the wrong name (QA of

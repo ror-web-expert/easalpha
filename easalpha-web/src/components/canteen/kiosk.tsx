@@ -230,12 +230,13 @@ export function CanteenKiosk() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
-      if (e.key === "Enter") { const id = parseWedge(buf); buf = ""; if (id) onScan(id); return; }
+      // A short id (a device's user number, "42") is read when a worker in this kiosk's list is enrolled with it.
+      if (e.key === "Enter") { const id = parseWedge(buf, (short) => !!workerByFingerprint(workers, short, salt)); buf = ""; if (id) onScan(id); return; }
       if (e.key.length === 1) { buf += e.key; if (timer) clearTimeout(timer); timer = setTimeout(() => { buf = ""; }, 600); }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); if (timer) clearTimeout(timer); };
-  }, [onScan]);
+  }, [onScan, workers, salt]);
 
   const chooseItem = (item: MealPlanItem) => {
     if (item.sold_out) return;

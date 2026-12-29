@@ -14,10 +14,13 @@ import { formatMoney } from "@/lib/money";
 import { smartCashAmounts } from "@/lib/bill";
 import { lineAmount } from "@/lib/pricing";
 import { defaultPaymentMethod, payableTotals, roundsCash, settingBool } from "@/lib/pos-rules";
+import { moduleOn } from "@/lib/modules";
+import { accountSummary } from "@/lib/pos-customers";
 import { completeOrder, fetchFullOrder, localToCart, payOrder, regularPricing, TotalChangedError } from "@/lib/pos-actions";
 import { isOnline } from "@/lib/sync";
 import { OPEN_STATUSES } from "@/lib/order-views";
 import { useCatalogStore } from "@/store/catalog";
+import { useCustomerStore } from "@/store/customers";
 import { useSyncStore } from "@/store/sync";
 import { usePosCan } from "@/store/device";
 import { toast } from "@/store/toast";
@@ -44,9 +47,11 @@ const USES_KEY = "easalpha.quickpay.uses";
 function readUses(): Record<string, number> { try { return JSON.parse(localStorage.getItem(USES_KEY) ?? "{}") as Record<string, number>; } catch { return {}; } }
 function noteUse(code: string) { try { const u = readUses(); u[code] = (u[code] ?? 0) + 1; localStorage.setItem(USES_KEY, JSON.stringify(u)); } catch {} }
 
-/** The four tiles: Cash first, then Card, EasyPaisa and JazzCash as the business has them, in the order this till uses them. */
-export function quickPayTiles(methods: readonly PaymentMethod[], uses: Record<string, number> = {}): { tiles: PaymentMethod[]; more: PaymentMethod[] } {
-  const active = methods.filter((m) => m.active && !m.internal);
+/** The four tiles: Cash first, then Card, EasyPaisa and JazzCash as the business has them, in the order this till uses them.
+ *  khataOn: the Customer Accounts module. With it off Khata is not offered, as on the payment page (29 Dec 2026 review:
+ *  Quick Pay listed Khata under More whatever the module said). */
+export function quickPayTiles(methods: readonly PaymentMethod[], uses: Record<string, number> = {}, khataOn = true): { tiles: PaymentMethod[]; more: PaymentMethod[] } {
+  const active = methods.filter((m) => m.active && !m.internal && (m.kind !== "khata" || khataOn));
   const is = (m: PaymentMethod, word: string) => `${m.code} ${m.name}`.toLowerCase().replace(/[\s_-]/g, "").includes(word);
   const cash = active.find((m) => m.kind === "cash");
   const card = active.find((m) => m.kind === "card");
@@ -81,7 +86,8 @@ export function QuickPay({ order: given, onClose, onDone, onMoreOptions }: Props
   const currency = catalog?.business.currency;
   const offline = status === "offline";
   const [uses] = useState(readUses);
-  const { tiles, more } = useMemo(() => quickPayTiles(allMethods, uses), [allMethods, uses]);
+  const khataOn = moduleOn(settings, "customer_accounts");
+  const { tiles, more } = useMemo(() => quickPayTiles(allMethods, uses, khataOn), [allMethods, uses, khataOn]);
   const [method, setMethod] = useState<PaymentMethod | null>(null);
   const [showMore, setShowMore] = useState(false);
   const [tendered, setTendered] = useState(0);
@@ -116,10 +122,18 @@ export function QuickPay({ order: given, onClose, onDone, onMoreOptions }: Props
   const short = isCash && tendered > 0 && tendered < due;
   const needsRef = !!method?.needs_reference && !reference.trim();
   const khataNoCustomer = method?.kind === "khata" && !order?.customer_id;
+  // 29 Dec 2026 review: Quick Pay had no credit limit check, so with no internet a khata sale past the customer's
+  // limit (or for a customer who may not buy on account at all) was queued here while the payment page refuses it
+  // (docs/FLOWS.md 7.3), and the server had to turn it down at sync, after the customer had left. The same check as
+  // the payment page, on the till's saved copy of the customer: offline it stops the sale; online it only warns,
+  // because the server has the live balance and decides.
+  const account = useCustomerStore((s) => (order?.customer_id ? s.byId.get(order.customer_id) : undefined));
+  const khataAccount = method?.kind === "khata" && account ? accountSummary(account, due, currency) : null;
+  const khataOverOffline = offline && !!khataAccount?.over;
   const methodOffline = offline && !!method && !method.works_offline;
   const shiftBlocked = settingBool(settings, "pos.shift.required_for_cash", false) && !shift && isCash;
   const lines = order?.lines.filter((l) => l.status !== "cancelled") ?? [];
-  const canPay = !!order && !!method && due > 0 && !short && !needsRef && !khataNoCustomer && !methodOffline && !shiftBlocked && !busy;
+  const canPay = !!order && !!method && due > 0 && !short && !needsRef && !khataNoCustomer && !khataOverOffline && !methodOffline && !shiftBlocked && !busy;
 
   const pay = async (complete: boolean) => {
     if (!order || !cart || !method || !canPay || inFlight.current) return;
@@ -220,6 +234,13 @@ export function QuickPay({ order: given, onClose, onDone, onMoreOptions }: Props
               </div>
               {showMore && more.length ? <div className="grid grid-cols-4 gap-2" data-testid="quick-pay-more">{more.map((m, i) => tile(m, i + tiles.length))}</div> : null}
               {method?.kind === "khata" && khataNoCustomer ? <p className="rounded-xl bg-warning-soft/60 px-3 py-2 text-sm text-fg">Khata needs a customer on the order. Use More options to pick one.</p> : null}
+              {khataAccount && account ? (
+                <div className="space-y-1 rounded-xl border border-border bg-high px-3 py-2 text-sm" data-testid="quick-pay-account">
+                  <div className="truncate"><span className="text-fg-secondary">On account of </span><span className="font-semibold">{account.name}</span></div>
+                  <div className="text-fg-secondary">{[khataAccount.owes, khataAccount.limitText].filter(Boolean).join(" · ")}{khataAccount.afterText ? <> · <span className="font-medium text-fg">{khataAccount.afterText}</span></> : null}</div>
+                  {khataAccount.overText ? <p className="font-semibold text-danger">{khataOverOffline ? `${khataAccount.overText.replace(/ The till will refuse it\.$/, "")} With no internet the till cannot put this on account: take another method, or use More options to put a smaller part on khata.` : khataAccount.overText}</p> : null}
+                </div>
+              ) : null}
               {shiftBlocked ? <OpenShiftStep /> : null}
               {isCash ? (
                 <>

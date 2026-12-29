@@ -55,8 +55,12 @@ RSpec.describe "Billing, onboarding, support, alerts", type: :request do
     BillingLifecycleJob.perform_now(biz.id)
     expect(reminders.call).to eq(2)
     expect(biz.reload).to have_attributes(trial_reminder_7_at: be_present, trial_reminder_3_at: be_present, trial_reminder_1_at: be_present)
-    biz.update!(trial_ends_on: Date.current - 1)
-    BillingLifecycleJob.perform_now(biz.id)
+    # Read-only comes the day after the trial ends, and never sooner than a week after the first reminder
+    # (Billing::Lifecycle::NOTICE_DAYS, 29 Dec 2026). This example sent its reminders today, so the clock moves on.
+    travel_to(8.days.from_now) do
+      biz.update!(trial_ends_on: Date.current - 1)
+      BillingLifecycleJob.perform_now(biz.id)
+    end
     expect(biz.reload.status).to eq("read_only")
     get "/api/v1/me", headers: headers
     expect(json[:business][:read_only]).to be true
@@ -77,7 +81,8 @@ RSpec.describe "Billing, onboarding, support, alerts", type: :request do
   it "activates through the Paddle webhook and goes to grace then read-only when an invoice stays unpaid" do
     old = ENV["PADDLE_WEBHOOK_SECRET"]
     ENV["PADDLE_WEBHOOK_SECRET"] = "paddle-test-secret"
-    paddle_post({ event_type: "subscription.activated", data: { id: "sub_1", custom_data: { business_id: biz.id, plan_code: "pro", cycle: "monthly" } } })
+    # The payment activates (29 Dec 2026): a subscription event alone grants no period (paddle_webhook_spec.rb).
+    paddle_post({ event_type: "transaction.completed", data: { id: "txn_1", status: "completed", subscription_id: "sub_1", custom_data: { business_id: biz.id, plan_code: "pro", cycle: "monthly" } } })
     ENV["PADDLE_WEBHOOK_SECRET"] = old
     expect(response).to have_http_status(:ok)
     expect(biz.reload.status).to eq("active")
@@ -88,10 +93,14 @@ RSpec.describe "Billing, onboarding, support, alerts", type: :request do
       Billing::Issuer.issue!(biz, plan: sub.plan, cycle: "monthly", subscription: sub)
     end
     BillingLifecycleJob.perform_now(biz.id)
-    expect(biz.reload.status).to eq("grace")
-    within(biz) { Subscription.order(created_at: :desc).first.update!(grace_ends_on: Date.current - 1) }
-    BillingLifecycleJob.perform_now(biz.id)
-    expect(biz.reload.status).to eq("read_only")
+    expect(biz.reload.status).to eq("active") # an invoice is overdue from the day after it was issued (29 Dec 2026 check)
+    travel 1.day do
+      BillingLifecycleJob.perform_now(biz.id)
+      expect(biz.reload.status).to eq("grace")
+      within(biz) { Subscription.order(created_at: :desc).first.update!(grace_ends_on: Date.current - 1) }
+      BillingLifecycleJob.perform_now(biz.id)
+      expect(biz.reload.status).to eq("read_only")
+    end
   end
 
   it "loads a sample menu once and reports onboarding status" do

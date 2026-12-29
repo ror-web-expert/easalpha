@@ -265,6 +265,8 @@ export interface OrderSummary {
   /** rounding_minor: all the rounding in total_minor (whole rupees plus cash); cash_rounding_minor: the cash part (absent before 17 Oct 2026). */
   subtotal_minor: number; discount_minor: number; service_charge_minor: number; tax_minor: number; rounding_minor: number; cash_rounding_minor?: number; tip_minor: number;
   delivery_charge_minor: number; total_minor: number; paid_minor: number; due_minor: number; item_count: number;
+  /** Part refunds made while the order was completed: paid_minor still counts them, so the order holds paid_minor less this. On a full order, and on a list row of an open order paid above its total. */
+  settled_refunds_minor?: number;
   /** A line still sent or being made: still on the kitchen's display, even once paid (absent before 22 Dec 2026). */
   cooking?: boolean;
   placed_at: string | null; ready_at: string | null; served_at: string | null; paid_at: string | null; closed_at: string | null; voided_at: string | null;
@@ -648,7 +650,8 @@ export interface Notification { id: ID; kind: string; title: string; body: strin
 
 // ---- Stock (Phase 2) ----
 export type UnitKind = "weight" | "volume" | "count";
-export interface Unit { id: ID; code: string; name: string; kind: UnitKind; factor_to_base: string; is_base: boolean; archived_at: string | null }
+/** conversions: the unit's stored pairs, { to_unit_id: factor }, sent by GET /units only (a unit inside an item or a recipe comes without them). The server converts with a stored pair before the base factors, and so does factorTo in lib/units.ts. */
+export interface Unit { id: ID; code: string; name: string; kind: UnitKind; factor_to_base: string; is_base: boolean; archived_at: string | null; conversions?: Record<ID, string> }
 export interface StockSection { id: ID; branch_id: ID; name: string; slug: string; sort_order: number; is_default: boolean; is_system: boolean; cogs_primary: boolean; archived_at: string | null }
 /** GET /unit_conversions: one row per direction (1 kg = 1000 g and 1 g = 0.001 kg are two rows). */
 export interface UnitConversion { id: ID; from_unit_id: ID; to_unit_id: ID; from_code: string; to_code: string; factor: string }
@@ -662,7 +665,7 @@ export type StockDocumentKind = "receive" | "po_receipt" | "transfer" | "waste" 
 /** SPEC statuses; "cancelled" is the legacy spelling of voided on older rows. */
 export type StockDocumentStatus = "draft" | "awaiting_approval" | "in_transit" | "posted" | "voided" | "cancelled";
 export interface StockDocumentLine {
-  id: ID; stock_item_id: ID; item_name: string; unit_id: ID; unit_code: string; quantity: string; base_quantity: string; unit_cost_minor: number | null;
+  id: ID; stock_item_id: ID; item_name: string; unit_id: ID; unit_code: string; quantity: string; base_quantity: string; base_unit_code?: string; unit_cost_minor: number | null;
   batch_no: string | null; expires_on: string | null; counted_qty: string | null; expected_qty: string | null; note: string | null;
 }
 export interface StockDocument {
@@ -671,6 +674,8 @@ export interface StockDocument {
   posting_date: string | null; approved_by_membership_id: ID | null; dispatched_at: string | null; received_at: string | null;
   posted_at: string | null; cancelled_at: string | null; by_membership_id: ID | null; posted_by_membership_id: ID | null; created_at: string;
   line_count: number; total_cost_minor: number; lines?: StockDocumentLine[];
+  /** With the full document: the posted goods receipt or purchase return this is the stock of. It is cancelled there, not voided in Stock Actions. */
+  owner?: { type: "goods_receipt" | "purchase_return"; id: ID; label: string } | null;
 }
 export interface StockDocumentLineInput { stock_item_id: ID; unit_id?: ID; quantity?: number | string; unit_cost_minor?: number | null; batch_no?: string | null; expires_on?: string | null; counted_qty?: number | string; note?: string | null }
 export interface StockDocumentInput {
@@ -698,9 +703,9 @@ export interface InventorySettings {
   day_lock_date: string | null; counting_open: boolean; allow_manual_below_zero: boolean; return_on_cancel: boolean; weight_display: "auto" | "g" | "kg"; volume_display: "auto" | "ml" | "l";
   food_cost_target_percent: number; require_recipe_to_live: boolean; deduct_stock_on_sale: boolean;
 }
-export interface StockImportRow { line: number; name: string; sku: string | null; category: string | null; unit: string; purchase_unit: string | null; minimum: string | null; reorder: string | null; opening_qty: string | null; cost: string | null; section: string | null; error: string | null }
+export interface StockImportRow { line: number; name: string; sku: string | null; category: string | null; unit: string; purchase_unit: string | null; minimum: string | null; reorder: string | null; opening_qty: string | null; cost: string | null; section: string | null; error: string | null; /** The row is imported, and this part of it is left out. */ note?: string | null }
 export interface StockImportPreview { rows: StockImportRow[]; row_count: number; valid_count: number; error_rows: { line: number; name: string; error: string }[] }
-export interface StockImportResult { created: number; updated: number; skipped: number; opening_documents: string[] }
+export interface StockImportResult { created: number; updated: number; skipped: number; opening_documents: string[]; /** Opening quantities left out: the item already had stock movements in that section. */ opening_skipped?: number }
 
 // ---- Recipes (Phase 2) ----
 export interface FoodCost { cost_minor: number; price_ex_tax_minor: number; percent: number | null; target_percent: number; over_target: boolean }
@@ -722,6 +727,8 @@ export interface FoodCostRow extends FoodCost { recipe_id: ID; product_id: ID; v
 export interface FoodCostReport { target_percent: number; over_target: number; data: FoodCostRow[] }
 export interface ProductionBatch {
   id: ID; recipe_id: ID; recipe_name: string; stock_document_id: ID | null; document_label: string | null; stock_section_id: ID | null; quantity_produced: string; cost_minor: number; produced_at: string; by_membership_id: ID | null;
+  /** The batch's document was voided in Stock Actions: its stock went back. */
+  voided?: boolean;
 }
 export interface PackagingRule { id: ID; branch_id: ID | null; order_type: OrderType; stock_item_id: ID; item_name: string; unit_code: string; quantity: string }
 export type DeductionAuditStatus = "ok" | "missing" | "partial" | "reversed" | "waste" | "skipped" | "error";
@@ -748,12 +755,15 @@ export interface PurchaseOrder {
 export interface PurchaseLineInput { stock_item_id: ID; unit_id?: ID; quantity: string | number; unit_cost_minor?: number | null; batch_no?: string | null; expires_on?: string | null; purchase_order_line_id?: ID }
 export type GoodsReceiptStatus = "posted" | "cancelled";
 export interface GoodsReceiptLine {
-  id: ID; stock_item_id: ID; item_name: string; unit_id: ID; unit_code: string; quantity: string; base_quantity: string; unit_cost_minor: number; line_total_minor: number; batch_no: string | null;
+  id: ID; stock_item_id: ID; item_name: string; unit_id: ID; unit_code: string; quantity: string; base_quantity: string; base_unit_code?: string; unit_cost_minor: number; line_total_minor: number; batch_no: string | null;
   expires_on: string | null; purchase_order_line_id: ID | null;
 }
+/** Per item of a receipt, in the item's base unit: what it brought in, what returns took back and what can still go back. */
+export interface GoodsReceiptReturnable { stock_item_id: ID; item_name: string; base_unit_code: string; received_base_qty: string; returned_base_qty: string; left_base_qty: string }
 export interface GoodsReceipt {
   id: ID; number: number; label: string; status: GoodsReceiptStatus; branch_id: ID; supplier_id: ID; supplier_name: string; purchase_order_id: ID | null; stock_document_id: ID | null; stock_section_id: ID | null;
   invoice_ref: string | null; received_on: string; business_day: string | null; total_minor: number; note: string | null; cancelled_at: string | null; created_at: string; line_count: number; lines?: GoodsReceiptLine[];
+  returnable?: GoodsReceiptReturnable[];
 }
 export type ReturnSettlement = "credit_note" | "cash_refund";
 export interface PurchaseReturnLine { id: ID; stock_item_id: ID; item_name: string; unit_code: string; quantity: string; unit_cost_minor: number; line_total_minor: number }
@@ -833,8 +843,10 @@ export interface RiderSettlement {
   expected_minor: number; handed_in_minor: number; difference_minor: number; note: string | null; settled_by_membership_id: ID | null; settled_at: string;
 }
 /** cash_collected_minor is the cash on delivery the rider still owes (orders not paid yet); paid_at_till_minor what of
- *  all the cash collected (collected_total_minor) the till already took as those orders' payments. */
-export interface SettlementPreview { rider: Rider; deliveries_count: number; cash_collected_minor: number; float_held_minor: number; expected_minor: number; deliveries: Delivery[]; collected_total_minor?: number; paid_at_till_minor?: number }
+ *  all the cash collected (collected_total_minor) the till already took as those orders' payments; voided_minor the
+ *  cash collected on orders voided after the delivery (before 29 Dec 2026, when such a void became refused), and
+ *  completed_unpaid_minor the cash on orders completed unpaid after the delivery (refused since the same day). */
+export interface SettlementPreview { rider: Rider; deliveries_count: number; cash_collected_minor: number; float_held_minor: number; expected_minor: number; deliveries: Delivery[]; collected_total_minor?: number; paid_at_till_minor?: number; voided_minor?: number; completed_unpaid_minor?: number }
 export interface QrOrder extends OrderSummary {
   qr_status: "pending" | "accepted" | "rejected"; address_text?: string | null; guest_phone?: string | null;
   /** The lines waiting for the cashier: a guest's round on a running order, or the whole of a new one. */
@@ -977,7 +989,8 @@ export interface Attendance {
   id: ID; employee_id: ID; employee_name: string; business_day: string; checked_in_at: string | null; checked_out_at: string | null; source: string; late_minutes: number; worked_minutes: number | null; fine_minor: number;
   status: AttendanceStatus; note: string | null; marked_by_membership_id: ID | null;
 }
-export interface AttendanceMonthSummary { present: number; half_days: number; absent: number; leave: number; unpaid_leave: number; holiday: number; late_minutes: number; late_days: number; fines_minor: number; worked_minutes: number }
+/** unpaid_holiday: holidays saved as Unpaid that cost a day's pay. attendance_kept false: the employee keeps no attendance, so no day is absent. Both are absent from summaries stored before 29 Dec 2026. */
+export interface AttendanceMonthSummary { present: number; half_days: number; absent: number; leave: number; unpaid_leave: number; holiday: number; unpaid_holiday?: number; attendance_kept?: boolean; late_minutes: number; late_days: number; fines_minor: number; worked_minutes: number }
 export interface AttendanceSummary { month: string; data: { employee: { id: ID; name: string }; summary: AttendanceMonthSummary }[] }
 export type AdvanceStatus = "pending" | "approved" | "rejected" | "paid" | "repaid";
 export interface Advance {
@@ -990,8 +1003,10 @@ export interface PayrollRun {
   generated_by_membership_id: ID | null; paid_at: string | null; created_at: string; payslips?: Payslip[];
 }
 export interface PayslipDetail {
-  components?: { name: string; kind: SalaryComponentKind; amount_minor: number }[]; attendance?: AttendanceMonthSummary; advances?: { advance: string; taken_minor: number; outstanding_after_minor: number }[];
+  components?: { name: string; kind: SalaryComponentKind; amount_minor: number; full_amount_minor?: number }[]; attendance?: AttendanceMonthSummary; advances?: { advance: string; taken_minor: number; outstanding_after_minor: number }[];
   active_days?: number; days_in_month?: number; absent_rule?: AbsentRule; absence_days?: number;
+  /** A payslip stops at zero: what a figure was priced at before it was cut to what the month earned (a component keeps its own in full_amount_minor). */
+  uncapped?: { absence_minor?: number; late_fines_minor?: number };
 }
 export interface Payslip {
   id: ID; payroll_run_id: ID; employee_id: ID; employee_name: string; designation: string | null; base_minor: number; earnings_minor: number; deductions_minor: number; absence_minor: number; late_fines_minor: number;
@@ -1112,7 +1127,9 @@ export interface CanteenSync {
 export type SupplierBalanceLabel = "to_pay" | "to_receive" | "settled";
 export interface SupplierRow extends Supplier { balance_label: SupplierBalanceLabel; items_count: number; purchases_count: number }
 export type PoPaymentStatus = "unpaid" | "partial" | "paid";
-export interface PurchaseOrderRow extends PurchaseOrder { paid_minor: number; payment_status: PoPaymentStatus }
+/** payable_minor is what the supplier is to be paid for the order (what its receipts billed once it is received);
+ *  payment_status and due_minor are measured against it, not against the ordered total_minor. */
+export interface PurchaseOrderRow extends PurchaseOrder { paid_minor: number; payable_minor: number; due_minor: number; payment_status: PoPaymentStatus }
 export interface PurchaseOrdersSummary { total: number; drafts: number; open: number; received: number; cancelled: number; total_value_minor: number; paid_minor: number; cancelled_paid_minor?: number; by_status: Record<string, number> }
 export type SupplierRankingSort = "purchased" | "paid" | "outstanding" | "name";
 export interface SupplierRankingRow { supplier: SupplierRow; purchased_minor: number; paid_minor: number; outstanding_minor: number; po_count: number; last_purchase_on: string | null }
@@ -1456,6 +1473,8 @@ export interface SuperSupportSession extends Omit<SupportSession, "ended_at"> { 
 /** GET /super/invoices rows. */
 export interface SuperInvoice {
   id: ID; number: string | null; business: { id: ID; name: string; slug: string }; amount_minor: number; currency: string; status: string;
+  /** What the invoice sells, "Pro yearly" or "Pro December 2026": confirming it activates that plan and cycle. */
+  period_label?: string | null;
   due_on: string | null; payment_method: string | null; payment_reference: string | null; reported_at: string | null;
 }
 export interface FeatureFlagRow { id: ID; key: string; business_id: ID | null; enabled: boolean }

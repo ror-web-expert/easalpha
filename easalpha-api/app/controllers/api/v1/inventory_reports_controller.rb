@@ -3,8 +3,10 @@ module Api
     # Inventory Reports to the ARFAPOS spec (docs/FLOWS.md, "Inventory Reports"). Every report
     # answers on the branch's business day with the same permissions as the stock reports in StockController.
     class InventoryReportsController < BaseController
+      include StockBranchGuard # a section_id is taken only from a branch the member works at
       before_action :authenticate!
       before_action -> { require_permission!("stock.view", "stock.actions", "stock.count", "reports.view_all") }
+      before_action :section_branch_guard!
 
       # GET /inventory_reports/daily_sheet?section_id&business_day
       def daily_sheet

@@ -52,11 +52,16 @@ export function RulesForm({ employeeId, initial, fallback, onSaved, businessHour
   const set = <K extends keyof RulesForm>(k: K, v: RulesForm[K]) => { setForm((f) => ({ ...f, [k]: v })); setTouched(true); };
   const submit = () => save.mutate(form, { onSuccess: () => { setTouched(false); qc.invalidateQueries({ queryKey: ["attendance_today"] }); onSaved?.(); } });
   const toggleOff = (d: number, on: boolean) => set("weekly_offs", on ? [...form.weekly_offs, d].sort() : form.weekly_offs.filter((x) => x !== d));
+  // The Defaults before their first save: the API serves the rule payroll already runs on, with no id (29 Dec 2026
+  // review: the tab showed blanks of its own, so nobody could see that a day without a scan was counted absent).
+  const neverSaved = !employeeId && !initial?.id;
+  const hours = businessHours ? ` (${businessHours})` : "";
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-4 py-3 text-sm">
-        <div className="text-fg-secondary">{HISTORY_NOTE}</div>
+        <div className="text-fg-secondary">{HISTORY_NOTE}{neverSaved ? " These default rules are what payroll uses now; check them and press Save rules to keep them." : ""}</div>
         <div className="flex items-center gap-2">
+          {neverSaved ? <Badge variant="info">Not saved yet</Badge> : null}
           {touched ? <Badge variant="warning">Unsaved changes</Badge> : null}
           <Button variant="secondary" onClick={() => { setForm(ruleToForm(initial ?? fallback ?? null)); setTouched(false); }} disabled={!touched}>Reset</Button>
           <Button onClick={submit} loading={save.isPending} disabled={hasErrors}>{employeeId && !initial ? "Create override" : "Save rules"}</Button>
@@ -67,7 +72,9 @@ export function RulesForm({ employeeId, initial, fallback, onSaved, businessHour
         <div className="sm:col-span-2"><Switch checked={form.rules_enabled} onChange={(v) => set("rules_enabled", v)} label="Apply attendance rules (thresholds, penalties, fines and overtime)" /></div>
       </Section>
 
-      <Section title="Shift" hint={<>Business hours{businessHours ? ` (${businessHours})` : ""} come from Store settings and act as the last fallback for a shift start. {employeeId ? "A blank field here falls back to the business defaults." : "Blank fields fall back to business hours."}</>}>
+      <Section title="Shift" hint={neverSaved
+        ? `Until these rules are saved, business hours${hours} are the shift; they come from Store settings. Once saved, lateness counts from this shift start and overtime from this shift end. Both times are needed.`
+        : `Lateness counts from the shift start and overtime from the shift end. Both times are needed.${employeeId ? "" : ` Business hours${hours} are the shift only while no rules are saved.`}`}>
         <Field label="Shift start" error={errors.shift_start}><Input type="time" value={form.shift_start} onChange={(e) => set("shift_start", e.target.value)} /></Field>
         <Field label="Shift end" error={errors.shift_end} hint="Overtime is measured from this time"><Input type="time" value={form.shift_end} onChange={(e) => set("shift_end", e.target.value)} /></Field>
       </Section>
@@ -92,7 +99,7 @@ export function RulesForm({ employeeId, initial, fallback, onSaved, businessHour
         {errors.weekly_offs ? <p className="text-xs text-danger sm:col-span-2">{errors.weekly_offs}</p> : null}
       </Section>
 
-      <Section title="No-scan day" hint="Holidays, weekly offs and approved leave are always excluded.">
+      <Section title="No-scan day" hint="Holidays, weekly offs and approved leave are always excluded. Someone who keeps no attendance at all (never scans and is never marked by hand) is not counted absent.">
         <div className="sm:col-span-2"><Switch checked={form.no_scan_counts_absent} onChange={(v) => set("no_scan_counts_absent", v)} label="A day with no scan counts as absent" /></div>
       </Section>
 
@@ -160,9 +167,10 @@ export function EmployeeRulesForm({ employeeId, businessHours }: { employeeId: s
   );
 }
 
-// A blank rule shaped like the API's, for an employee override when no defaults exist yet.
+// The rule a business has before it saves any, shaped like the API's (which serves it, with no id, since 29 Dec
+// 2026): what an employee override starts from if the list holds no Defaults. Same values as BLANK_RULES.
 const BLANK_RULES_AS_RULE: AttendanceRuleSet = {
-  id: "", employee_id: null, shift_start: null, shift_end: null, grace_minutes: 0, late_fine_minor: 0, late_fine_after_minutes: 0, absent_rule: "calendar_days", working_days: [0, 1, 2, 3, 4, 5, 6], require_fingerprint_to_close_shift: false,
-  rules_enabled: BLANK_RULES.rules_enabled, late_after_minutes: null, half_day_after_minutes: null, absent_after_minutes: null, overtime_enabled: false, overtime_rate_minor_per_hour: 0, no_scan_counts_absent: false,
-  free_lates: 0, free_half_days: 0, free_absents: 0, late_penalty: "fine_only", half_day_penalty: "lose_day", absent_penalty: "lose_day", half_day_fine_minor: 0, absent_fine_minor: 0, fine_cap_minor: null, checkout_gap_minutes: 0, fixed_divisor: 26,
+  id: "", employee_id: null, shift_start: BLANK_RULES.shift_start, shift_end: BLANK_RULES.shift_end, grace_minutes: 15, late_fine_minor: 0, late_fine_after_minutes: 30, absent_rule: "calendar_days", working_days: [1, 2, 3, 4, 5, 6], require_fingerprint_to_close_shift: false,
+  rules_enabled: BLANK_RULES.rules_enabled, late_after_minutes: 15, half_day_after_minutes: null, absent_after_minutes: null, overtime_enabled: false, overtime_rate_minor_per_hour: 0, no_scan_counts_absent: BLANK_RULES.no_scan_counts_absent,
+  free_lates: 0, free_half_days: 0, free_absents: 0, late_penalty: "fine_only", half_day_penalty: "lose_day", absent_penalty: "lose_day", half_day_fine_minor: 0, absent_fine_minor: 0, fine_cap_minor: null, checkout_gap_minutes: 5, fixed_divisor: 26,
 };

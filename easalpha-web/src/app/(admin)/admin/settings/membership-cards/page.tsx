@@ -10,7 +10,8 @@ import { formatDate } from "@/lib/dates";
 import { Cards, FilterBar, PageHeader, SearchInput } from "@/components/admin/page";
 import { useAction, useRemove, useSave } from "@/components/admin/crud";
 import { CustomerPicker } from "@/components/admin/customers-picker";
-import { ReadOnly } from "@/components/admin/read-only";
+import { ReadOnly, ReadOnlyNotice } from "@/components/admin/read-only";
+import { useCan } from "@/store/auth";
 import { Badge, Button, Card, CardBody, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Tabs } from "@/components/ui";
 
 // ARFAPOS Settings > Membership Cards: card types (Gold, Platinum...) with their discount, the customers holding one,
@@ -52,12 +53,19 @@ export default function MembershipCardsPage() {
   const s = types.data?.summary;
   const typeList = types.data?.data ?? [];
   const openType = (f: TypeForm) => { setTypeForm(f); setTab("types"); };
+  // A card type is a discount rule: the API saves one for Settings, Manage or Marketing only, as it does regular
+  // discounts and vouchers. customers.manage alone assigns and suspends cards (29 Dec 2026 review: a cashier made a 99%
+  // card). Without either, the card types show with their controls off.
+  const TYPE_PERMS = ["settings.manage", "MARKETING"];
+  const can = useCan();
+  const canTypes = can(...TYPE_PERMS);
+  const canCards = can("settings.manage", "customers.manage"); // the page's own ReadOnly, which has its note
   return (
     <ReadOnly perms={["settings.manage", "customers.manage"]}>
       <PageHeader icon={CreditCard} title="Membership Cards" description="Card types with their discount, and the customers who hold one. A live card takes its discount off every till order for that customer."
         actions={<>
           <Link href="/admin/reports/membership-cards" className="inline-flex h-10 items-center gap-2 rounded-full border border-primary px-5 text-sm font-medium text-primary hover:bg-primary-soft"><BarChart3 className="h-4 w-4" /> Report</Link>
-          <Button variant="secondary" onClick={() => openType(blankType)}><Plus className="h-4 w-4" /> New card type</Button>
+          <Button variant="secondary" onClick={() => openType(blankType)} disabled={!canTypes} title={canTypes ? undefined : "Card types need Settings, Manage or Marketing"}><Plus className="h-4 w-4" /> New card type</Button>
           <Button onClick={() => setAssign({ customer: null, card_type_id: typeList.find((t) => t.active)?.id ?? "", number: "", note: "" })} disabled={!typeList.some((t) => t.active)} title={typeList.some((t) => t.active) ? undefined : "Make a card type first"}><UserPlus className="h-4 w-4" /> Assign card to customer</Button>
         </>} />
       <Cards>
@@ -100,6 +108,8 @@ export default function MembershipCardsPage() {
         </>
       ) : null}
 
+      {tab !== "holders" && !canTypes && canCards ? <ReadOnlyNotice perms={TYPE_PERMS} /> : null}
+      <fieldset disabled={!canTypes} className="contents">
       {tab === "types" ? (
         types.isLoading ? <Loading /> : (
           <Table>
@@ -146,6 +156,7 @@ export default function MembershipCardsPage() {
           </Card>
         </div>
       ) : null}
+      </fieldset>
 
       <Dialog open={!!typeForm} onClose={() => setTypeForm(null)} title={typeForm?.id ? "Edit card type" : "New card type"} size="md"
         footer={<><Button variant="secondary" onClick={() => setTypeForm(null)}>Cancel</Button><Button loading={saveType.isPending} disabled={!typeForm?.name || !typeForm.value} onClick={() => typeForm && saveType.mutate({ ...typeForm, validity_months: typeForm.validity_months || null, max_discount_minor: typeForm.max_discount_minor || null })}>Save</Button></>}>

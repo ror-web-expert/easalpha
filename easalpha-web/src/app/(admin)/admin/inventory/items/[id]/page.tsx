@@ -13,7 +13,7 @@ import { usePagedList } from "@/lib/hooks";
 import { titleCase } from "@/lib/utils";
 import { Cards, DateRangePicker, FilterBar, LoadMore, PageHeader, type DateRange } from "@/components/admin/page";
 import { useAction, useRemove } from "@/components/admin/crud";
-import { LEDGER_KINDS, ledgerKindVariant, sectionName, useSections } from "@/components/admin/stock";
+import { LEDGER_KINDS, ledgerKindVariant, sectionName, useSections, useUnits } from "@/components/admin/stock";
 import { InventoryItemDialog } from "@/components/admin/inventory-item-dialog";
 import { isShort, QUANTITY_NOTICE } from "@/components/admin/inventory-helpers";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, ConfirmDialog, EmptyRow, KeyValue, Loading, Select, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
@@ -23,6 +23,9 @@ export default function StockItemPage() {
   const router = useRouter();
   const item = useQuery({ queryKey: ["stock_item", id], queryFn: () => api<StockItem>(`/stock_items/${id}`) });
   const sections = useSections();
+  // The units as GET /units sends them, with their stored conversion pairs: the purchase unit inside the item comes
+  // without them, and its label must read as the server converts (29 Dec 2026 review: "1 pet12 = 1 pcs" for a pack of 12).
+  const units = useUnits();
   const [kind, setKind] = useState("");
   const [section, setSection] = useState("");
   const [range, setRange] = useState<DateRange>({ from: daysAgo(29), to: isoDay() });
@@ -65,7 +68,7 @@ export default function StockItemPage() {
               { label: "SKU", value: <span className="font-mono">{i.sku ?? "-"}</span> },
               { label: "Purchase category", value: i.purchase_category ?? i.category ?? "-" },
               { label: "Base unit", value: `${i.base_unit.name} (${code})` },
-              { label: "Purchase unit", value: i.purchase_unit ? `${i.purchase_unit.name} (${conversionLabel(i.purchase_unit, i.base_unit) ?? "same as base"})` : "Same as base" },
+              { label: "Purchase unit", value: i.purchase_unit ? `${i.purchase_unit.name} (${conversionLabel(units.data?.find((u) => u.id === i.purchase_unit?.id) ?? i.purchase_unit, i.base_unit) ?? "same as base"})` : "Same as base" },
               { label: "Barcode", value: i.barcode ?? "-" },
               { label: "Packaging", value: i.is_packaging ? "Yes" : "No" },
               { label: "Track expiry", value: i.track_expiry ? "Yes" : "No" },
@@ -131,7 +134,7 @@ export default function StockItemPage() {
       )}
       <LoadMore cursor={ledger.nextCursor} onLoad={() => ledger.fetchNextPage()} loading={ledger.isFetchingNextPage} />
       <InventoryItemDialog item={editing ? i : null} onClose={() => setEditing(false)} />
-      <ConfirmDialog open={archiving} onClose={() => setArchiving(false)} onConfirm={() => remove.mutate(i.id, { onSuccess: () => router.replace("/admin/inventory/items") })} title={`Archive ${i.name}?`} description="Its stock must be zero in every section first. Past documents and ledger rows keep it." confirmLabel="Archive" destructive loading={remove.isPending} />
+      <ConfirmDialog open={archiving} onClose={() => setArchiving(false)} onConfirm={() => remove.mutate(i.id, { onSuccess: () => router.replace("/admin/inventory/items") })} title={`Archive ${i.name}?`} description="Its stock must be zero in every section first, and no recipe, Order Inventory line or modifier may still use it. Past documents and ledger rows keep it." confirmLabel="Archive" destructive loading={remove.isPending} />
     </>
   );
 }

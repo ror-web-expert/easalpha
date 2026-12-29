@@ -71,6 +71,7 @@ module OrderSerializers
       subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor, tax_minor: o.tax_minor,
       rounding_minor: o.rounding_minor, cash_rounding_minor: o.cash_rounding_minor, tip_minor: o.tip_minor, delivery_charge_minor: o.delivery_charge_minor, total_minor: o.total_minor,
       paid_minor: o.paid_minor, due_minor: o.due_minor, item_count: o.items.count { |i| !i.cancelled? },
+      **settled_refunds(o),
       # Still on the kitchen's display: a line sent or being made. A walk-in paid at once is "paid" but still cooking
       # (Order.in_kitchen); the till's Preparing count reads this (simple till, 22 Dec 2026). See cooking?.
       cooking: cooking?(o),
@@ -81,8 +82,18 @@ module OrderSerializers
       client_created_at: o.client_created_at, created_at: o.created_at, updated_at: o.updated_at }
   end
 
+  # Part refunds made while the order was completed. paid_minor still counts them (they corrected the sale and are not
+  # owed again), so the money an order holds is paid_minor less this. The screens need it to tell whether an open
+  # order is paid above its total (Orders::Transitions.overpaid_minor; 29 Dec 2026 review, ledger-server-2). A list
+  # row carries it only where that question arises, an open order paid above its total; a full order always.
+  def settled_refunds(o, always: false)
+    return {} unless always || (o.paid_minor > o.total_minor && !o.status.in?(%w[paid closed voided refunded]))
+    { settled_refunds_minor: [ o.paid_minor - Payments::Refunder.held_minor(o), 0 ].max }
+  end
+
   def full(o)
     summary(o).merge(
+      **settled_refunds(o, always: true),
       items: o.items.map { |i| item(i) },
       discounts: o.discounts.map { |d| { id: d.id, order_item_id: d.order_item_id, promotion_id: d.promotion_id, kind: d.kind, value: d.value.to_f, amount_minor: d.amount_minor, reason: d.reason, applied_by_membership_id: d.applied_by_membership_id, approved_by_membership_id: d.approved_by_membership_id } },
       events: o.status_events.map { |e| { from: e.from_status, to: e.to_status, membership_id: e.membership_id, device_id: e.device_id, reason: e.reason, at: e.occurred_at } },

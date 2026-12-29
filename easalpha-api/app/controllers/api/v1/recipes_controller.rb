@@ -14,7 +14,8 @@ module Api
         scope = scope.sub_recipes if params[:sub_recipes] == "true"
         scope = scope.for_products if params[:products] == "true"
         scope = scope.where("recipes.name ILIKE ?", ApplicationRecord.contains_pattern(params[:q])) if params[:q].present?
-        render json: { data: scope.map { |r| RecipeSerializers.recipe(r) } }
+        sale_tax = Recipes::Costing.sale_tax_lookup
+        render json: { data: scope.map { |r| RecipeSerializers.recipe(r, sale_tax: sale_tax) } }
       end
 
       def show
@@ -58,8 +59,9 @@ module Api
 
       # GET /recipes/food_cost  every product recipe with cost, price before tax and percent against the target
       def food_cost
+        sale_tax = Recipes::Costing.sale_tax_lookup
         rows = Recipe.active.for_products.includes(:product, :variant, product: :tax_rate).map do |r|
-          fc = Recipes::Costing.food_cost(r)
+          fc = Recipes::Costing.food_cost(r, sale_tax: sale_tax)
           { recipe_id: r.id, product_id: r.product_id, variant_id: r.variant_id, name: r.name, product: r.product.name, variant: r.variant&.name }.merge(fc)
         end.sort_by { |x| -(x[:percent] || 0) }
         render json: { target_percent: InventorySetting.current.food_cost_target_percent.to_f, over_target: rows.count { |x| x[:over_target] }, data: rows }
@@ -78,7 +80,10 @@ module Api
       def replace_lines!(recipe, lines)
         recipe.lines.destroy_all
         lines.each_with_index do |l, i|
-          item = StockItem.active.find(l[:stock_item_id])
+          item = StockItem.find(l[:stock_item_id])
+          # An item could be archived while a recipe still listed it (until the 29 Dec 2026 review,
+          # recipes-analysis-screens-7). Every save of such a recipe answered "Not found", with no item named.
+          raise Api::Errors::Unprocessable.new("recipe.item_archived", "#{item.name} was archived, so it cannot stay in a recipe. Remove that line, or pick the item that replaced it, then save again.") if item.archived_at
           unit = l[:unit_id].present? ? Unit.find(l[:unit_id]) : item.base_unit
           recipe.lines.create!(stock_item: item, unit: unit, quantity: l[:quantity], waste_percent: l[:waste_percent].presence || 0, sort_order: i)
         end

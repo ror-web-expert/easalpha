@@ -15,7 +15,7 @@ import { useAction, useList } from "@/components/admin/crud";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, ConfirmDialog, Dialog, EmptyRow, Field, Input, KeyValue, Loading, Select, SummaryCard, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 import { cn } from "@/lib/utils";
-import { ATTENDANCE_STATUSES, attendanceStatusVariant, counterCards, daysInMonth, deriveCounters, minutesLabel, monthLabel, SCAN_RESULTS } from "./payroll-helpers";
+import { ATTENDANCE_STATUSES, attendanceStatusVariant, counterCards, daysInMonth, deriveCounters, minutesLabel, monthLabel, SCAN_RESULTS, showsCurrentBusinessDay } from "./payroll-helpers";
 import { ChargesTable } from "./payroll-run";
 import { AttendanceBadge, EmployeeSelect, MonthPicker, ScanBadge } from "./payroll-shared";
 
@@ -53,7 +53,12 @@ export function TodayTab({ search = "", hideCounters = false }: { search?: strin
   const scan = useAction<{ employee_id: string }, ScanResponse>(ATTENDANCE_KEYS, ({ employee_id }) => api<ScanResponse>("/attendance/scan", { method: "POST", body: { employee_id, source: "manual" } }));
   const checkOut = useAction<{ employee_id: string }>(ATTENDANCE_KEYS, ({ employee_id }) => api("/attendance/check_out", { method: "POST", body: { employee_id } }), "Checked out");
   const closeAll = useAction<void, { closed: number }>(ATTENDANCE_KEYS, () => api<{ closed: number }>("/attendance/auto_close", { method: "POST", body: { business_day: day || q.data?.business_day } }));
+  // The business day running now, whatever day is shown (the same query as the hub's counters, so no second request
+  // while no day is picked). Check in and Manual check out stamp the present moment on the server; they are offered
+  // only on that day, and an earlier day is recorded with Mark, which takes the day (29 Dec 2026 review).
+  const now = useQuery({ queryKey: ["attendance_today", ""], queryFn: () => api<AttendanceToday>("/attendance/today"), refetchInterval: 30000 });
   const t = q.data;
+  const live = showsCurrentBusinessDay(t?.business_day, now.data?.business_day);
   const counters = t ? (t.counters ?? deriveCounters(t.data, t.not_checked_in.length)) : null;
   const needle = search.trim().toLowerCase();
   const rows = (t?.data ?? []).filter((a) => !needle || a.employee_name.toLowerCase().includes(needle));
@@ -87,7 +92,7 @@ export function TodayTab({ search = "", hideCounters = false }: { search?: strin
                   <TD right>{a.overtime_minutes ? minutesLabel(a.overtime_minutes) : "-"}</TD>
                   <TD className="capitalize text-fg-secondary">{a.source}</TD>
                   <TD right>
-                    {a.checked_in_at && !a.checked_out_at ? <Button variant="ghost" size="sm" onClick={() => checkOut.mutate({ employee_id: a.employee_id })} disabled={checkOut.isPending} title="Always allowed, even inside the checkout gap"><LogOut className="h-4 w-4" /> Manual check out</Button> : null}
+                    {live && a.checked_in_at && !a.checked_out_at ? <Button variant="ghost" size="sm" onClick={() => checkOut.mutate({ employee_id: a.employee_id })} disabled={checkOut.isPending} title="Always allowed, even inside the checkout gap"><LogOut className="h-4 w-4" /> Manual check out</Button> : null}
                     <Button variant="ghost" size="sm" onClick={() => setMark({ employee_id: a.employee_id, name: a.employee_name, business_day: a.business_day, status: a.status, note: a.note })}><ClipboardEdit className="h-4 w-4" /> Mark</Button>
                   </TD>
                 </TR>
@@ -97,15 +102,16 @@ export function TodayTab({ search = "", hideCounters = false }: { search?: strin
           <Card className="self-start">
             <CardHeader><CardTitle>Not checked in</CardTitle><Badge variant={missing.length ? "warning" : "success"}>{missing.length}</Badge></CardHeader>
             <CardBody className="space-y-2">
+              {live ? null : <p className="text-xs text-fg-secondary">Check in and check out work on the current business day only. Use Mark to record {formatDate(t.business_day)}.</p>}
               {missing.length ? missing.map((e) => (
                 <div key={e.id} className="flex items-center justify-between gap-2 text-sm">
                   <div className="min-w-0"><div className="truncate font-medium">{e.name}</div><div className="truncate text-xs text-fg-muted">{e.designation ?? ""}</div></div>
                   <div className="flex shrink-0 gap-1">
-                    <Button variant="soft" size="sm" onClick={() => checkIn(e.id)} disabled={scan.isPending}><LogIn className="h-4 w-4" /> Check in</Button>
-                    <Button variant="ghost" size="icon-sm" title="Mark" aria-label="Mark" onClick={() => setMark({ employee_id: e.id, name: e.name, business_day: t.business_day })}><ClipboardEdit className="h-4 w-4" /></Button>
+                    {live ? <Button variant="soft" size="sm" onClick={() => checkIn(e.id)} disabled={scan.isPending}><LogIn className="h-4 w-4" /> Check in</Button> : null}
+                    <Button variant={live ? "ghost" : "soft"} size={live ? "icon-sm" : "sm"} title="Mark" aria-label="Mark" onClick={() => setMark({ employee_id: e.id, name: e.name, business_day: t.business_day })}><ClipboardEdit className="h-4 w-4" />{live ? null : " Mark"}</Button>
                   </div>
                 </div>
-              )) : <p className="text-sm text-fg-muted">{needle ? "No one matches the search." : "Everyone active today has checked in."}</p>}
+              )) : <p className="text-sm text-fg-muted">{needle ? "No one matches the search." : live ? "Everyone active today has checked in." : "Everyone active on this day checked in."}</p>}
             </CardBody>
           </Card>
         </div>

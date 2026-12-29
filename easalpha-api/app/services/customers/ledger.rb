@@ -96,7 +96,8 @@ module Customers
       reversed = account_adjustments(ids).where.not(reverses_id: nil).pluck(:reverses_id).to_set
       dated(account_adjustments(ids), :effective_on, from, to).preload(:reverses).map do |a|
         [ a.customer_id, { at: a.created_at, date: a.effective_on, kind: a.kind, amount_minor: a.amount_minor, number: a.number, label: a.label, reason: a.reason, business_day: a.business_day,
-                           reverses_label: a.reverses&.label, reversed: reversed.include?(a.id), by_membership_id: a.by_membership_id, approved_by_membership_id: a.approved_by_membership_id, ref: a.id } ]
+                           reverses_label: a.reverses&.label, reverses_id: a.reverses_id, reversed: reversed.include?(a.id), by_membership_id: a.by_membership_id,
+                           approved_by_membership_id: a.approved_by_membership_id, ref: a.id } ]
       end
     end
 
@@ -132,8 +133,10 @@ module Customers
     def aging(customer, as_of: Date.current) = age_rows(grouped_rows([ customer.id ], items: false)[customer.id] || [], as_of)
 
     # Debits (charges, positive adjustments, money paid out to the customer) age from their date; credits (payments,
-    # refunds, negative adjustments) settle the oldest debits first.
+    # refunds, negative adjustments) settle the oldest debits first. An entry that was reversed takes no part, nor does
+    # its reversal (standing).
     def age_rows(rows, as_of)
+      rows = standing(rows)
       debits = rows.select { |e| e[:amount_minor].positive? }.map { |e| [ e[:date], e[:amount_minor] ] }
       remaining = -rows.select { |e| e[:amount_minor].negative? }.sum { |e| e[:amount_minor] }
       buckets = { "current" => 0, "31_60" => 0, "61_90" => 0, "over_90" => 0 }
@@ -151,10 +154,32 @@ module Customers
       buckets.merge("total" => buckets.values.sum)
     end
 
-    def aging_report(as_of: Date.current)
-      customers = Customer.active.where("balance_minor > 0").order(balance_minor: :desc).to_a
+    # The rows without the entries that were made by mistake: an opening balance or adjustment that was reversed, and
+    # its reversal. The two cancel out, so the total is the same without them. 29 Dec 2026 review: left in, the reversal
+    # of a debit typed by mistake today counted as money against the oldest debt and made it read as current. A
+    # reversal made after the last day of the rows is not among them, and then the entry stands as it stood that day.
+    def standing(rows)
+      entered = rows.select { |e| e[:kind].in?(%w[opening adjustment]) }.to_set { |e| e[:ref] }
+      undone = rows.select { |e| e[:kind] == "reversal" && entered.include?(e[:reverses_id]) }.to_set { |e| e[:reverses_id] }
+      return rows if undone.empty?
+      rows.reject { |e| e[:kind] == "reversal" ? undone.include?(e[:reverses_id]) : (e[:kind].in?(%w[opening adjustment]) && undone.include?(e[:ref])) }
+    end
+
+    # Who owes what, by age, on a day. today is the business day now (the caller's branch knows it; the server's own
+    # calendar day when nobody says). For today the stored balances choose the customers. 29 Dec 2026 review: a day
+    # before today used them as well, with every entry made since, so the "As of" date only moved the ages. A past day
+    # now reads the ledger as it stood: the customers who owed then (one archived since included), from the balances
+    # summed up to that day, and only the entries dated up to it, so each total is that customer's ledger closing.
+    def aging_report(as_of: Date.current, today: Date.current)
+      past = as_of < today
+      if past
+        owed = balances(nil, before: as_of + 1).select { |_, minor| minor.positive? }
+        customers = Customer.where(id: owed.keys).sort_by { |c| [ -owed[c.id], c.name ] }
+      else
+        customers = Customer.active.where("balance_minor > 0").order(balance_minor: :desc).to_a
+      end
       rows = customers.each_slice(SLICE).flat_map do |slice|
-        by_customer = grouped_rows(slice.map(&:id), items: false)
+        by_customer = grouped_rows(slice.map(&:id), to: past ? as_of : nil, items: false)
         slice.map { |c| { customer: CustomerSerializers.customer(c), aging: age_rows(by_customer[c.id] || [], as_of) } }
       end
       totals = %w[current 31_60 61_90 over_90 total].index_with { |k| rows.sum { |r| r[:aging][k] } }

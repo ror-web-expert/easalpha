@@ -54,9 +54,20 @@ export function CustomerDialog({ open, onClose, onPick, onRepeat, orderType }: {
     const n = ++pickNo.current;
     setPicked(c); setLastOrder(null); setError(null);
     // The last order (for one-tap repeat) comes with the phone lookup; a customer without a phone has none to repeat.
-    if (c.phone) {
-      try { const r = await api<CustomerLookup>("/customers/lookup", { auth: "pos", query: { phone: c.phone } }); if (n === pickNo.current && r.customer?.id === c.id) setLastOrder(r.last_order ?? null); } catch {}
-    }
+    // The answer is also the server's copy of the customer (asked for by id when there is no phone): its balance and
+    // limit go on the card and on the order. 29 Dec 2026 review: a pick from "Recent on this till" kept the figures
+    // the till had, however old. Not reachable: the till's own figures stay.
+    try {
+      let fresh: Customer | undefined;
+      if (c.phone) {
+        const r = await api<CustomerLookup>("/customers/lookup", { auth: "pos", query: { phone: c.phone } });
+        if (n === pickNo.current && r.customer?.id === c.id) setLastOrder(r.last_order ?? null);
+        fresh = r.customer;
+      } else {
+        fresh = await api<Customer>(`/customers/${c.id}`, { auth: "pos" });
+      }
+      if (n === pickNo.current && fresh?.id === c.id) setPicked((p) => (p?.id === c.id ? { ...p, ...fresh } : p));
+    } catch {}
   };
   const searchAgain = () => { pickNo.current++; setPicked(null); setLastOrder(null); };
   const attach = (c: Customer, addressId?: string) => { onPick(toCartCustomer(c), addressId); onClose(); };

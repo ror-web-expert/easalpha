@@ -17,7 +17,7 @@ module Api
           device: current_device && Serializers.device(current_device),
           businesses: Auth::SessionIssuer.businesses_of(current_user),
           checklist: SetupChecklistItem.order(:sort_order).map { |i| Serializers.checklist_item(i) },
-          unread_notifications: Notification.unread.where(user_id: [ nil, current_user.id ]).count,
+          unread_notifications: Notification.visible_to(current_membership).unread.count,
           pills: current_branch ? Reports::Dashboard.pills(current_branch) : nil,
           support: support_session? ? support_info(@support_session) : nil
         }

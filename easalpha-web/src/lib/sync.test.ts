@@ -123,9 +123,12 @@ describe("planBatch", () => {
   });
 
   it("holds a payment whose order is queued but in backoff or in flight, and sends one whose order is already on the server", () => {
+    // 29 Dec 2026 (sync-offline-till-4): p-9 used to go ahead of the waiting o-1, made before it. Nothing made after a
+    // row that is still waiting is sent now; with nothing older waiting, it goes (sync-fifo.test.ts has the rest).
     const p = plan([item({ next_at: now + 4000 }), payment("p-1", "o-1"), payment("p-9", "o-9")], { queuedOrderIds: new Set(["o-1", "o-3"]) });
-    expect(p.send.map((i) => i.id)).toEqual(["p-9"]);
-    expect(p.held.map((i) => i.id)).toEqual(["p-1"]);
+    expect(p.send).toEqual([]);
+    expect(p.held.map((i) => i.id)).toEqual(["p-1", "p-9"]);
+    expect(plan([payment("p-9", "o-9")], { queuedOrderIds: new Set(["o-1", "o-3"]) }).send.map((i) => i.id)).toEqual(["p-9"]);
     const inFlight = plan([payment("p-3", "o-3")], { queuedOrderIds: new Set(["o-3"]) });
     expect(inFlight.send).toEqual([]);
     expect(inFlight.held.map((i) => i.id)).toEqual(["p-3"]);

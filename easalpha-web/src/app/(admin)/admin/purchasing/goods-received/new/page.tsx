@@ -60,7 +60,7 @@ function NewReceipt() {
             <Field label="Supplier"><SupplierSelect value={supplierId} onChange={(id) => setSupplierId(id)} autoFocus={!supplierId} /></Field>
             <Field label="Into section"><Select value={sectionId} onChange={(e) => setSectionId(e.target.value)}><option value="">Default section</option>{sections.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select></Field>
             <Field label="Invoice reference"><Input value={invoiceRef} onChange={(e) => setInvoiceRef(e.target.value)} placeholder="INV-123" /></Field>
-            <Field label="Received on"><Input type="date" value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} /></Field>
+            <Field label="Received on"><Input type="date" max={isoDay()} value={receivedOn} onChange={(e) => setReceivedOn(e.target.value)} /></Field>
             <Field label="Note"><Textarea value={note} onChange={(e) => setNote(e.target.value)} /></Field>
             <div className="flex items-center justify-between border-t pt-3 text-sm"><span className="text-fg-secondary">Receipt total</span><span className="font-semibold tabular">{formatMoney(total)}</span></div>
           </CardBody>

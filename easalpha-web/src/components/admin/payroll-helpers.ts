@@ -83,6 +83,14 @@ export function deriveCounters(rows: Pick<AttendanceDay, "checked_in_at" | "chec
   };
 }
 
+/** Whether the Today tab shows the business day that is running now. Check in and Manual check out stamp the present
+ *  moment on the server, whatever day the tab shows, so they are offered only then; an earlier day is recorded with
+ *  Mark, which takes the day. 29 Dec 2026 review: pressed on an earlier day, Check in wrote today's attendance (late or
+ *  absent by the hour it was pressed, or a check-out for someone already in) and left the day shown unchanged. */
+export function showsCurrentBusinessDay(shown: string | null | undefined, current: string | null | undefined): boolean {
+  return !!shown && !!current && shown.slice(0, 10) === current.slice(0, 10);
+}
+
 export function counterCards(c: AttendanceTodayCounters | null | undefined): CounterCard[] {
   const v = c ?? { scans: 0, currently_in: 0, checked_out: 0, not_checked_in: 0, late: 0, half_day: 0, absent: 0 };
   return [
@@ -130,10 +138,16 @@ export interface RulesForm {
   fine_cap_minor: number; checkout_gap_minutes: string;
 }
 
+/** The rules a business has before it saves any: what a new rule holds on the server (a day without a scan is absent,
+ *  Sunday is off, the checkout gap is 5 minutes, the shift 10:00 to 22:00), which is what payroll runs on until then.
+ *  29 Dec 2026 review: these were blanks of the form's own (not absent, no weekly off, gap 0), so the Defaults tab of
+ *  a new business showed rules that the first payroll run did not follow. The API now serves the rule in force
+ *  (GET /employees/rules); this is the same rule for a form that has none to start from. Late after is 15 minutes
+ *  there too: the server's rule before any is saved, and blanking the field really skips the late rule now. */
 export const BLANK_RULES: RulesForm = {
-  rules_enabled: true, shift_start: "", shift_end: "", late_after_minutes: "", half_day_after_minutes: "", absent_after_minutes: "",
-  overtime_enabled: false, overtime_rate_minor_per_hour: 0, weekly_offs: [], no_scan_counts_absent: false, free_lates: "0", free_half_days: "0", free_absents: "0",
-  late_penalty: "fine_only", half_day_penalty: "lose_day", absent_penalty: "lose_day", late_fine_minor: 0, half_day_fine_minor: 0, absent_fine_minor: 0, fine_cap_minor: 0, checkout_gap_minutes: "0",
+  rules_enabled: true, shift_start: "10:00", shift_end: "22:00", late_after_minutes: "15", half_day_after_minutes: "", absent_after_minutes: "",
+  overtime_enabled: false, overtime_rate_minor_per_hour: 0, weekly_offs: [0], no_scan_counts_absent: true, free_lates: "0", free_half_days: "0", free_absents: "0",
+  late_penalty: "fine_only", half_day_penalty: "lose_day", absent_penalty: "lose_day", late_fine_minor: 0, half_day_fine_minor: 0, absent_fine_minor: 0, fine_cap_minor: 0, checkout_gap_minutes: "5",
 };
 
 const str = (v: number | null | undefined) => (v === null || v === undefined ? "" : String(v));
@@ -144,11 +158,11 @@ export function ruleToForm(r: Partial<AttendanceRuleSet> | null | undefined): Ru
     rules_enabled: r.rules_enabled ?? true, shift_start: r.shift_start ?? "", shift_end: r.shift_end ?? "",
     late_after_minutes: str(r.late_after_minutes), half_day_after_minutes: str(r.half_day_after_minutes), absent_after_minutes: str(r.absent_after_minutes),
     overtime_enabled: r.overtime_enabled ?? false, overtime_rate_minor_per_hour: r.overtime_rate_minor_per_hour ?? 0,
-    weekly_offs: weeklyOffsFromWorkingDays(r.working_days), no_scan_counts_absent: r.no_scan_counts_absent ?? false,
+    weekly_offs: weeklyOffsFromWorkingDays(r.working_days), no_scan_counts_absent: r.no_scan_counts_absent ?? BLANK_RULES.no_scan_counts_absent,
     free_lates: str(r.free_lates ?? 0), free_half_days: str(r.free_half_days ?? 0), free_absents: str(r.free_absents ?? 0),
     late_penalty: r.late_penalty ?? "fine_only", half_day_penalty: r.half_day_penalty ?? "lose_day", absent_penalty: r.absent_penalty ?? "lose_day",
     late_fine_minor: r.late_fine_minor ?? 0, half_day_fine_minor: r.half_day_fine_minor ?? 0, absent_fine_minor: r.absent_fine_minor ?? 0,
-    fine_cap_minor: r.fine_cap_minor ?? 0, checkout_gap_minutes: str(r.checkout_gap_minutes ?? 0),
+    fine_cap_minor: r.fine_cap_minor ?? 0, checkout_gap_minutes: r.checkout_gap_minutes == null ? BLANK_RULES.checkout_gap_minutes : String(r.checkout_gap_minutes),
   };
 }
 
@@ -163,8 +177,12 @@ export function validateRulesForm(f: RulesForm): Partial<Record<keyof RulesForm,
     const n = Number(s);
     if (!Number.isInteger(n) || n < 0) errors[k] = `${what} must be a whole number of minutes or blank`;
   };
-  if (f.shift_start && !TIME.test(f.shift_start)) errors.shift_start = "Use HH:MM";
-  if (f.shift_end && !TIME.test(f.shift_end)) errors.shift_end = "Use HH:MM";
+  // Both times are needed: a saved rule always holds a shift (the server cannot store a blank one), so a blank field
+  // was never "business hours" and the save failed with a server error (29 Dec 2026 review).
+  if (!f.shift_start) errors.shift_start = "Enter the shift start time";
+  else if (!TIME.test(f.shift_start)) errors.shift_start = "Use HH:MM";
+  if (!f.shift_end) errors.shift_end = "Enter the shift end time";
+  else if (!TIME.test(f.shift_end)) errors.shift_end = "Use HH:MM";
   nonNeg("late_after_minutes", f.late_after_minutes, "Late after");
   nonNeg("half_day_after_minutes", f.half_day_after_minutes, "Half day after");
   nonNeg("absent_after_minutes", f.absent_after_minutes, "Absent after");
@@ -191,11 +209,12 @@ export function validateRulesForm(f: RulesForm): Partial<Record<keyof RulesForm,
   return errors;
 }
 
-/** PUT /employees/rules body. employee_id undefined saves the business Defaults. */
+/** PUT /employees/rules body. employee_id undefined saves the business Defaults. A shift time is never sent as
+ *  null: the form asks for both (validateRulesForm), and a key left out keeps the saved time. */
 export function rulesPayload(f: RulesForm, employeeId?: string | null) {
   return {
     employee_id: employeeId || undefined,
-    rules_enabled: f.rules_enabled, shift_start: f.shift_start || null, shift_end: f.shift_end || null,
+    rules_enabled: f.rules_enabled, shift_start: f.shift_start || undefined, shift_end: f.shift_end || undefined,
     late_after_minutes: intOrNull(f.late_after_minutes), half_day_after_minutes: intOrNull(f.half_day_after_minutes), absent_after_minutes: intOrNull(f.absent_after_minutes),
     overtime_enabled: f.overtime_enabled, overtime_rate_minor_per_hour: f.overtime_rate_minor_per_hour, working_days: workingDaysFromWeeklyOffs(f.weekly_offs),
     no_scan_counts_absent: f.no_scan_counts_absent, free_lates: Number(f.free_lates || 0), free_half_days: Number(f.free_half_days || 0), free_absents: Number(f.free_absents || 0),

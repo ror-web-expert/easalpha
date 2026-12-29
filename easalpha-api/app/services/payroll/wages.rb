@@ -16,17 +16,25 @@ module Payroll
       raise Api::Errors::BadRequest.new("wages.period", "The end date is before the start date") if to < from
       period_days = (to - from).to_i + 1
       # Kept or not is decided per employee, so a day without a scan is not mistaken for attendance not being kept. For
-      # someone who keeps none, the only rows are ones a payroll run filled in; they are ignored and every day counts.
+      # someone who keeps none, the only rows are ones a payroll run filled in; they are ignored and every day counts
+      # but a holiday saved as Unpaid: the monthly run takes that day from staff who keep no attendance too, and Pay
+      # Wages paid it to them (29 Dec 2026 review).
       tracked = Attendance.kept?(employee, from: from, to: to)
       attendance = tracked ? attendance_days(employee, from: from, to: to) : []
       # A daily wage pays the days worked; a weekly wage also pays the weekly off, holidays and approved leave, except
-      # approved unpaid leave (the monthly run deducts it too), whether or not a payroll run recorded the day.
+      # approved unpaid leave and a holiday saved as Unpaid (the monthly run deducts both too; 29 Dec 2026 review: the
+      # holiday's Paid flag was read by nothing), whether or not a payroll run recorded the day.
       paid_status = employee.pay_frequency == "daily" ? DAILY_PAID : WEEKLY_PAID
       unpaid = tracked ? LeaveRequest.where(employee_id: employee.id, status: "approved", kind: "unpaid").where("from_date <= ? AND to_date >= ?", to, from).to_a : []
+      unpaid_holidays = Attendance.unpaid_holidays(employee, from: from, to: to)
       days = if tracked
-        attendance.sum { |a| a[:status] == "leave" && unpaid.any? { |l| l.covers?(a[:day]) } ? 0 : paid_status.fetch(a[:status], 0) }
+        attendance.sum do |a|
+          next 0 if a[:status] == "leave" && unpaid.any? { |l| l.covers?(a[:day]) }
+          next 0 if a[:status] == "holiday" && unpaid_holidays.include?(a[:day])
+          paid_status.fetch(a[:status], 0)
+        end
       else
-        (from..to).count { |d| employee.active_on?(d) }
+        (from..to).count { |d| employee.active_on?(d) && unpaid_holidays.exclude?(d) }
       end
       days = BigDecimal(days.to_s)
       rate = employee.base_salary_minor
@@ -40,13 +48,19 @@ module Payroll
 
     # Each day of the period as attendance sees it: the day's row, else what fill_absences! would record (recorded false).
     # A working day after today has not happened yet and is left out; a weekly off, holiday or leave ahead still counts.
+    # An absence a payroll run filled in counts as the fill will next write it: leave approved or a holiday added for
+    # the day since replaces it. 29 Dec 2026 review: the fill runs only when a monthly run is generated, so until
+    # then a weekly employee was not paid for a day of approved paid leave.
     def attendance_days(employee, from:, to:)
       rows = ::Attendance.where(employee_id: employee.id, business_day: from..to).index_by(&:business_day)
       today = Attendance.branch_for(employee).business_day_for(Time.current)
       cal = Attendance.calendar(employee, from: from, to: to)
       (from..to).filter_map do |d|
-        if (a = rows[d]) then { day: d, status: a.status, recorded: true }
-        elsif employee.active_on?(d) && (status = Attendance.status_without_row(d, **cal)) && (d <= today || status != "absent")
+        a = rows[d]
+        active = employee.active_on?(d)
+        status = Attendance.status_without_row(d, **cal) if active && (a.nil? || Attendance.filled_absent?(a))
+        if a && !status.in?(%w[holiday leave]) then { day: d, status: a.status, recorded: true }
+        elsif active && status && (d <= today || status != "absent")
           { day: d, status: status, recorded: false }
         end
       end

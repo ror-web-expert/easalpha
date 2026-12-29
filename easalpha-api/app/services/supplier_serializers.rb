@@ -27,10 +27,14 @@ module SupplierSerializers
       purchase_orders: PurchaseOrder.where(purchaser_id: p.id).count, created_at: p.created_at }
   end
 
-  def purchase_order(po, full: false)
+  # payable_minor is what the supplier is to be paid for the order (PurchaseOrder::PAYABLE_SQL); Paid, Partial and
+  # due_minor are measured against it, not against the ordered total_minor. A list passes payables for its page.
+  def purchase_order(po, full: false, payables: nil)
+    payable = payables&.fetch(po.id, nil) || po.payable_minor
     h = { id: po.id, number: po.number, label: po.label, status: po.status, branch_id: po.branch_id, supplier_id: po.supplier_id, supplier_name: po.supplier.name, expected_on: po.expected_on,
           purchaser_id: po.purchaser_id, purchaser_name: po.purchaser_id && Purchaser.find_by(id: po.purchaser_id)&.name,
-          total_minor: po.total_minor, paid_minor: po.paid_minor, payment_status: po.payment_status, note: po.note, sent_at: po.sent_at, received_at: po.received_at, cancelled_at: po.cancelled_at,
+          total_minor: po.total_minor, paid_minor: po.paid_minor, payable_minor: payable, due_minor: po.due_minor(payable), payment_status: po.payment_status(payable),
+          note: po.note, sent_at: po.sent_at, received_at: po.received_at, cancelled_at: po.cancelled_at,
           created_at: po.created_at, line_count: po.lines.size }
     h[:lines] = po.lines.map { |l| po_line(l) } if full
     h[:receipts] = po.goods_receipts.map { |g| goods_receipt(g) } if full
@@ -48,11 +52,23 @@ module SupplierSerializers
           stock_document_id: g.stock_document_id, stock_section_id: g.stock_section_id, invoice_ref: g.invoice_ref, received_on: g.received_on, business_day: g.business_day, total_minor: g.total_minor,
           note: g.note, cancelled_at: g.cancelled_at, created_at: g.created_at, line_count: g.lines.size }
     h[:lines] = g.lines.map { |l| receipt_line(l) } if full
+    h[:returnable] = returnable(g) if full
     h
   end
 
+  # Per item, what a purchase return against this receipt may still take (Purchasing::Returns.check_quantities!).
+  def returnable(g)
+    Purchasing::Returns.returnable(g).map do |item_id, r|
+      { stock_item_id: item_id, item_name: r[:item].name, base_unit_code: r[:item].base_unit.code, received_base_qty: r[:received].to_s, returned_base_qty: r[:returned].to_d.to_s,
+        left_base_qty: [ r[:received] - r[:returned], 0 ].max.to_s }
+    end
+  end
+
+  # base_unit_code is the unit base_quantity is in: the item's own base unit, which the line's unit does not tell (2 dz
+  # of a pcs item is 24 pcs; 5 kg of a kg item is 5 kg, not 5 g).
   def receipt_line(l)
     { id: l.id, stock_item_id: l.stock_item_id, item_name: l.stock_item.name, unit_id: l.unit_id, unit_code: l.unit.code, quantity: l.quantity.to_s, base_quantity: l.base_quantity.to_s,
+      base_unit_code: l.stock_item.base_unit.code,
       unit_cost_minor: l.unit_cost_minor, line_total_minor: l.line_total_minor, batch_no: l.batch_no, expires_on: l.expires_on, purchase_order_line_id: l.purchase_order_line_id }
   end
 

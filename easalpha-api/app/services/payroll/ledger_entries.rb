@@ -4,6 +4,9 @@ module Payroll
   # an advance repaid); debits are what it gave or held back (salary paid, advance given, absence, fines, payslip
   # deductions). The cards are the period's advances given and repaid, the salary paid, and the advance balance every
   # employee still owes today. Payroll volumes are small, so the range is listed whole (capped) with its totals.
+  # An advance recovered from pay is two lines: the amount held back from the pay (a debit) and the advance it repaid
+  # (a credit). 29 Dec 2026 review: only the credit was posted, so Credits stood above Debits by every recovery and
+  # the ledger disagreed with the Employee Statement.
   module LedgerEntries
     module_function
 
@@ -30,7 +33,9 @@ module Payroll
         paid_on = day_of.call(p.employee.branch, p.paid_at)
         next unless paid_on.between?(from, to)
         rows << line(p, paid_on, p.paid_at, "salary_paid", "Salary paid (#{run.label})", debit: p.net_minor)
-        rows << line(p, paid_on, p.paid_at, "advance_repaid", "Advance recovered from #{run.label}", credit: p.advances_recovered_minor) if p.advances_recovered_minor.positive?
+        next unless p.advances_recovered_minor.positive?
+        rows << line(p, paid_on, p.paid_at, "payslip_deduction", "Advance recovery deducted from #{run.label}", debit: p.advances_recovered_minor, key: "advance_deducted")
+        rows << line(p, paid_on, p.paid_at, "advance_repaid", "Advance recovered from #{run.label}", credit: p.advances_recovered_minor)
       end
       wages = WagePayment.includes(employee: :branch).where(status: "paid")
       wages = wages.where(employee_id: employee_id) if employee_id.present?
@@ -44,7 +49,9 @@ module Payroll
         end
         next unless paid_on.between?(from, to)
         rows << line(w, paid_on, (w.paid_at || w.created_at) + 1, "salary_paid", "Wage paid (#{w.label})", debit: w.net_minor)
-        rows << line(w, paid_on, (w.paid_at || w.created_at) + 1, "advance_repaid", "Advance recovered from #{w.label}", credit: w.advance_recovered_minor) if w.advance_recovered_minor.positive?
+        next unless w.advance_recovered_minor.positive?
+        rows << line(w, paid_on, (w.paid_at || w.created_at) + 1, "payslip_deduction", "Advance recovery deducted from #{w.label}", debit: w.advance_recovered_minor, key: "advance_deducted")
+        rows << line(w, paid_on, (w.paid_at || w.created_at) + 1, "advance_repaid", "Advance recovered from #{w.label}", credit: w.advance_recovered_minor)
       end
       advances = Advance.includes(employee: :branch).where(status: %w[paid repaid]).where.not(paid_at: nil)
       advances = advances.where(employee_id: employee_id) if employee_id.present?
@@ -64,8 +71,9 @@ module Payroll
       { from: from, to: to, count: rows.size, truncated: rows.size > LIMIT, data: rows.first(LIMIT), totals: totals, advance_balance_minor: outstanding.sum(:outstanding_minor), types: TYPES }
     end
 
-    def line(record, day, at, type, note, debit: 0, credit: 0)
-      { id: "#{record.class.table_name}-#{record.id}-#{type}", employee_id: record.employee_id, employee_name: record.employee.name, business_day: day, at: at, type: type, note: note,
+    # key: what tells two lines of one type on one record apart (the page keys its rows on the id).
+    def line(record, day, at, type, note, debit: 0, credit: 0, key: type)
+      { id: "#{record.class.table_name}-#{record.id}-#{key}", employee_id: record.employee_id, employee_name: record.employee.name, business_day: day, at: at, type: type, note: note,
         ref: record.respond_to?(:label) ? record.label : nil, debit_minor: debit, credit_minor: credit }
     end
   end

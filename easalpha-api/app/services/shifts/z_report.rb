@@ -5,7 +5,7 @@ module Shifts
 
     def build(shift)
       payments = Payment.where(shift_id: shift.id, status: "captured")
-      orders = Order.where(shift_id: shift.id)
+      orders = orders_of(shift, payments)
       paid_orders = orders.where(status: %w[paid closed refunded])
       # A staff meal was never charged: it keeps its menu figures on the order but adds nothing to the sales (QA B8).
       charged = paid_orders.where(is_staff_meal: false)
@@ -31,12 +31,25 @@ module Shifts
         payment_method_names: PaymentMethod.unscoped.where(business_id: shift.business_id, code: methods.keys).pluck(:code, :name).to_h,
         by_order_type: charged.group(:order_type).sum(:total_minor),
         refunds: { count: refunds.count, amount_minor: refunds.sum(:amount_minor) },
-        voids: { count: Void.joins(:order).where(orders: { shift_id: shift.id }).count, amount_minor: Void.joins(:order).where(orders: { shift_id: shift.id }).sum(:amount_minor) },
-        discounts: { count: DiscountApplied.joins(:order).where(orders: { shift_id: shift.id, is_staff_meal: false }).count, amount_minor: charged.sum(:discount_minor) },
+        voids: { count: Void.where(order_id: orders.select(:id)).count, amount_minor: Void.where(order_id: orders.select(:id)).sum(:amount_minor) },
+        discounts: { count: DiscountApplied.where(order_id: orders.where(is_staff_meal: false).select(:id)).count, amount_minor: charged.sum(:discount_minor) },
         cash: cash.merge(expected_minor: shift.closed_at ? shift.expected_cash_minor : cash[:expected_minor], counted_minor: shift.counted_cash_minor, over_short_minor: shift.over_short_minor),
         khata: { collected_minor: CustomerPayment.where(shift_id: shift.id, direction: "received").sum(:amount_minor), on_account_minor: payments.by_method_kind("khata").sum(:amount_minor) },
         movements: shift.cash_movements.order(:occurred_at).map { |m| { kind: m.kind, amount_minor: m.amount_minor, reason: m.reason, at: m.occurred_at } }
       }
+    end
+
+    # The shift's orders: those punched in it, and those punched with no shift at all (a waiter's tablet, a QR code,
+    # the website, Foodpanda) whose money this shift took. 29 Dec 2026 review: the second kind was in no shift's
+    # sales, while its payments were in this report's payment methods and expected cash. An order paid across two
+    # shifts is the sale of the one that took its last payment, so two Z reports never both count it, and the one
+    # that counts it was open when the order became paid (the other may have closed, its report already stored).
+    def orders_of(shift, payments)
+      own = Order.where(shift_id: shift.id)
+      unowned = Order.where(shift_id: nil, id: payments.select(:order_id)).pluck(:id)
+      return own if unowned.empty?
+      last_shift = Payment.where(order_id: unowned, status: "captured").where.not(shift_id: nil).order(received_at: :desc, created_at: :desc, id: :desc).pluck(:order_id, :shift_id).uniq(&:first).to_h
+      own.or(Order.where(id: last_shift.select { |_, shift_id| shift_id == shift.id }.keys))
     end
 
     # 1 for the branch's first shift of the business day, 2 for the next one opened, and so on.

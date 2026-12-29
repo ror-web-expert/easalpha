@@ -3,6 +3,8 @@ module People
   # charges in the date range (from the deliveries table, charge_minor on delivered ones), and the vault's movements
   # in the range (issued, returned, spent, adjusted) over every rider, with the float out with riders right now.
   # Return, spend and settle are stored negative (cash leaving the rider's hands); the cards show them as positive sums.
+  # A voided spend's row is a spend stored positive (the money back on the float, Riders::Float.unspend!), so Spent is
+  # the spends less what came back, not the size of their sum: a void counted as one more spend on its day (29 Dec 2026 check).
   module RiderSummary
     module_function
 
@@ -18,7 +20,7 @@ module People
         from: from, to: to,
         cards: { deliveries: count.values.sum, completed: completed.values.sum, charges_minor: charges.values.sum,
                  out_with_riders_minor: holding.sum { |_, f| f }, issued_minor: moves["issue"] || 0, returned_minor: (moves["return"] || 0).abs,
-                 spent_minor: (moves["spend"] || 0).abs, adjustment_minor: moves["adjust"] || 0, settled_minor: (moves["settle"] || 0).abs },
+                 spent_minor: -(moves["spend"] || 0), adjustment_minor: moves["adjust"] || 0, settled_minor: (moves["settle"] || 0).abs },
         riders: rider_ids.map { |id| { rider_id: id, deliveries: count[id] || 0, completed: completed[id] || 0, charges_minor: charges[id] || 0 } }
       }
     end

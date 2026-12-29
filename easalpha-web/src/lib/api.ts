@@ -154,6 +154,12 @@ function refreshSession(kind: SessionArea): Promise<RefreshOutcome> {
   return run;
 }
 
+/** The branch a 403 branch.not_allowed is about, when the API says (the branch the request works at was refused). */
+function refusedBranch(details: unknown): string | null {
+  const id = (details as { branch_id?: unknown } | null | undefined)?.branch_id;
+  return typeof id === "string" ? id : null;
+}
+
 function buildQuery(q?: RequestOptions["query"]) {
   if (!q) return "";
   const params = new URLSearchParams();
@@ -204,6 +210,27 @@ export async function api<T = unknown>(path: string, opts: RequestOptions = {}):
       if (outcome === "network") { throw new ApiError("network", "Cannot reach the server", 0); }
       if (p.kind === "admin") useAuthStore.getState().clear();
       else useDeviceStore.getState().lock();
+    }
+    // 29 Dec 2026 review: the branch picked in the top bar is not this member's (kept from a sign-in that always started
+    // at the main branch, picked from a list that offered every branch, or taken away by the owner since). Every call
+    // then answered 403, the picker's own list too, until they signed out and in. Let go of that branch, take the one
+    // the server gives the session (a refresh answers with a branch of theirs) and ask once more.
+    // Only when the refusal is about the branch this request named (details.branch_id, from the API's resolve_branch).
+    // An order or a purchase order of another branch, opened from a customer's or a supplier's list, is refused with
+    // the same code while the picked branch is fine: letting go of the branch there moved the member to another branch
+    // without a word, and their next save landed in it (29 Dec 2026 check).
+    if (res.status === 403 && err?.code === "branch.not_allowed" && retry && p.kind === "admin" && p.branchId && refusedBranch(err.details) === p.branchId) {
+      const mine = useAuthStore.getState().branchId === p.branchId;
+      if (mine) useAuthStore.getState().setBranch(null);
+      if (mine && p.refresh) await refreshSession("admin");
+      else await refreshing.admin; // a request refused beside this one is already asking
+      // Only a read is asked again. A save is not sent again at another branch: the member reads why, sees where
+      // they work now and decides (an expense typed for one branch was saved in another).
+      if ((opts.method ?? "GET") === "GET") return attempt(false);
+      const now = useAuthStore.getState();
+      const moved = now.branchId && now.branchId !== p.branchId && now.session?.branch?.id === now.branchId ? now.session.branch.name : null;
+      const said = err.message ?? "You cannot work at this branch";
+      throw new ApiError("branch.not_allowed", moved ? `${said}. You are now at ${moved}: check and save again.` : said, 403, err.details);
     }
     throw new ApiError(err?.code ?? `http_${res.status}`, err?.message ?? res.statusText ?? "Request failed", res.status, err?.details);
   };

@@ -7,7 +7,8 @@ module Auth
     # A POS session also gets the key its till signs queued records with (Sync::Signature): the same on every refresh.
     def self.issue(user:, membership:, app:, device: nil, branch: nil, request: nil, refresh_token: nil)
       business = membership.business
-      branch ||= device&.branch || business.main_branch
+      # home_branch: the main branch only for a member who may work there (29 Dec 2026 review).
+      branch ||= device&.branch || membership.home_branch
       access = TokenService.access_token(user: user, membership: membership, app: app, device: device, branch: branch)
       refresh = refresh_token || RefreshToken.issue!(user: user, membership: membership, device: device, app: app, user_agent: request&.user_agent, ip: request&.remote_ip)
       user.update_column(:last_login_at, Time.current)

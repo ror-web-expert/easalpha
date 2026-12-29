@@ -2,6 +2,8 @@ module Api
   module V1
     # SPEC: regular discount tiers, voucher batches and codes, loyalty redemption options.
     class MarketingController < BaseController
+      include OrderBranchGuard # redeem_option changes an order: only one of a branch the member works at
+
       before_action :authenticate!
       READS = %i[tiers batches batch vouchers redemption_options].freeze
       before_action -> { require_permission!("settings.manage", "menu.edit", "orders.create", "reports.view_all", "MARKETING") }, only: READS
@@ -82,7 +84,7 @@ module Api
       # POST /orders/:id/redeem_option { option_id }
       def redeem_option
         require_permission!("orders.create")
-        order = Order.includes(items: :modifiers).find(params[:id])
+        order = find_order!(params[:id], Order.includes(items: :modifiers))
         Loyalty.redeem_option!(order, option: LoyaltyRedemptionOption.find(params.require(:option_id)), actor: current_membership)
         render json: OrderSerializers.full(order.reload)
       end

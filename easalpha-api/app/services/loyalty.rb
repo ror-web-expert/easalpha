@@ -17,7 +17,9 @@ module Loyalty
     return if customer.nil? || customer.is_walk_in
     return if LoyaltyTransaction.where(order_id: order.id, kind: "earn").exists?
     rupees_per_point = settings(order.business)["loyalty_rupees_per_point"].to_i.clamp(1, 1_000_000)
-    points = (order.total_minor - order.discounts.where(kind: "loyalty").sum(:amount_minor)) / 100 / rupees_per_point
+    # Per rupee spent (docs/FLOWS.md 11). The total is already net of the points discount: taking that off here again
+    # took the redeemed amount off twice, so an order part paid in points earned half its points or none (29 Dec 2026 review).
+    points = order.total_minor / 100 / rupees_per_point
     return if points <= 0
     post!(customer, points: points, kind: "earn", order: order, note: "Order #{order.label}")
   end
@@ -71,12 +73,27 @@ module Loyalty
   # The points a voided order took go back, per customer: what was redeemed on it less what was already refunded. The
   # redemption rows say whose points they were (the order's customer may have changed since), and a second run finds
   # nothing left to give back.
-  def refund_on_void!(order)
+  def refund_on_void!(order, note: "Void #{order.label}")
     LoyaltyTransaction.where(order_id: order.id, kind: %w[redeem refund]).group(:customer_id).sum(:points).each do |customer_id, net|
       next unless net.negative?
       customer = Customer.find_by(id: customer_id) or next
-      post!(customer, points: -net, kind: "refund", order: order, note: "Void #{order.label}")
+      post!(customer, points: -net, kind: "refund", order: order, note: note)
     end
+  end
+
+  # A sale refunded in full no longer exists (29 Dec 2026 review: the customer kept the points it earned and lost the
+  # points spent on it, while a void gave those back). The points it earned are taken back from whoever earned them,
+  # as a negative earn row: what its earn rows gave less what was already taken back, so a second run takes nothing
+  # and the order never earns again. The points spent on it go back as on a void. A balance may fall below zero when
+  # the earned points were already spent on another order; the next orders earn it back.
+  def reverse_on_refund!(order)
+    note = "Refund #{order.label}"
+    LoyaltyTransaction.where(order_id: order.id, kind: "earn").group(:customer_id).sum(:points).each do |customer_id, net|
+      next unless net.positive?
+      customer = Customer.find_by(id: customer_id) or next
+      post!(customer, points: -net, kind: "earn", order: order, note: note)
+    end
+    refund_on_void!(order, note: note)
   end
 
   # The points one loyalty discount spent go back to whoever spent them when it is taken off its order, once: what its
@@ -97,6 +114,27 @@ module Loyalty
       post!(customer, points: -net, kind: "refund", order: discount.order, note: "Removed from #{discount.order.label}", by: by, discount: discount)
       -net
     end
+  end
+
+  # Points paid as money that bought less than they were worth go back when the sale is settled, and the discount
+  # then says what was used. The cap of the bill holds on every recalculation (Orders::Pricing), so an order cut after
+  # the points went on gave Rs 450 off for 900 points and kept all 900 (29 Dec 2026 check, orders-payments-server-4).
+  # A point is worth what it was when redeemed (the discount's value over its points); what the discount took is
+  # rounded up to whole points, and never more goes back than this discount still holds of its redemption. With
+  # nothing used the row is taken off the order by the caller (true is returned for that).
+  def return_unused!(discount)
+    points = discount.reason.to_s[/\A\d+/].to_i
+    worth = (discount.value * 100).round
+    return false if points <= 0 || worth <= 0 || discount.amount_minor >= worth
+    keep = (discount.amount_minor * points + worth - 1) / worth
+    held = LoyaltyTransaction.where(order_id: discount.order_id, kind: %w[redeem refund], discount_applied_id: discount.id).group(:customer_id).sum(:points)
+    customer_id, net = held.find { |_, n| n.negative? }
+    back = [ points - keep, -net.to_i ].min
+    return false unless back.positive? && (customer = Customer.find_by(id: customer_id))
+    post!(customer, points: back, kind: "refund", order: discount.order, note: "Not used on #{discount.order.label}", discount: discount)
+    return true if keep.zero?
+    discount.update!(value: BigDecimal((keep * worth + points - 1) / points) / 100, reason: "#{keep} loyalty points")
+    false
   end
 
   def adjust!(customer, points:, note:, by:)

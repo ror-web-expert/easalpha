@@ -39,7 +39,9 @@ export default function RidersPage() {
   const [q, setQ] = useState("");
   const today = useBusinessToday();
   const [range, setRange] = useState<DateRange>({ from: today, to: today });
-  const riders = useRiders({ status: status || undefined, temporary: tab === "temporary" ? "true" : "false" });
+  // include_inactive: a rider switched off stays on this page, shown as Inactive, so the Active switch can be turned
+  // back on (29 Dec 2026 review: the plain list is the pick lists', and a rider switched off left the page for good).
+  const riders = useRiders({ status: status || undefined, temporary: tab === "temporary" ? "true" : "false", include_inactive: "true" });
   const summary = useQuery({ queryKey: ["rider_summary", range], queryFn: () => api<RiderSummary>("/riders/summary", { query: { from: range.from, to: range.to } }) });
   const cards = summary.data?.cards;
   const stats = (id: string) => summary.data?.riders?.find((r) => r.rider_id === id);
@@ -99,7 +101,7 @@ export default function RidersPage() {
         <SummaryCard label="Total" value={rows.length} sub={tab === "permanent" ? "Riders" : "Temporary riders"} tone="neutral" />
         <SummaryCard label="Active" value={rows.filter((r) => r.active !== false && r.status !== "inactive" && !riderExpired(r)).length} tone="success" />
         <SummaryCard label="Deliveries" value={cards?.deliveries ?? 0} sub={`${cards?.completed ?? 0} delivered · charges ${formatMoney(cards?.charges_minor)}`} tone="info" />
-        <SummaryCard label="Available" value={rows.filter((r) => r.status === "available" && !riderExpired(r)).length} tone="success" />
+        <SummaryCard label="Available" value={rows.filter((r) => r.active !== false && r.status === "available" && !riderExpired(r)).length} tone="success" />
         <SummaryCard label="Out on deliveries" value={rows.reduce((a, r) => a + (r.open_deliveries ?? 0), 0)} sub="Open deliveries right now" tone="info" />
         {tab === "permanent"
           ? <SummaryCard label="Float held" value={formatMoney(rows.reduce((a, r) => a + r.float_minor, 0))} sub="Company cash with riders" tone="warning" />

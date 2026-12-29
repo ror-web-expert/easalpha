@@ -34,6 +34,9 @@ module Storefront
       delivery = sections["delivery"] || {}
       raise Api::Errors::Conflict.new("online.closed", (availability["closed_message"].presence || "Online ordering is closed right now")) if availability["online_ordering"] == false
       raise Api::Errors::Conflict.new("online.maintenance", "Ordering is paused for maintenance") if sections.dig("system", "maintenance") == true
+      # 29 Dec 2026 review: a read-only business (subscription lapsed) cannot accept an order at the till, so its site
+      # must not take one and leave the guest waiting for a cashier.
+      raise Api::Errors::Conflict.new("online.closed", "Online ordering is closed right now") if business.read_only?
       raise Api::Errors::Unprocessable.new("online.order_type", "Choose delivery or pickup") unless ORDER_TYPES.include?(order_type.to_s)
       raise Api::Errors::Conflict.new("online.no_delivery", "Delivery is not available; choose pickup") if order_type.to_s == "delivery" && delivery["enabled"] == false
       raise Api::Errors::Unprocessable.new("online.empty", "Add at least one item") if Array(lines).empty?

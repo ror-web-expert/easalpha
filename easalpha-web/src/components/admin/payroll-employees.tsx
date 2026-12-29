@@ -14,9 +14,13 @@ import { useCan } from "@/store/auth";
 import { Badge, Button, Checkbox, Dialog, EmptyRow, Field, Input, MoneyInput, Select, Switch, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
 import { asPayFrequency, isWageStaff, PAY_TYPES, payAmountLabel } from "./wages-helpers";
 
+/** One salary component on the employee. mode says which of the two figures the row shows and saves. It used to be
+ *  guessed from the figures, so clearing the percent to retype it turned the row back into an Amount, and a Percent
+ *  component could not be switched to an Amount at all (29 Dec 2026 review). A row without a mode keeps the old guess. */
+export interface EmployeeComponentRow { salary_component_id: string; amount_minor: number; percent: string; mode?: "amount" | "percent" }
 export interface EmployeeForm {
   id?: string; name: string; phone: string; cnic: string; designation: string; department_id: string; branch_id: string; membership_id: string; base_salary_minor: number; pay_frequency: PayFrequency;
-  joined_on: string; left_on: string; shares_tips: boolean; whatsapp_notify: boolean; notes: string; components: { salary_component_id: string; amount_minor: number; percent: string }[];
+  joined_on: string; left_on: string; shares_tips: boolean; whatsapp_notify: boolean; notes: string; components: EmployeeComponentRow[];
 }
 /** The "Pay" choices: base_salary_minor is the pay for one period of the chosen frequency. */
 export const PAY_FREQUENCIES = PAY_TYPES.map((p) => ({ value: p.value, label: p.label }));
@@ -31,8 +35,30 @@ export function employeeToForm(e: EmployeeFull): EmployeeForm {
   return {
     id: e.id, name: e.name, phone: e.phone ?? "", cnic: e.cnic ?? "", designation: e.designation ?? "", department_id: e.department_id ?? "", branch_id: e.branch_id ?? "", membership_id: e.membership_id ?? "",
     base_salary_minor: e.base_salary_minor ?? 0, pay_frequency: asPayFrequency(e.pay_frequency), joined_on: e.joined_on ?? "", left_on: e.left_on ?? "", shares_tips: e.shares_tips, whatsapp_notify: e.whatsapp_notify ?? true, notes: e.notes ?? "",
-    components: (e.components ?? []).map((c: EmployeeComponent) => ({ salary_component_id: c.salary_component_id, amount_minor: c.amount_minor ?? 0, percent: c.percent == null ? "" : String(c.percent) })),
+    // The API serves each component as the payslip prices it: a percent, or else an amount.
+    components: (e.components ?? []).map((c: EmployeeComponent) => ({ salary_component_id: c.salary_component_id, amount_minor: c.amount_minor ?? 0, percent: c.percent == null ? "" : String(c.percent), mode: c.percent == null ? "amount" as const : "percent" as const })),
   };
+}
+
+/** Whether the row is a percent of base or an amount. */
+export function componentMode(c: EmployeeComponentRow, def?: Pick<SalaryComponent, "is_percent">): "amount" | "percent" {
+  return c.mode ?? (c.percent !== "" || (!!def?.is_percent && !c.amount_minor) ? "percent" : "amount");
+}
+
+/** What a row starts from when a component is picked: the component's own default, shown in the dialog. The payslip
+ *  pays the default for a row without a figure, so a row that started blank showed nothing and paid the default. */
+export function componentStart(def?: Pick<SalaryComponent, "is_percent" | "percent" | "default_amount_minor">): Pick<EmployeeComponentRow, "amount_minor" | "percent" | "mode"> {
+  if (def?.is_percent) return { mode: "percent", amount_minor: 0, percent: String(Number(def.percent ?? 0)) };
+  return { mode: "amount", amount_minor: def?.default_amount_minor ?? 0, percent: "" };
+}
+
+/** What the API stores for a row: the figure of the mode shown and nothing of the other. An amount of zero goes with
+ *  percent 0, which pays nothing on any component: amount 0 alone is how older saves stored "no figure" on a Percent
+ *  component, and the payslip still reads that as the component's default percent. */
+function componentPayload(c: EmployeeComponentRow) {
+  const percent = c.mode ? c.mode === "percent" : !!c.percent;
+  if (percent) return { salary_component_id: c.salary_component_id, amount_minor: null, percent: Number(c.percent || 0) };
+  return { salary_component_id: c.salary_component_id, amount_minor: c.amount_minor, percent: c.mode && !c.amount_minor ? 0 : null };
 }
 /** What a save sends. pay false (no payroll permission) leaves every pay key out: the API refuses them, and the form
  *  never had the real values to send back. */
@@ -44,7 +70,7 @@ export function employeePayload(f: EmployeeForm, pay = true) {
   if (!pay) return profile;
   return {
     ...profile, base_salary_minor: f.base_salary_minor, pay_frequency: f.pay_frequency, shares_tips: f.shares_tips,
-    components: f.components.filter((c) => c.salary_component_id).map((c) => ({ salary_component_id: c.salary_component_id, amount_minor: c.percent ? null : c.amount_minor, percent: c.percent ? Number(c.percent) : null })),
+    components: f.components.filter((c) => c.salary_component_id).map(componentPayload),
   };
 }
 
@@ -96,16 +122,16 @@ export function EmployeeDialog({ form, onClose, employee, onSaved }: { form: Emp
           <p className="mt-1 text-xs text-fg-muted">{f.whatsapp_notify && !hasPhone ? "Add a phone number above, or no messages can be sent. " : ""}Advance paid, wage paid and salary paid messages go to this phone when they are switched on in Payroll settings.</p>
         </div>
         {pay ? <div className="sm:col-span-2">
-          <div className="mb-1 flex items-center justify-between"><span className="text-xs font-medium tracking-[0.4px] text-fg-secondary">Salary components</span><Button variant="ghost" size="sm" onClick={() => set("components", [...f.components, { salary_component_id: components.data?.[0]?.id ?? "", amount_minor: 0, percent: "" }])} disabled={!components.data?.length}><Plus className="h-4 w-4" /> Add component</Button></div>
+          <div className="mb-1 flex items-center justify-between"><span className="text-xs font-medium tracking-[0.4px] text-fg-secondary">Salary components</span><Button variant="ghost" size="sm" onClick={() => set("components", [...f.components, { salary_component_id: components.data?.[0]?.id ?? "", ...componentStart(components.data?.[0]) }])} disabled={!components.data?.length}><Plus className="h-4 w-4" /> Add component</Button></div>
           {f.components.length ? (
             <div className="space-y-2">
               {f.components.map((c, i) => {
                 const def = compOf(c.salary_component_id);
-                const percentMode = c.percent !== "" || (!!def?.is_percent && !c.amount_minor);
+                const percentMode = componentMode(c, def) === "percent";
                 return (
                   <div key={i} className="grid grid-cols-[1fr_auto_1fr_auto] items-center gap-2">
-                    <Select value={c.salary_component_id} onChange={(e) => setComp(i, { salary_component_id: e.target.value })} aria-label="Component">{components.data?.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.kind})</option>)}</Select>
-                    <Select className="w-auto" value={percentMode ? "percent" : "amount"} onChange={(e) => setComp(i, e.target.value === "percent" ? { amount_minor: 0, percent: c.percent || String(def?.percent ?? "") || "0" } : { percent: "", amount_minor: c.amount_minor || def?.default_amount_minor || 0 })} aria-label="Amount or percent"><option value="amount">Amount</option><option value="percent">% of base</option></Select>
+                    <Select value={c.salary_component_id} onChange={(e) => setComp(i, { salary_component_id: e.target.value, ...componentStart(compOf(e.target.value)) })} aria-label="Component">{components.data?.map((x) => <option key={x.id} value={x.id}>{x.name} ({x.kind})</option>)}</Select>
+                    <Select className="w-auto" value={percentMode ? "percent" : "amount"} onChange={(e) => setComp(i, e.target.value === "percent" ? { mode: "percent", amount_minor: 0, percent: c.percent || String(def?.percent ?? "") || "0" } : { mode: "amount", percent: "", amount_minor: c.amount_minor || def?.default_amount_minor || 0 })} aria-label="Amount or percent"><option value="amount">Amount</option><option value="percent">% of base</option></Select>
                     {percentMode ? <Input type="number" inputMode="decimal" step="0.1" value={c.percent} onChange={(e) => setComp(i, { percent: e.target.value })} aria-label="Percent" placeholder="% of base" /> : <MoneyInput value={c.amount_minor} onChange={(m) => setComp(i, { amount_minor: m })} aria-label="Amount" />}
                     <Button variant="ghost" size="icon-sm" onClick={() => set("components", f.components.filter((_, j) => j !== i))} aria-label="Remove component"><Trash2 className="h-4 w-4" /></Button>
                     {percentMode && previewBase && c.percent ? <div className="col-span-4 -mt-1 text-xs text-fg-muted">= {formatMoney(Math.round(previewBase * Number(c.percent) / 100))} on the current base</div> : null}
@@ -161,11 +187,17 @@ export function DepartmentsDialog({ open, onClose }: { open: boolean; onClose: (
   );
 }
 
+/** POST /employees/components body. A Percent component has no default amount, which is 0 and never null: the API
+ *  cannot store an empty one, so no percent component could be added (29 Dec 2026 review). */
+export function componentBody(f: { name: string; kind: SalaryComponentKind; is_percent: boolean; default_amount_minor: number; percent: string }) {
+  return { name: f.name.trim(), kind: f.kind, is_percent: f.is_percent, default_amount_minor: f.is_percent ? 0 : f.default_amount_minor, percent: f.is_percent && f.percent ? Number(f.percent) : null };
+}
+
 /** The salary components manager. Shown inline on the Employees page's Salary Components tab and in the dialog. */
 export function ComponentsPanel() {
   const components = useSalaryComponents();
   const [form, setForm] = useState<{ name: string; kind: SalaryComponentKind; is_percent: boolean; default_amount_minor: number; percent: string }>({ name: "", kind: "earning", is_percent: false, default_amount_minor: 0, percent: "" });
-  const add = useAction<typeof form>(["salary_components"], (f) => api("/employees/components", { method: "POST", body: { name: f.name.trim(), kind: f.kind, is_percent: f.is_percent, default_amount_minor: f.is_percent ? null : f.default_amount_minor, percent: f.is_percent && f.percent ? Number(f.percent) : null } }), "Component added");
+  const add = useAction<typeof form>(["salary_components"], (f) => api("/employees/components", { method: "POST", body: componentBody(f) }), "Component added");
   const remove = useRemove(["salary_components", "employees"], (id) => `/employees/components/${id}`, "Component removed");
   return (
     <>
@@ -184,6 +216,7 @@ export function ComponentsPanel() {
           )) : <EmptyRow colSpan={5}>No components yet.</EmptyRow>}
         </TBody>
       </Table>
+      <p className="mt-2 text-xs text-fg-muted">Removing a component takes it off every employee&apos;s pay from the next payroll run. Payslips already generated keep it.</p>
     </>
   );
 }

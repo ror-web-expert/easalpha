@@ -11,8 +11,12 @@ module Api
       before_action -> { require_permission!("cash.in_out", "shifts.any", "staff.manage") }, only: %i[float settle]
       before_action :read_only_guard!, except: %i[index show statement settlement_preview settlements deliveries]
 
+      # The pick lists (the till's Delivery tab, the delivery board) get the riders a delivery can go to. Delivery Boy
+      # Management and Rider Vault ask for the switched-off ones too (include_inactive=true), so the Active switch can
+      # be turned back on and cash a switched-off rider holds is still seen (29 Dec 2026 review: a rider switched off
+      # left every list for good).
       def index
-        scope = Rider.active.order(:name)
+        scope = (params[:include_inactive] == "true" ? Rider.where(archived_at: nil) : Rider.active).order(:name)
         scope = scope.where("branch_id = ? OR branch_id IS NULL", current_branch.id) unless params[:all_branches] == "true"
         scope = scope.where(status: params[:status]) if params[:status].present?
         scope = scope.where(temporary: params[:temporary] == "true") if params[:temporary].present?
@@ -92,16 +96,19 @@ module Api
       end
 
       def update
-        r = Rider.active.find(params[:id])
-        r.update!(rider_params)
+        r = kept_rider
+        attrs = rider_params
+        # Switching a rider off takes away their app login and their place on the pick lists: first the company's
+        # cash comes back, as before a delete.
+        refuse_while_holding!(r) if r.active && attrs.key?(:active) && !ActiveModel::Type::Boolean.new.cast(attrs[:active])
+        r.update!(attrs)
         render json: DeliverySerializers.rider(r)
       end
 
       # SPEC: a rider on past orders is deactivated instead of deleted; a temporary rider with no orders is removed.
       def destroy
-        r = Rider.active.find(params[:id])
-        raise Api::Errors::Conflict.new("rider.has_float", "#{r.name} still holds Rs #{r.float_minor / 100}; settle first") unless r.float_minor.zero?
-        raise Api::Errors::Conflict.new("rider.has_deliveries", "#{r.name} has unsettled deliveries") if r.unsettled_deliveries.exists?
+        r = kept_rider
+        refuse_while_holding!(r)
         if r.temporary && !r.deliveries.exists? && !r.cash_movements.exists?
           r.destroy!
         else
@@ -112,7 +119,7 @@ module Api
 
       # POST /riders/:id/float { kind: issue|return|spend|adjust, amount_minor, reason, category_id? }
       def float
-        r = Rider.active.find(params[:id])
+        r = kept_rider
         m = Riders::Float.move!(r, kind: params.require(:kind), amount_minor: params.require(:amount_minor).to_i, actor: current_membership, branch: current_branch, shift: current_shift, reason: params[:reason], category_id: params[:category_id].presence)
         render json: { movement: DeliverySerializers.movement(m), rider: DeliverySerializers.rider(r.reload) }, status: :created
       end
@@ -128,7 +135,7 @@ module Api
 
       # POST /riders/:id/settle { handed_in_minor, note, keep_float }
       def settle
-        r = Rider.active.find(params[:id])
+        r = kept_rider
         s = Riders::Float.settle!(r, handed_in_minor: params.require(:handed_in_minor).to_i, actor: current_membership, branch: current_branch, shift: current_shift, device: current_device,
                                      note: params[:note], keep_float: ActiveModel::Type::Boolean.new.cast(params[:keep_float]))
         render json: { settlement: DeliverySerializers.settlement(s), rider: DeliverySerializers.rider(r.reload) }, status: :created
@@ -147,6 +154,16 @@ module Api
       end
 
       private
+
+      # A rider who was not deleted, switched off or not: the Active switch must find the rider to switch back on,
+      # and a float is returned and settled whatever the switch says. Assigning a delivery and the rider app keep to
+      # Rider.active (DeliveriesController).
+      def kept_rider = Rider.where(archived_at: nil).find(params[:id])
+
+      def refuse_while_holding!(rider)
+        raise Api::Errors::Conflict.new("rider.has_float", "#{rider.name} still holds Rs #{rider.float_minor / 100}; settle first") unless rider.float_minor.zero?
+        raise Api::Errors::Conflict.new("rider.has_deliveries", "#{rider.name} has unsettled deliveries") if rider.unsettled_deliveries.exists?
+      end
 
       def rider_params = params.permit(:name, :phone, :vehicle, :vehicle_no, :address, :charge_per_delivery_minor, :membership_id, :status, :active, permissions: []).to_h.symbolize_keys
       def temporary_request? = ActiveModel::Type::Boolean.new.cast(params[:temporary])

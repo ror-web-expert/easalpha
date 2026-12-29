@@ -60,7 +60,8 @@ RSpec.describe "Review fixes: public prices, webhooks, approvals, locks", type: 
   describe "webhooks" do
     it "refuses Paddle events until a secret is configured, then only fresh signed ones" do
       old = ENV.delete("PADDLE_WEBHOOK_SECRET")
-      body = { event_type: "subscription.activated", data: { id: "sub_x", custom_data: { business_id: biz.id, plan_code: "pro" } } }
+      # A payment: since 29 Dec 2026 a subscription event alone grants no period (paddle_webhook_spec.rb).
+      body = { event_type: "transaction.completed", data: { id: "txn_x", status: "completed", subscription_id: "sub_x", custom_data: { business_id: biz.id, plan_code: "pro" } } }
       api_post "/api/v1/webhooks/paddle", body
       expect(response).to have_http_status(:service_unavailable)
       expect(biz.reload.status).to eq("trial")

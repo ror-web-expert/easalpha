@@ -38,7 +38,9 @@ module Api
       end
 
       def reorder
-        Array(params.require(:ids)).each_with_index { |id, i| Category.active.where(id: id).update_all(sort_order: i) }
+        # updated_at too, so the change feed sends the new order to the tills (29 Dec 2026 review, sync-offline-till-5).
+        now = Time.current
+        Array(params.require(:ids)).each_with_index { |id, i| Category.active.where(id: id).update_all(sort_order: i, updated_at: now) }
         index
       end
 

@@ -9,6 +9,8 @@ import { conversionLabel, factorTo, formatUnitCost, toBase, unitsOfKind } from "
 import { useDebounced } from "@/lib/hooks";
 import { uuid, cn } from "@/lib/utils";
 import { useList } from "@/components/admin/crud";
+import { flattenSettings } from "@/components/admin/branding-helpers";
+import { useSettings } from "@/components/admin/settings-screen";
 import { ItemPicker, useSections, useUnits } from "@/components/admin/stock";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Field, Input, Select, Stat, Textarea } from "@/components/ui";
 
@@ -28,9 +30,19 @@ export function lineCost(l: RecipeLineDraft, unitFactor: number): number {
   return Math.round(base * (1 + (Number(l.waste_percent) || 0) / 100) * Number(l.item.avg_cost_minor_per_base || 0));
 }
 
-export function priceExTax(product: Product, variant: Variant | null | undefined, taxes: TaxRate[] | undefined): number {
+/**
+ * The selling price before tax, on the rate a sale really carries, as the server works it out
+ * (Recipes::Costing.sale_tax_lookup, TaxRate.for_sale) and as the till prices a line (taxFor in lib/pricing.ts): no tax
+ * while Charge tax is switched off, the product's own rate while it is active, otherwise the default rate. 29 Dec 2026
+ * review: only the product's own rate was looked up, so a product left on "Default" under an inclusive default rate
+ * kept the tax in its price (34.5% food cost where the till's figures give 40%), and an inclusive rate was still
+ * taken out with tax switched off.
+ */
+export function priceExTax(product: Product, variant: Variant | null | undefined, taxes: TaxRate[] | undefined, taxOn = true): number {
   const price = variant ? variant.price_minor : product.base_price_minor;
-  const tax = taxes?.find((t) => t.id === product.tax_rate_id);
+  if (!taxOn) return price;
+  const active = (taxes ?? []).filter((t) => t.active !== false);
+  const tax = (product.tax_rate_id ? active.find((t) => t.id === product.tax_rate_id) : null) ?? active.find((t) => t.is_default);
   if (!tax?.inclusive) return price;
   return Math.round(price / (1 + Number(tax.rate) / 100));
 }
@@ -106,6 +118,9 @@ export function RecipeForm({ draft, onChange, existing, saved }: { draft: Recipe
   const units = useUnits();
   const sections = useSections();
   const taxes = useList<TaxRate>("tax_rates", "/tax_rates");
+  // Settings, Charges & Tax, Charge tax: off means a sale carries no tax, so none is taken out of the price here.
+  const store = useSettings();
+  const taxOn = useMemo(() => flattenSettings(store.data).find((k) => k.key === "tax.enabled")?.value !== false, [store.data]);
   const settings = useQuery({ queryKey: ["inventory_settings"], queryFn: () => api<InventorySettings>("/inventory_settings") });
   const set = <K extends keyof RecipeDraft>(k: K, v: RecipeDraft[K]) => onChange({ ...draft, [k]: v });
   const setLine = (key: string, patch: Partial<RecipeLineDraft>) => onChange({ ...draft, lines: draft.lines.map((l) => (l.key === key ? { ...l, ...patch } : l)) });
@@ -118,7 +133,7 @@ export function RecipeForm({ draft, onChange, existing, saved }: { draft: Recipe
   const yieldBase = draft.mode === "sub" && yieldUnit ? toBase(Number(draft.yield_qty) || 0, yieldUnit, draft.output_item?.base_unit) : Number(draft.yield_qty) || 1;
   const unitCost = yieldBase > 0 ? total / yieldBase : 0;
   const variant = draft.product?.variants?.find((v) => v.id === draft.variant_id) ?? null;
-  const price = draft.product ? priceExTax(draft.product, variant, taxes.data) : 0;
+  const price = draft.product ? priceExTax(draft.product, variant, taxes.data, taxOn) : 0;
   const target = settings.data?.food_cost_target_percent ?? saved?.food_cost?.target_percent ?? 35;
   const perServing = Number(draft.yield_qty) > 0 ? total / Number(draft.yield_qty) : total;
   const percent = price > 0 ? (perServing * 100) / price : null;

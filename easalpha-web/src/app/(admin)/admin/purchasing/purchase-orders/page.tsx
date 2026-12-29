@@ -94,7 +94,7 @@ export default function PurchaseOrdersPage() {
                   <TD><Link href={`/admin/suppliers/${po.supplier_id}`} className="hover:underline">{po.supplier_name}</Link></TD>
                   <TD className="text-fg-secondary">{po.purchaser_name ?? "-"}</TD>
                   <TD right>{po.line_count}</TD>
-                  <TD right className="font-medium">{formatMoney(po.total_minor)}{po.paid_minor && po.payment_status !== "paid" ? <div className="text-xs font-normal text-fg-muted">Paid {formatMoney(po.paid_minor)}</div> : null}</TD>
+                  <TD right className="font-medium">{formatMoney(po.total_minor)}{/* The Payment badge is measured against what the receipts billed, so that figure is shown when it is not the ordered total. */}{po.payable_minor !== po.total_minor ? <div className="text-xs font-normal text-fg-muted">Payable as received {formatMoney(po.payable_minor)}</div> : null}{po.paid_minor && po.payment_status !== "paid" ? <div className="text-xs font-normal text-fg-muted">Paid {formatMoney(po.paid_minor)}</div> : null}</TD>
                   <TD><Badge variant={poStatusVariant(po.status)}>{titleCase(po.status)}</Badge></TD>
                   <TD>{po.status === "cancelled" && !po.paid_minor ? <span className="text-fg-muted">-</span> : <Badge variant={pay.variant}>{pay.text}</Badge>}</TD>
                   <TD right className="whitespace-nowrap"><Link href={`/admin/purchasing/purchase-orders/${po.id}`}><Button variant="ghost" size="sm"><Eye className="h-4 w-4" /> View</Button></Link></TD>

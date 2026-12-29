@@ -12,6 +12,7 @@ import { titleCase } from "@/lib/utils";
 import { usePagedList } from "@/lib/hooks";
 import { Cards, LoadMore, PageHeader } from "@/components/admin/page";
 import { CategoryOptions, DELIVERY_LABELS, MOVEMENT_LABELS, deliveryStatusVariant, movementVariant, riderStatusVariant, useExpenseCategories } from "@/components/admin/delivery";
+import { movementDelta } from "@/components/admin/riders-helpers";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyRow, Field, Input, KeyValue, Loading, MoneyInput, Select, Stat, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Tabs, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 
@@ -101,7 +102,8 @@ function FloatTab({ id, onMove }: { id: string; onMove: (k: MoveForm["kind"]) =>
             <THead><tr><TH>When</TH><TH>Movement</TH><TH>Reason</TH><TH right>Amount</TH><TH right>Balance</TH></tr></THead>
             <TBody>
               {rows.length ? [...rows].reverse().map((m) => {
-                const out = m.kind === "return" || m.kind === "spend" || m.kind === "settle" || (m.kind === "adjust" && m.amount_minor < 0);
+                // By what the row did to the float: a voided spend's row is a spend that put money back (29 Dec 2026 check).
+                const out = movementDelta(m) < 0;
                 return (
                   <TR key={m.id}>
                     <TD className="text-fg-secondary">{formatDateTime(m.occurred_at)}</TD>

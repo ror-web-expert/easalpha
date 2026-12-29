@@ -32,6 +32,37 @@ module Finance
       end
     end
 
+    # Rider float spends and adjustments recorded before they were booked (29 Dec 2026 review): the float moved and no
+    # voucher was posted, so 1030 Petty Cash drifted from what the riders hold and a spend was in no profit figure. A
+    # live spend gets the voucher a spend posts now, its category out of Petty Cash. A spend voided back then lowered
+    # the float all the same (the void gave nothing back), so its money is short. An adjustment is Petty Cash against
+    # Cash Over and Short.
+    def rider_float!(dry_run: true)
+      spends = Expense.where(source: "rider_float").where.not(id: JournalEntry.where(ref_table: "expenses").select(:ref_id)).includes(category: :parent).order(:created_at).to_a
+      adjustments = RiderCashMovement.where(kind: "adjust").where.not(id: JournalEntry.where(ref_table: "rider_cash_movements").select(:ref_id)).includes(:rider).order(:occurred_at, :created_at).to_a
+      main_branch_id = Branch.order(:created_at).first&.id
+      run(dry_run) do
+        spends.map { |e| rider_spend_row(e) } + adjustments.map do |m|
+          branch_id = m.rider.branch_id || main_branch_id
+          e = Riders::Float.post_adjustment!(m, rider: m.rider, branch_id: branch_id)
+          row("#{m.rider.name} float adjustment #{m.business_day} #{money(m.amount_minor)}#{locked(branch_id, m.business_day)}", e)
+        end
+      end
+    end
+
+    def rider_spend_row(expense)
+      moves = RiderCashMovement.where(expense_id: expense.id, kind: "spend")
+      rider = moves.order(:occurred_at, :created_at).first&.rider or return nil
+      where = "#{expense.business_day} #{money(expense.amount_minor)}#{locked(expense.branch_id, expense.business_day)}"
+      return row("#{rider.name} float spend #{expense.label} #{where} #{expense.category.full_name}", Riders::Float.post_spend!(expense, rider: rider)) unless expense.voided?
+      # Voided since this fix, the float got the money back and nothing is left to book.
+      gone = -moves.sum(:amount_minor)
+      return nil unless gone.positive?
+      e = Journal.post!(business_day: expense.business_day, ref: expense, branch_id: expense.branch_id, description: "Float spent by #{rider.name}: #{expense.label}, voided, the money not given back",
+                        lines: [ { account: Journal::OVER_SHORT, debit_minor: gone }, { account: Riders::Float::PETTY_CASH, credit_minor: gone } ])
+      row("#{rider.name} float spend #{expense.label} #{where} voided, not given back", e)
+    end
+
     # The canteen's internal methods once had a "custom" payment account under Cash at Bank (QA B4): the company's share
     # of every meal and every salary deduction sat there as money nobody had. Each day's net moves to what it stands for
     # (Journal::INTERNAL_ACCOUNTS), the account is closed with a closing entry (no journal) and archived, and the method

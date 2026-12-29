@@ -16,19 +16,32 @@ export interface DocKindMeta {
   to: boolean;
   /** Lines carry a unit cost (goods in and upward adjustments value the stock). */
   cost: boolean;
+  /**
+   * False for the kinds Purchasing and the Production screen write (PO Receipt, Supplier Return, Production). They are
+   * listed and read in Stock Actions but not written here: by hand they moved stock and its value with no voucher, no
+   * supplier and no ingredients taken out (29 Dec 2026 review), and the API now answers 409 stock.kind_not_manual.
+   */
+  manual?: boolean;
 }
 
 export const DOC_KIND_META: DocKindMeta[] = [
   { value: "receive", label: "Goods Receipt", prefix: "GRN", from: false, to: true, cost: true, hint: "Goods in from a supplier without a purchase order. Needs a destination section and unit costs." },
-  { value: "po_receipt", label: "PO Receipt", prefix: "POR", from: false, to: true, cost: true, hint: "Goods in against a purchase order. Normally written by the purchase order's Receive step." },
+  { value: "po_receipt", label: "PO Receipt", prefix: "POR", from: false, to: true, cost: true, manual: false, hint: "Goods in against a purchase order. Written by the purchase order's Receive step in Purchasing." },
   { value: "transfer", label: "Transfer", prefix: "TRF", from: true, to: true, cost: false, hint: "Move stock between two sections. Dispatching takes it from the source; receiving lands it in the destination." },
   { value: "waste", label: "Waste", prefix: "WST", from: true, to: false, cost: false, hint: "Spoiled, dropped or burnt. Needs a reason. Always allowed below zero." },
   { value: "adjustment", label: "Adjustment", prefix: "ADJ", from: true, to: false, cost: true, hint: "Correct a quantity up or down. A positive quantity adds stock, a negative one removes it." },
   { value: "count", label: "Stock Count", prefix: "CNT", from: true, to: false, cost: false, hint: "Enter counted quantities; the difference posts as an adjustment. Only while counting is open." },
   { value: "opening_balance", label: "Opening Balance", prefix: "OPB", from: false, to: true, cost: true, hint: "The stock on hand when the section starts being tracked, with its unit cost." },
-  { value: "production", label: "Production", prefix: "PRD", from: false, to: true, cost: true, hint: "A prep batch landing in a section. Standalone recipes produce these from the Production screen." },
-  { value: "supplier_return", label: "Supplier Return", prefix: "RET", from: true, to: false, cost: false, hint: "Send goods back to the supplier." },
+  { value: "production", label: "Production", prefix: "PRD", from: false, to: true, cost: true, manual: false, hint: "A prep batch landing in a section. Written by the Production screen when a batch is produced." },
+  { value: "supplier_return", label: "Supplier Return", prefix: "RET", from: true, to: false, cost: false, manual: false, hint: "Goods sent back to the supplier. Written by Purchasing, Purchase Returns, which also credits the supplier." },
 ];
+
+/** The kinds the New stock action form offers: every kind but the ones Purchasing and Production write. */
+export const MANUAL_DOC_KINDS: DocKindMeta[] = DOC_KIND_META.filter((k) => k.manual !== false);
+
+export function isManualKind(kind: StockDocumentKind | string): boolean {
+  return MANUAL_DOC_KINDS.some((k) => k.value === kind);
+}
 
 export const DOC_KIND_LABELS: Record<string, string> = Object.fromEntries(DOC_KIND_META.map((k) => [k.value, k.label]));
 
@@ -86,16 +99,32 @@ export type DocAction = "submit" | "approve" | "dispatch" | "receive" | "post" |
  * What a document can do next. Mirrors Stock::Posting on the API: a draft is submitted, posted or (if a transfer)
  * dispatched; awaiting approval is approved (a transfer goes in transit, anything else posts); in transit is received;
  * anything not yet voided can be voided, except a draft, which is simply deleted. Permission trimming happens in the UI.
+ *
+ * Two exceptions, as the API has them since the 29 Dec 2026 review. owned: the document is the stock of a posted goods
+ * receipt or purchase return (the API sends `owner`), so it is not voided here: Purchasing cancels the receipt, which
+ * also takes the amount off the supplier. And a kind that is not written by hand, left as a draft or awaiting approval
+ * from before that rule, is not posted either: it is deleted or voided.
  */
-export function allowedActions(status: StockDocumentStatus | string | null | undefined, kind: StockDocumentKind | string): DocAction[] {
+export function allowedActions(status: StockDocumentStatus | string | null | undefined, kind: StockDocumentKind | string, opts: { owned?: boolean } = {}): DocAction[] {
   const isTransfer = kind === "transfer";
+  const byHand = isManualKind(kind);
   switch (normalizeStatus(status)) {
-    case "draft": return isTransfer ? ["submit", "dispatch", "post", "delete"] : ["submit", "post", "delete"];
-    case "awaiting_approval": return ["approve", "void"];
+    case "draft": return !byHand ? ["delete"] : isTransfer ? ["submit", "dispatch", "post", "delete"] : ["submit", "post", "delete"];
+    case "awaiting_approval": return byHand ? ["approve", "void"] : ["void"];
     case "in_transit": return ["receive", "void"];
-    case "posted": return ["void"];
+    case "posted": return opts.owned ? [] : ["void"];
     default: return [];
   }
+}
+
+/**
+ * The goods receipt a voided document left posted. Before the 29 Dec 2026 rule the stock of a goods receipt could be
+ * voided in Stock Actions: the stock went out, the receipt stayed posted and the supplier is still owed for it. The
+ * API goes on sending `owner` for such a document, and its page says that the receipt must still be cancelled in
+ * Purchasing (which puts the supplier's bill right). A purchase return has no cancel, so it gets no such pointer.
+ */
+export function receiptLeftPosted(status: StockDocumentStatus | string | null | undefined, owner: StockDocument["owner"]): NonNullable<StockDocument["owner"]> | null {
+  return normalizeStatus(status) === "voided" && owner?.type === "goods_receipt" ? owner : null;
 }
 
 /** Actions that write the ledger and so need stock.actions; submit and delete only need stock.view. */

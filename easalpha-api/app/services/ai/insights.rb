@@ -16,7 +16,9 @@ module Ai
       rows = items.map do |r|
         p = r[:product_id] && products[r[:product_id]]
         price = p&.base_price_minor.to_i
-        cost = (c = r[:product_id] && costs[r[:product_id]]) ? c.cost_minor.to_i : nil
+        # The cost of one serving (the batch over its yield), as Product Analysis and Food cost use. 29 Dec 2026 review:
+        # this read the whole batch, so a pot of 12 plates made every plate look sold at a loss.
+        cost = (c = r[:product_id] && costs[r[:product_id]]) ? c.unit_cost_minor.to_i : nil
         margin = price.positive? && cost ? ((price - cost) * 100.0 / price).round(1) : nil
         share = total_rev.zero? ? 0 : (r[:revenue_minor] * 100.0 / total_rev).round(1)
         suggestion, reason = suggest(price: price, cost: cost, margin: margin, share: share, discount: r[:discount_minor], revenue: r[:revenue_minor])

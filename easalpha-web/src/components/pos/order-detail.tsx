@@ -10,6 +10,7 @@ import type { LocalOrder } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime, formatTime } from "@/lib/dates";
 import { lineAmount } from "@/lib/pricing";
+import { overpaidMinor } from "@/lib/refunds";
 import { type AgeThresholds, CARRIED_OVER_LABEL, carriedOver, DEFAULT_AGE, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
 import { isOnline } from "@/lib/sync";
 import { cn } from "@/lib/utils";
@@ -98,8 +99,9 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
   const settled = ["paid", "closed", "refunded"].includes(o.status) && !rejected;
   const lines = activeLines(o);
   const owes = !rejected && owesMoney(o);
-  const paidFull = o.paid_minor > 0 && o.paid_minor === o.total_minor;
-  const overpaid = o.paid_minor > o.total_minor;
+  // Above its total by what it still holds, not by money a part refund already gave back (29 Dec 2026 review).
+  const overpaid = overpaidMinor(o) > 0;
+  const paidFull = o.paid_minor > 0 && o.paid_minor >= o.total_minor && !overpaid;
   const st = rejected ? { label: "Rejected", className: "bg-red-100 text-red-800" } : statusBadge(o.status, o.payment_status);
   const pay = rejected ? { label: "Rejected", cls: "bg-red-100 text-red-800" } : o.payment_status === "paid" || (!owes && o.paid_minor > 0) ? { label: "Paid", cls: "bg-green-100 text-green-800" } : o.payment_status === "partial" || (owes && o.paid_minor > 0) ? { label: "Part paid", cls: "bg-amber-100 text-amber-800" } : o.payment_status === "refunded" ? { label: "Refunded", cls: "bg-rose-100 text-rose-800" } : o.is_staff_meal ? { label: "Staff meal", cls: "bg-green-100 text-green-800" } : { label: "Unpaid", cls: "bg-amber-100 text-amber-800" };
   const itemCount = lines.length ? lines.reduce((s, l) => s + l.quantity, 0) : o.item_count;

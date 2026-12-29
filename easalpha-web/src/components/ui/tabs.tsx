@@ -1,7 +1,8 @@
 "use client";
 import { cn } from "@/lib/utils";
 
-export interface TabItem<T extends string = string> { value: T; label: React.ReactNode; count?: number }
+/** count: a number, or text such as "50+" while a paged list has more rows to load. */
+export interface TabItem<T extends string = string> { value: T; label: React.ReactNode; count?: number | string }
 
 /** Segmented control: a pill group where the selected segment is filled navy with white text. Counts sit in small pills. */
 export function Tabs<T extends string>({ value, onChange, items, className, size = "md" }: { value: T; onChange: (v: T) => void; items: TabItem<T>[]; className?: string; size?: "md" | "lg" }) {

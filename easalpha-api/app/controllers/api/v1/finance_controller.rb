@@ -17,7 +17,8 @@ module Api
       def reconciliation = render(json: Finance::Ledger.reconciliation(branch: current_branch, day: day_param))
       def integrity = render(json: Finance::Ledger.integrity(branch: current_branch, from: range.first, to: range.last))
       def profit_loss = render(json: Finance::ProfitLoss.run(branch: current_branch, from: range.first, to: range.last))
-      def branches = render(json: Reports::Branches.compare(from: range.first, to: range.last))
+      # Only the branches the member works at (29 Dec 2026 review: a manager limited to one branch saw them all).
+      def branches = render(json: Reports::Branches.compare(from: range.first, to: range.last, member: current_membership))
       def foodpanda_report = render(json: Aggregators::Foodpanda.report(branch: current_branch, from: range.first, to: range.last))
 
       # GET /finance/export?format=quickbooks|xero&from=&to=

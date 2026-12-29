@@ -17,7 +17,7 @@ export function auditQuery(f: AuditFilters): Record<string, string> {
   return Object.fromEntries(pairs.filter(([, v]) => v !== ""));
 }
 
-const DANGER = ["void", "refund", "delete", "bulk_delete", "cancel", "revoke_device", "pin_failed", "stock_cancel", "goods_receipt_cancel", "po_cancel", "qr_reject", "reverse"];
+const DANGER = ["void", "refund", "delete", "bulk_delete", "cancel", "revoke_device", "pin_failed", "pin_set_refused", "stock_cancel", "goods_receipt_cancel", "po_cancel", "qr_reject", "reverse"];
 // Changes worth a second look, including what the server corrected or let through when an offline sale was replayed.
 const WARNING = ["price_change", "permission_change", "settings_change", "status_change", "approve", "client_time_clamped", "offline_payment_adjusted", "khata_over_limit_offline", "khata_overdue_offline"];
 

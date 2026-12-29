@@ -27,7 +27,7 @@ module Marketing
       order.discounts.reset
     end
 
-    def product_discount(item) = item.product && !item.price_overridden ? item.product.discount_minor_for(item.line_subtotal_minor, item.quantity) : 0
+    def product_discount(item) = item.product_discount_minor
 
     SOLD = %w[paid closed refunded].freeze
 

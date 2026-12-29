@@ -43,6 +43,11 @@ export function ChargesTable({ charges }: { charges: AttendanceCharges | null | 
   );
 }
 
+/** A figure that was cut so the payslip stops at zero, with what it was priced at (the API keeps both since 29 Dec 2026). */
+function Capped({ minor, full }: { minor: number; full?: number }) {
+  return <>{formatMoney(minor)}{full != null && full > minor ? <span className="ml-1 text-xs text-fg-muted">(of {formatMoney(full)}: all the month earned)</span> : null}</>;
+}
+
 /** One payslip's breakdown: divisor, daily rate, lost days, overtime, components, charges per status and advances. */
 export function PayslipDetailPanel({ payslip: p }: { payslip: PayslipRow }) {
   const d = p.detail ?? {};
@@ -58,7 +63,7 @@ export function PayslipDetailPanel({ payslip: p }: { payslip: PayslipRow }) {
             { label: "Lost days (penalties)", value: d.lost_days ?? "-" }, { label: "Absence days priced", value: d.absence_days ?? "-" },
             { label: "Overtime", value: <>{formatMoney(d.overtime_minor ?? 0)}{att ? <span className="ml-1 text-xs text-fg-muted">({minutesLabel(att.overtime_minutes)})</span> : null}</> },
             { label: "Base", value: formatMoney(p.base_minor) }, { label: "Earnings", value: formatMoney(p.earnings_minor) }, { label: "Deductions", value: formatMoney(p.deductions_minor) },
-            { label: "Absence", value: formatMoney(p.absence_minor) }, { label: "Fines", value: formatMoney(p.late_fines_minor) }, { label: "Advances recovered", value: formatMoney(p.advances_recovered_minor) },
+            { label: "Absence", value: <Capped minor={p.absence_minor} full={d.uncapped?.absence_minor} /> }, { label: "Fines", value: <Capped minor={p.late_fines_minor} full={d.uncapped?.late_fines_minor} /> }, { label: "Advances recovered", value: formatMoney(p.advances_recovered_minor) },
             { label: "Tips", value: formatMoney(p.tips_minor) }, { label: "Commission", value: formatMoney(p.commission_minor) }, { label: "Net", value: <span className="text-base">{formatMoney(p.net_minor)}</span> },
           ]} />
         </CardBody>
@@ -69,15 +74,16 @@ export function PayslipDetailPanel({ payslip: p }: { payslip: PayslipRow }) {
           <CardBody>
             {att ? <KeyValue items={[
               { label: "Present", value: att.present }, { label: "Late", value: att.late ?? att.late_days }, { label: "Half days", value: att.half_days }, { label: "Absent", value: att.absent },
-              { label: "Leave", value: att.leave }, { label: "Unpaid leave", value: att.unpaid_leave }, { label: "Holiday", value: att.holiday }, { label: "Weekly off", value: att.weekly_off ?? 0 },
+              { label: "Leave", value: att.leave }, { label: "Unpaid leave", value: att.unpaid_leave }, { label: "Holiday", value: att.holiday }, { label: "Unpaid holidays", value: att.unpaid_holiday ?? 0 }, { label: "Weekly off", value: att.weekly_off ?? 0 },
               { label: "Late minutes", value: minutesLabel(att.late_minutes) },
             ]} /> : <KeyValue items={[{ label: "Present", value: p.days_present }, { label: "Absent", value: p.days_absent }, { label: "Leave", value: p.days_leave }]} />}
+            {att?.attendance_kept === false ? <p className="mt-2 text-xs text-fg-secondary">Keeps no attendance (no scan and no day marked by hand): no day is counted absent.</p> : null}
           </CardBody>
         </Card>
         <Card>
           <CardHeader><CardTitle>Components</CardTitle></CardHeader>
           <CardBody>
-            {d.components?.length ? <KeyValue items={d.components.map((c) => ({ label: `${c.name} (${c.kind})`, value: formatMoney(c.amount_minor) }))} /> : <p className="text-sm text-fg-muted">No salary components.</p>}
+            {d.components?.length ? <KeyValue items={d.components.map((c) => ({ label: `${c.name} (${c.kind})`, value: <Capped minor={c.amount_minor} full={c.full_amount_minor} /> }))} /> : <p className="text-sm text-fg-muted">No salary components.</p>}
           </CardBody>
         </Card>
         <Card>

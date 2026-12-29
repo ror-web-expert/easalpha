@@ -108,7 +108,7 @@ export default function StockItemsPage() {
       )}
       <LoadMore cursor={list.hasNextPage ? "more" : null} onLoad={() => list.fetchNextPage()} loading={list.isFetchingNextPage} />
       <InventoryItemDialog item={editing} onClose={() => setEditing(null)} />
-      <ConfirmDialog open={!!archiving} onClose={() => setArchiving(null)} onConfirm={() => archiving && remove.mutate(archiving.id, { onSuccess: () => setArchiving(null) })} title={`Archive ${archiving?.name ?? "item"}?`} description="Its stock must be zero in every section first. Past documents and ledger rows keep it. To hide an item while keeping its stock, switch it to inactive instead." confirmLabel="Archive" destructive loading={remove.isPending} />
+      <ConfirmDialog open={!!archiving} onClose={() => setArchiving(null)} onConfirm={() => archiving && remove.mutate(archiving.id, { onSuccess: () => setArchiving(null) })} title={`Archive ${archiving?.name ?? "item"}?`} description="Its stock must be zero in every section first, and no recipe, Order Inventory line or modifier may still use it. Past documents and ledger rows keep it. To hide an item while keeping its stock, switch it to inactive instead." confirmLabel="Archive" destructive loading={remove.isPending} />
       <StockCardDrawer item={card} onClose={() => setCard(null)} />
     </>
   );

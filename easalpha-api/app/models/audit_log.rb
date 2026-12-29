@@ -7,15 +7,16 @@ class AuditLog < ApplicationRecord
     "create" => "Create", "update" => "Update", "delete" => "Delete", "bulk_update" => "Bulk update", "bulk_delete" => "Bulk delete",
     "cancel" => "Cancel", "receive" => "Receive", "status_change" => "Status change", "ledger_debit" => "Ledger debit", "ledger_credit" => "Ledger credit",
     "void" => "Void", "refund" => "Refund", "discount" => "Discount", "price_change" => "Price change", "permission_change" => "Permission change",
-    "login" => "Sign-in", "logout" => "Sign-out", "pin_login" => "PIN sign-in", "pin_failed" => "Wrong PIN", "export" => "Export",
+    "login" => "Sign-in", "logout" => "Sign-out", "pin_login" => "PIN sign-in", "pin_failed" => "Wrong PIN", "pin_set_refused" => "PIN setting refused", "export" => "Export",
     "settings_change" => "Settings change", "pair_device" => "Device paired", "revoke_device" => "Device removed", "approve" => "Manager approval",
     # Offline sales replayed by the server
     "client_time_clamped" => "Till clock corrected", "offline_payment_adjusted" => "Offline payment adjusted",
     "khata_over_limit_offline" => "Khata over limit (offline)", "khata_overdue_offline" => "Khata overdue (offline)",
+    "offline_price_kept" => "Offline price kept", "offline_total_differs" => "Offline total differs",
     # Stock and purchasing
     "stock_post" => "Stock action posted", "stock_cancel" => "Stock action cancelled", "counting" => "Stock counting", "production" => "Production",
     "goods_receipt" => "Goods received", "goods_receipt_cancel" => "Goods receipt cancelled", "purchase_return" => "Purchase return",
-    "po_send" => "Purchase order sent", "po_cancel" => "Purchase order cancelled", "supplier_payment" => "Supplier payment",
+    "po_send" => "Purchase order sent", "po_cancel" => "Purchase order cancelled", "po_close" => "Purchase order closed", "supplier_payment" => "Supplier payment",
     "ledger_adjustment" => "Supplier ledger adjustment", "import" => "Import",
     # People, riders and the day
     "payroll_generate" => "Payroll generated", "payroll_pay" => "Payroll paid", "day_end_settlement" => "Day-end settlement",

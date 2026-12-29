@@ -158,6 +158,15 @@ export function imageProblem(file: { type: string; size: number; name?: string }
 
 // ---- Ordering ----
 
+/**
+ * A category's products in their saved order, the one the till shows: sort_order first, then name. GET /products asks
+ * for that order, but the paginator behind it re-sorts by creation, newest first, so the Arrange list sorts what it
+ * gets (29 Dec 2026 review: it showed the list as it came, and every drop saved creation order with one move).
+ */
+export function bySavedOrder<T extends { sort_order: number; name: string }>(products: T[]): T[] {
+  return [...products].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name));
+}
+
 /** Moves one element to a new index, returning a new array. */
 export function moveItem<T>(list: T[], from: number, to: number): T[] {
   if (from === to || from < 0 || to < 0 || from >= list.length || to >= list.length) return list;

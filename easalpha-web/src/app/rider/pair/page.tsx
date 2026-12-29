@@ -3,9 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Bike } from "lucide-react";
-import { errorMessage } from "@/lib/api";
+import { api, errorMessage } from "@/lib/api";
 import type { Branch, Business, Device } from "@/lib/types";
-import { riderApi } from "@/components/rider/api";
 import { useRiderStore } from "@/components/rider/store";
 import { Button, Keypad, ThemeToggle } from "@/components/ui";
 import { InstallAppCard } from "@/components/install-app";
@@ -21,7 +20,9 @@ export default function RiderPairPage() {
     if (value.length < 6) return;
     setBusy(true); setError(null);
     try {
-      const r = await riderApi<{ device_token: string; device: Device; business: Business; branch: Branch }>("/devices/pair", { method: "POST", token: "device", body: { pairing_code: value, platform: "web-rider", app_version: "web" } });
+      // No token, as the till's pairing page: the code is the whole proof. With the phone's old token attached, a phone
+      // that was removed in Admin was refused ("This device was removed") before the new code was looked at.
+      const r = await api<{ device_token: string; device: Device; business: Business; branch: Branch }>("/devices/pair", { method: "POST", auth: "none", body: { pairing_code: value, platform: "web-rider", app_version: "web" } });
       if (r.device.kind !== "rider") { setError("This code belongs to a till, not a rider phone. Ask for a rider phone code."); setCode(""); return; }
       pair(r);
       router.replace("/rider/pin");

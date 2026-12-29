@@ -30,7 +30,8 @@ function MealPlans() {
   const products = useQuery({ queryKey: ["canteen_products"], queryFn: () => api<{ data: Product[] }>("/products", { query: { limit: 200 } }), select: (r) => r.data.filter((p) => p.active && !p.archived_at) });
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["canteen_plans"] }); void qc.invalidateQueries({ queryKey: ["canteen_today_admin"] }); };
   const copy = async () => {
-    try { const r = await api<{ copied: number }>("/canteen/plans/copy", { method: "POST", body: { from: shift(date, -1), to: date } }); toast.success(`${r.copied} plan${r.copied === 1 ? "" : "s"} copied from the day before`); refresh(); }
+    // left_out: dishes of the day before that are no longer on sale (switched off or archived); the copy drops them.
+    try { const r = await api<{ copied: number; left_out?: string[] }>("/canteen/plans/copy", { method: "POST", body: { from: shift(date, -1), to: date } }); toast.success(`${r.copied} plan${r.copied === 1 ? "" : "s"} copied from the day before`, r.left_out?.length ? `Left out, no longer on sale: ${r.left_out.join(", ")}` : undefined); refresh(); }
     catch (e) { toast.error("Could not copy", errorMessage(e)); }
   };
   // Without canteen.manage the API refuses both lists; "No meal sessions yet" would be wrong (review R5).
@@ -94,12 +95,15 @@ function SessionPlan({ session, date, plan, products, onChange }: { session: Mea
           <TBody>
             {rows.map((r, idx) => {
               const product = products.find((p) => p.id === r.product_id);
-              const taken = plan?.items.find((i) => i.product_id === r.product_id)?.claims_count ?? 0;
+              const planItem = plan?.items.find((i) => i.product_id === r.product_id);
+              const taken = planItem?.claims_count ?? 0;
               return (
                 <TR key={idx}>
                   <TD>
                     <Select value={r.product_id} onChange={(e) => setRows(rows.map((x, i) => (i === idx ? { ...x, product_id: e.target.value } : x)))}>
                       <option value="">Choose a dish</option>
+                      {/* A dish on the plan that is not in the list of dishes on sale (switched off in the menu since) keeps its row, as the API keeps it: named from the plan, or the row would read "Choose a dish". */}
+                      {!product && planItem ? <option value={r.product_id}>{planItem.name}</option> : null}
                       {products.filter((p) => p.id === r.product_id || !used.has(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </Select>
                   </TD>

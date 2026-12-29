@@ -1,6 +1,6 @@
 # EasAlpha: Architecture
 
-State of the system on 24 Dec 2026. This file replaces the older technology, database, design system, offline, desktop, mobile, decisions and API reference documents. Every fact here was checked against the code. Where an old plan was never built, it is left out or marked as not built.
+State of the system on 29 Dec 2026. This file replaces the older technology, database, design system, offline, desktop, mobile, decisions and API reference documents. Every fact here was checked against the code. Where an old plan was never built, it is left out or marked as not built.
 
 Contents:
 
@@ -208,6 +208,8 @@ The current business always comes from the token, never from a URL or a form fie
 - `Tenancy::Context.unscoped { }` sets the bypass flag. It is used for logins that look up memberships, the super admin, jobs and seeds.
 - `whatsapp_templates` has a second, read-only policy so every business can read the shared rows that have no business.
 - A background job starts with no business set, so under the policies it sees no rows of any table with `business_id`. A job that reads such rows opens `Tenancy::Context.unscoped`, finds the business and continues inside `Tenancy::Context.with(business)` (`WhatsappDeliveryJob`). A row that belongs to no business (a login code in `whatsapp_messages`) is written through `EasAlpha::Rls.as_platform`.
+- A mail is built in the job worker, with no business set. So a mailer takes plain values, never a tenanted record: `AccountMailer.invitation` gets the email, the names and the link, which `StaffInvitation#deliver!` reads while the business is set.
+- Active Record's `unscoped` drops the default scope but not the policy. A read across businesses made while one business is signed in goes through `EasAlpha::Rls.as_platform`: `Membership.all_for_user` reads a person's memberships, roles and businesses this way for the list of businesses and `POST /auth/switch`.
 - The specs apply the policies to the same tables as `db:rls`. They run as the database owner, which ignores policies, so a spec that must see what a job worker sees wraps its code in `as_app_role` (`spec/support/rls_helpers.rb`).
 - `bin/rails db:rls` re-applies the policies to every table that has `business_id`, except `audit_logs` and `feature_flags`. `bin/start api` runs it at every start.
 - A new table gets its policy in the migration: `EasAlpha::Rls.apply!(%w[my_table])`.
@@ -217,11 +219,21 @@ RLS only binds when the API connects as the `easalpha_app` role. A superuser ign
 Other rules:
 
 - Primary keys are UUIDs, so ids in URLs cannot be guessed.
-- A member may be limited to some branches. `resolve_branch` in the base controller answers `branch.not_allowed` (403) otherwise.
+- A member may be limited to some branches (the branch limit, below).
 - Tests run unscoped by default. A spec can switch strict mode on with `Tenancy::Context.default_allow_unscoped = false`.
 - Jobs must wrap their work in `Tenancy::Context.with(business)` per business.
 
 Platform tables have no `business_id` and no RLS: `plans`, `platform_settings`, `super_admins`, `users`, and the Solid Queue and Active Storage tables.
+
+**The branch limit.** A member works at all branches or at a list of them (`Membership#branch_allowed?`). The limit is checked in two places, with two codes.
+
+| Check | Where | Answer |
+|---|---|---|
+| The branch the request works at | `resolve_branch` in the base controller. The branch comes from `X-Branch-Id`, else the token, else the device. An admin session that names no branch and whose token branch is not the member's moves to `Membership#home_branch` (the main branch, or the member's first open branch). A till never moves | `branch.not_allowed` (403) with `details.branch_id`, the branch refused |
+| An order or a purchasing record of another branch, opened by id | `OrderBranchGuard`, `PurchasingBranchGuard`, the kitchen controller and `Sync::Push` | `branch.not_allowed` (403) with no `details` |
+| Another record of another branch, opened by id: stock sections and documents, payment accounts and expenses, report schedules | `StockBranchGuard`, `CashBranchGuard`, and the stock document, stock section, payment account and report schedule controllers | `branch.record_not_allowed` (403) |
+
+What the admin does with each (`easalpha-web/src/lib/api.ts`): on `branch.not_allowed` it lets go of the branch picked in the top bar only when `details.branch_id` is the branch the request sent. It then asks again only for a read. A refused write is not sent again; the message says "You are now at <branch>: check and save again." A `branch.not_allowed` without `details`, and every `branch.record_not_allowed`, is shown as an ordinary refusal and moves nobody.
 
 ---
 
@@ -251,7 +263,7 @@ The access token carries the permission codes. So a permission change applies at
 | OTP | `POST /auth/otp/request`, `/auth/otp/verify` | A one-time code to the phone (`otp_codes`). Email codes use `email_codes`. The code goes out only through EasAlpha's own sender (section 15); in production, with no such sender, the request answers 409 `otp.unavailable`. |
 | Switch business | `POST /auth/switch` | A user can be a member of several businesses. |
 | Pair a device | `POST /devices/pair` (six-digit code) or `POST /devices/register` (a signed-in manager on `/setup`) | Returns the device token. |
-| PIN login on a device | `POST /devices/pin_login` | Four-digit PIN. Five wrong tries lock that device for 15 minutes. |
+| PIN login on a device | `POST /devices/pin_login` | Four-digit PIN. Five wrong tries lock that device for 15 minutes. `Auth::PinThrottle` also keeps a slow count (20 wrong PINs in an hour lock for 15 minutes, and a right PIN does not clear it) and counts the PINs a member who is not an owner tries to set (30 in an hour, `pin.set_locked`, 429). A manager approval and an attendance PIN are counted per member. The counters live in `Rails.cache`. |
 | Staff invitation | `/invitations/...` | A person proves their phone or email before being linked. |
 | Super admin | `POST /super/login` | Separate table `super_admins`. |
 
@@ -286,16 +298,24 @@ All in `app/controllers/api/v1/base_controller.rb`:
 | `require_app!(app)` | Needs `app.<name>`. |
 | `require_module!(name)` | The owner must have switched the module on, else `module.disabled` (403). |
 | `require_approval!(permission)` | Passes if the member holds the permission, or if a manager's PIN is sent as `approver_pin` with the code listed in `approval_codes`. Else `approval.required` (403) naming the codes. |
-| `read_only_guard!` | Refuses writes when the subscription has lapsed. |
+| `read_only_default!` | Runs for every controller. When the business is read-only (the subscription lapsed) every request that is not a GET or HEAD is refused, unless the controller and action are named in `READ_ONLY_OPEN`. That list keeps open: `auth`, `me`, `invitations`, `billing`, `push` and `support_sessions` whole; reading and clearing notifications; pairing a device, PIN login, heartbeat and removing a device; deactivating a member, ending a session and cancelling an invitation; unlinking WhatsApp; a reprint; a tax invoice retry; and the POSTs that only read. A new write endpoint is closed without anyone remembering it. |
+| `read_only_guard!` | The same refusal as one line in a controller. Older controllers still call it; it runs beside the default. |
 | `refuse_support!` | Refuses sign-in, staff, device and billing changes from a support session. |
-| `guard_escalation!(codes)` | Nobody grants a permission they do not hold. |
+| `guard_escalation!(codes)` | Nobody grants a permission they do not hold. Restriction codes are not access and are not counted. Else `permission.escalation` (403). |
+| `guard_member!(member)` | Nobody changes a member who holds more than they do: role, permissions, branches, PIN, sessions, active or not. Only an owner changes an owner. Everyone may change themselves. Else `staff.higher_access` (403). |
 | `day_lock_guard!(day)` | Refuses changes to a locked business day. |
+| Record-level branch guards | The concerns `OrderBranchGuard`, `PurchasingBranchGuard`, `StockBranchGuard` and `CashBranchGuard` refuse a record of a branch the member does not work at (section 6, the branch limit). A controller that loads a branch-owned record by id includes the one for its records. |
+
+Two rules that sit in single controllers:
+
+- Stock documents take their permission from the document's kind (`permission_for_kind!` in `stock_documents_controller.rb`): waste needs `stock.actions` or `stock.waste`; a count needs `stock.actions` or `stock.count`, or an open counting session for a till user; every other kind needs `stock.view`, `stock.actions` or `PURCHASE_ORDERS` to draft and submit, and `stock.actions` to post. A create that posts in the same request is a posting. For a saved document the kind is read from the document the address names, never from a field of the request. The kinds in `NOT_BY_HAND` (`po_receipt`, `supplier_return`, `production`) are written only by Purchasing and Production; by hand they answer `stock.kind_not_manual` (409).
+- Notifications are read by audience (`Notification.visible_to`). The kinds in `Notification::MONEY_KINDS` (`daily_summary`, `scheduled_report`, `cash_short`, `big_void`, `rider_short`, `offline_price_lower`) are listed only for members who hold one of `Push::Notifier::MANAGER_CODES` (`settings.manage`, `reports.view_all`, `staff.manage`, `finance.view`). A notification addressed to one user is always that user's. Every other kind is shown to everyone.
 
 Modules the owner switches on (settings keys): `modules.customer_accounts`, `modules.payroll`, `modules.canteen`.
 
 ### Rate limits
 
-`config/initializers/rack_attack.rb` throttles auth by IP and by email, OTP by phone, pairing by IP, public endpoints by IP, QR endpoints by table, and the whole API at 600 requests a minute per IP.
+`config/initializers/rack_attack.rb` throttles auth by IP and by email, OTP by phone, pairing by IP, public endpoints by IP, QR endpoints by table, and the whole API at 600 requests a minute per IP. The OTP limit is 5 requests in 10 minutes per phone, counted on the normalised number, so every spelling of one number shares one count.
 
 ---
 
@@ -313,7 +333,7 @@ Modules the owner switches on (settings keys): `modules.customer_accounts`, `mod
 | Time | Stored in UTC. Shown in the branch time zone. |
 | Business day | Each branch has a start and end time (default 06:01 to 02:01). Orders, shifts and ledger rows store `business_day`. An order at 01:30 belongs to the previous day. Use `branch.business_day_for(time)` and `today` in controllers, never `Date.current`. |
 | Deleting | Nothing financial is deleted. Void, refund or reverse. Menu items, staff, customers and suppliers are archived with `archived_at`. |
-| Snapshots | Order items keep the name, price, tax and recipe cost at the time of sale. |
+| Snapshots | Order items keep the name, price, tax and recipe cost at the time of sale. A line also keeps the product's own discount in two columns, `order_items.product_discount_type` and `product_discount_value`, set when the line is created (`OrderItem#keep_product_discount`). `Orders::Pricing` reads the line's copy, so a discount changed on the product later does not move a bill. A line from before the columns existed has none and reads the product's. Only a change of order type prices the lines again and takes the product's discount of that day. |
 | Insert-only ledgers | Triggers in `lib/easalpha/triggers.rb` block update and delete on `stock_ledger_entries`, `customer_adjustments` and `audit_logs`. A correction is a new reversing row. |
 | Audit | The `Audited` concern writes `audit_logs` for create, update and delete on tenanted models, except caches, tokens and similar noise. Controllers add rows with `audit!` for actions such as voids and approvals. |
 | Document numbers | `document_counters` gives per-business numbers such as `GRN-000023`. |
@@ -351,7 +371,9 @@ Values from `app/models/order.rb`:
 
 Status changes go through `app/services/orders/transitions.rb`. Pricing is in `orders/pricing.rb` and rounding in `orders/rounding.rb`. The order story is built by `orders/story.rb`.
 
-Stock is deducted once, when the order is completed (`app/services/stock/deduction.rb`). A unique index on live sale and packaging rows stops a second deduction. `StockSafetyNetJob` runs every 10 minutes and deducts any completed order whose stock never moved. A void or full refund returns the stock or records waste, by setting.
+Stock is deducted once, when the order is completed (`app/services/stock/deduction.rb`). A unique index on live sale and packaging rows stops a second deduction. `StockSafetyNetJob` runs every 10 minutes and deducts any completed order whose stock never moved. It leaves alone the orders sold while "Deduct stock on sale" was off (`Stock::SafetyNet::SOLD_SWITCHED_OFF`); Retry on Deduction Health still deducts one such order on purpose. A void or full refund returns the stock or records waste, by setting. An order voided after it was cooked, before it took any stock, writes what its recipes use as waste (`Stock::VoidWaste`); lines that never reached the kitchen are not counted.
+
+The discount limit is settled at payment as well as when a discount is added: `Orders::DiscountLimit.settle!` runs in `Payments::Processor` and in `Transitions.close!` (`FLOWS.md` 2.7).
 
 ---
 
@@ -372,7 +394,7 @@ Stock is deducted once, when the order is completed (`app/services/stock/deducti
 | Language | Error messages come back in Urdu when the client sends `Accept-Language: ur` or `X-Locale: ur`. |
 | Request id | Every answer carries `X-Request-Id`. |
 | Health | `GET /api/v1/health` reports the database and whether RLS binds. |
-| Exports | Reports are JSON. CSV and PDF are built in the browser. The API serves CSV only for a few lists (expenses, audit logs, suppliers) and PDF only for customer bills. |
+| Exports | Reports are JSON. CSV and PDF are built in the browser. `lib/csv.ts` writes a text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return with a leading apostrophe, as the server's exports do. The API serves CSV for the kinds of `GET /exports/:kind.csv` (`ExportsController::KINDS`: orders, order items, payments, menu, customers, staff, audit logs, stock and purchasing lists) and PDF only for customer bills. The orders file is written by business day and serial and carries `tax_in_prices`, `delivery_charge`, `tip`, `rounding`, `refunded` and `staff_meal`, so it adds up to the reports (`FLOWS.md` 12.3). |
 | Uploads | `POST /uploads`, `GET /uploads/:id`. Active Storage on local disk (the `storage` volume). |
 
 ### Endpoint groups
@@ -431,14 +453,35 @@ Principle: the till never stops. Every action is saved on the device first and s
 
 `lib/sync.ts` holds the loop.
 
-1. An action (order, order update, payment, refund, void, shift open, shift close, cash movement, meal claim, customer payment) is written to `orders` and to `queue` at once. The screen does not wait.
-2. The loop sends queued records to `POST /sync/push` in the order they were made, with backoff on failure.
+1. An action (order, order update, payment, void, shift open, shift close, cash movement, meal claim, customer payment) is written to `orders` and to `queue` at once. The screen does not wait. A refund is made online only; the server still accepts a queued `refund` record.
+2. The loop sends queued records to `POST /sync/push` in the order they were made, with backoff on failure. Nothing made after a record that is still waiting is sent before it (`planBatch`), unless the server has refused that record `STUCK_AFTER` (5) times. An order goes before its update, and both before a payment or void of that order.
 3. Each record carries its own UUID. The server answers per record: `accepted`, `duplicate` or `rejected` with a code. Accepted and duplicate records leave the queue.
 4. A rejected record moves to the Needs attention list (`/pos/attention`, table `attention`; on the server `sync_rejections`). It is never dropped silently. A manager resolves it.
-5. After a push the till pulls `GET /sync/changes` for menu, staff, tables and settings changed in the admin. `GET /sync/customers` fills the offline customer list for khata.
+5. After a push the till pulls `GET /sync/changes` for menu, staff, tables and settings changed in the admin. A change to a product's sizes, order-type prices or modifier groups, to a group's extras or to a deal's items touches the parent row, so the feed carries it. Each till also reads the whole catalogue once (`CATALOG_WHOLE` in `lib/sync.ts`); raising that number makes every till read it whole once more. `GET /sync/customers` fills the offline customer list for khata.
 6. Each batch is recorded in `sync_batches`.
 
-Records are signed by the member who made them (`lib/sync-sign.ts`, `app/services/sync/signature.rb`). An unsigned record that names another member is refused as `actor.unsigned`.
+A failed push is sorted into three kinds (`pushFailure` in `lib/sync.ts`):
+
+| Kind | When | Effect |
+|---|---|---|
+| `down` | No answer, or the gateway's 502, 503, 504 and 520 to 530 while the server restarts | A failed connection. Not counted against the record. When the server answers again the waits end at once (`releaseWaits`) |
+| `record` | The application refused the push (400 to 500, except the three below) | Counted on each record (`server_errors`). A record refused goes alone the next time, so the others in its batch get through |
+| `wait` | 401, 408, 429 or anything else | Counted against nobody. The records keep their place |
+
+Shifts and the queue (`lib/pos-actions.ts`): while a `shift_open` record is still in the queue, a sale is queued behind it, also with the connection back (`shiftOpenWaiting`). Closing a shift pushes the queue first, for up to `QUEUE_WAIT_MS` (8 seconds), and is queued behind whatever is still waiting.
+
+What a queued order or order update carries besides its lines:
+
+| Field | Meaning |
+|---|---|
+| `client_seq` | The till's number for this version of the record. The server records it with the order (`AppliedSubmission`) and applies each version once. A number it has not seen is a newer version |
+| `removed_line_ids` | The lines the cashier took off. An update that carries the list cancels only those lines. A line the till never held, such as a round a waiter's tablet added meanwhile, stays. An update without the list (an older till) cancels the lines it leaves out as before, except where it names none of the order's lines, and except a line added after the update was made, allowing `CLOCK_SKEW` for the till's clock |
+| `unit_price_minor`, `tax_rate`, `tax_inclusive` per line, `price_minor` per modifier | What the till charged (see `Orders::TillPrices` below) |
+| `till_total_minor` | The total the till showed when it took the payment that settled the order |
+
+A till from before 29 Dec 2026 sends none of these. Its records are priced from the menu and applied as before.
+
+Records are signed by the member who made them (`lib/sync-sign.ts`, `app/services/sync/signature.rb`). An unsigned record that names another member is refused as `actor.unsigned`. A record counts as made inside a session when its time is no later than the session's end plus `Sync::Signature::CLOCK_SKEW` (5 minutes), so a till clock a little ahead does not strand a record.
 
 Reachability: `navigator.onLine` is not trusted alone. After a network failure the till treats itself as offline for 30 seconds (`UNREACHABLE_FOR_MS`) so a payment does not wait on a timeout. The sync badge (`components/pos/sync-badge.tsx`) shows the state and the pending count.
 
@@ -446,7 +489,12 @@ Reachability: `navigator.onLine` is not trusted alone. After a network failure t
 
 | Situation | Rule |
 |---|---|
-| Price changed in admin while offline | The order keeps the price the till had. The snapshot on the item is the truth. |
+| Price changed in admin while offline | The order keeps the price the till had, within a bound (`Orders::TillPrices`). `Sync::Push` hands the till's figures to `Orders::Builder` for the replay; the online endpoints never take a price from the client. A figure of the till's stands only when the menu row it is read from was changed since `OFFLINE_FOR` (24 hours) before the record was made: the product, its size and order-type prices, or the deal for a price; the extra or its group for an extra's price; the product, the deal, any tax rate or the `tax.enabled` setting for the tax. On a row nobody changed the line is priced from the menu. An open item and a manager's price override are not menu prices and are handled as online. |
+| A till price that was kept | Audit action `offline_price_kept` on the order, with the menu's and the till's figure per line and the cashier's name. A figure kept below the menu's also creates the notification `offline_price_lower`, one of the money kinds (section 7). |
+| Till total differs | When `till_total_minor` is 100 minor units or more away from the stored total, audit action `offline_total_differs` with both totals. The order is not changed to fit. |
+| Order cancelled on the till | The record is placed, so it has its serial and takes its payments, but with no kitchen ticket (`place_from_till!`, `kitchen: false`). An order that holds money is not voided: the record is rejected with `order.paid` and the payments stay on the open order. |
+| Extras on an offline order | An extra switched off since the till's last sync is kept on a staff line. An extra from a group the product is not linked to is rejected (`modifier.unavailable`). |
+| Branch limit | A record for an order of a branch the member does not work at is rejected with `branch.not_allowed`. |
 | Same record sent twice | The second copy returns the first result. |
 | Manager approval | PINs are checked against the cached staff list. The server checks again on sync. |
 | Barcodes and customer search | Matched from the local catalog and the local customer table. |
@@ -511,9 +559,9 @@ Solid Queue runs in its own container (`bin/start jobs`). Queues: `default`, `ta
 
 | Job | Schedule (production) | Does |
 |---|---|---|
-| `StockSafetyNetJob` | Every 10 minutes | Deducts stock for completed orders whose deduction was lost. |
+| `StockSafetyNetJob` | Every 10 minutes | Deducts stock for completed orders whose deduction was lost. Not for orders sold while "Deduct stock on sale" was off. |
 | `TaxQueueSweepJob` | Every 5 minutes | Retries queued tax invoices through `TaxInvoiceSyncJob`. |
-| `AttendanceAutoCloseJob` | Every 30 minutes | Closes yesterday's open attendance rows as missing punches. |
+| `AttendanceAutoCloseJob` | Every 30 minutes | Closes the open attendance rows of days that have ended as missing punches, each at the end of its own business day. |
 | `CanteenPlansRollJob` | Every 15 minutes | Publishes each session's latest meal plan on a day that has none. |
 | `RecalculateBalancesJob` | Daily 04:30 PKT | Rebuilds cached balances from the ledgers. |
 | `AiInsightsJob` | Daily 05:00 PKT | Stores pricing and stock suggestions in `ai_insights`. |
@@ -526,7 +574,20 @@ Solid Queue runs in its own container (`bin/start jobs`). Queues: `default`, `ta
 | `ReservationReminderJob` | Every 15 minutes | Reservation reminders. |
 | `PreorderDueJob` | Every 10 minutes | Brings due pre-orders forward. |
 
-Jobs enqueued on demand: `WhatsappDeliveryJob`, `PushDeliveryJob`, `TaxInvoiceSyncJob`, `CampaignSendJob`, `ReportScheduleJob`, `DailySummaryJob`. `BillingLifecycleJob` exists but is not in `recurring.yml`; the super panel has an endpoint that runs the billing lifecycle.
+Jobs enqueued on demand: `WhatsappDeliveryJob`, `PushDeliveryJob`, `TaxInvoiceSyncJob`, `CampaignSendJob`, `ReportScheduleJob`, `DailySummaryJob`.
+
+`BillingLifecycleJob` is in no schedule. `config/recurring.yml` has no entry for it, so nothing reminds, invoices, starts grace or makes a business read-only by itself. Switching it on is the owner's decision (`PLAN.md` D27), because the first run acts on every trial and paid period that ran out while nothing was running. Until then it runs from the super panel: Invoices, "Run billing lifecycle" (`POST /super/billing/run_lifecycle`), which answers 200 with `{ failed: [...] }`, the businesses whose step failed. One business's failure is logged and the rest still run. Each business's step is one transaction.
+
+What a run does per business (`Billing::Lifecycle`):
+
+| Status | Step |
+|---|---|
+| `trial` | Reminders at 7, 3 and 1 days left, one message when several fall due together. After the last day a trial with no paid plan becomes read-only, but never sooner than `NOTICE_DAYS` (7) after its first reminder. A trial that ended with no reminder, or whose last reminder is older than `WARNING_STANDS_DAYS` (14), is told now and has 7 days from that message |
+| `active` | When the paid period has ended: with no unpaid invoice for the renewal, one is issued for the subscription's own plan, cycle and tills, and an open choice of another plan that is past its due date is voided. With one, the owners are told and grace starts for `GRACE_DAYS` (7). An invoice issued today is overdue from tomorrow, so a second run on the same day does not start grace |
+| `grace` | After the grace end the business becomes read-only |
+| `read_only` | After `DATA_RETENTION_DAYS` (60) one warning notification. Nothing is deleted by the code |
+
+A payment the owner reported and EasAlpha has not confirmed yet holds read-only off for `REPORTED_HOLD_DAYS` (3) after the day it was reported, for a trial and for grace alike.
 
 Mail goes through Action Mailer over SMTP (`AccountMailer`, `ReportMailer`, `WelcomeMailer`).
 
@@ -540,11 +601,19 @@ Mail goes through Action Mailer over SMTP (`AccountMailer`, `ReportMailer`, `Wel
 | WhatsApp Cloud API (Meta) | Built as the second provider (`whatsapp.provider` = `cloud`). Needs `WHATSAPP_ACCESS_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`. Delivery status arrives at `POST /webhooks/whatsapp`. | `app/services/whatsapp/provider.rb`, `sender.rb` |
 | Tax e-invoicing | Adapter pattern. `Tax::Adapter.for(branch)` picks FBR or a provincial adapter (PRA, SRB, KPRA, BRA) only when the branch has a token and `TAX_<AUTHORITY>_URL` is set. Otherwise the sandbox adapter answers, so a business can trade before approval. Invoices are rows in `tax_invoices`, retried by the tax jobs. | `app/services/tax/` |
 | Foodpanda | Inbound webhook only: `POST /webhooks/foodpanda/:slug`, checked with an HMAC secret per business. An event becomes a delivery order with source `foodpanda` and its commission. `aggregator_events` stops duplicates. Off by default. There is no outbound call to Foodpanda. | `app/services/aggregators/foodpanda.rb` |
-| Subscription billing | Plans, subscriptions and invoices are built. Owners report a manual payment and the super admin confirms it. A Paddle webhook endpoint exists at `POST /webhooks/paddle`. | `app/services/billing/`, `billing_webhooks_controller.rb` |
+| Subscription billing | Plans, subscriptions and invoices are built. Owners report a manual payment and the super admin confirms it. A Paddle webhook endpoint exists at `POST /webhooks/paddle`. The rules are below the table. | `app/services/billing/`, `billing_webhooks_controller.rb` |
 | Web push | Built, VAPID. | `app/services/push/` |
 | AI insights | A rules engine, not an LLM. Stores suggestions daily. | `app/services/ai/insights.rb` |
 | Analytics | Self-hosted Umami, proxied at `/stats`, public site only. | `deploy/docker-compose.yml`, `next.config.ts` |
 | Error tracking | Sentry on the API when `SENTRY_DSN` is set. | `config/initializers/sentry.rb` |
+
+Subscription billing rules (`Billing::Issuer`, `Billing::Lifecycle`):
+
+- An invoice carries what it sells. Its first line holds `plan_code`, `cycle` and `tills`, and confirming it activates exactly that (`Issuer.sold_by`), whatever the owner chose in the dialog afterwards. An invoice from before 29 Dec 2026 names no plan and stands for the subscription's.
+- Choosing a plan again voids the open invoices before it (`issue_choice!`). An invoice the owner reported as paid is never voided this way. Confirming one invoice voids the others still open for that subscription.
+- An invoice is confirmed once. A second confirm answers `invoice.already_paid` (409); a voided invoice answers `invoice.void` (409). The payment is recorded once in `payments_received`.
+- The plan a business is on, paid again while its period still runs, is added to the end of that period. A change of plan in mid-period starts a full period on the day of payment; what the unused days are worth is not decided (`PLAN.md` D29).
+- Paddle: only `transaction.completed` gives a period, one per transaction. `Issuer.paddle_paid!` records the transaction id in `payments_received` (method `paddle`) with the business's row locked, so the same event delivered again gives nothing. The subscription events (`created`, `activated`, `updated`, `past_due`) only link the Paddle subscription. A subscription reported `past_due` starts grace once (`Lifecycle.payment_failed!`), and `subscription.canceled` marks the subscription cancelled.
 
 How a WhatsApp message is sent:
 
@@ -776,6 +845,8 @@ Older documents described these as planned. They are not in the code today.
 | Solid Cache in production | Configured but switched off. |
 | Urdu screens | Not built. The `store.language` key is stored only. API error messages do have Urdu text. |
 | LLM behind the AI reports | Not built. A rules engine fills `ai_insights`. |
+| Promotions applied by themselves | Not built. A promotion reaches an order only when the cashier types its coupon code; one saved without a code is applied to nothing (`PLAN.md` D23). |
+| Billing lifecycle on a schedule | Not switched on. `BillingLifecycleJob` is in no schedule and runs only from the super panel (section 14). |
 | Outbound Foodpanda API, QuickBooks, Xero, card terminal link | Not built. |
 | Fingerprint device SDK | Not built. The canteen kiosk matches the id a reader types, as a keyboard would, against hashed ids (`components/canteen/fingerprint.ts`). |
 | Desktop auto start with Windows, tray icon, print job log | Planned for desktop 0.7.0. |

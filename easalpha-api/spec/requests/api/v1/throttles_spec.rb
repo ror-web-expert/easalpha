@@ -19,7 +19,8 @@ RSpec.describe "Request throttles", type: :request do
       expect(key("login/email", req("/api/v1/auth/login", body: "email=Owner%40Example.com&password=x", type: "application/x-www-form-urlencoded"))).to eq("owner@example.com")
       expect(key("login/email", req("/api/v1/auth/login?email=owner@example.com", body: { password: "x" }.to_json))).to eq("owner@example.com")
       expect(key("super_login/email", req("/api/v1/super/login", body: "email=Root%40easalpha.com&password=x", type: "application/x-www-form-urlencoded"))).to eq("root@easalpha.com")
-      expect(key("otp/phone", req("/api/v1/auth/otp/request", body: "phone=03001234567", type: "application/x-www-form-urlencoded"))).to eq("03001234567")
+      # The phone as the controller sends to it, since 29 Dec 2026 (otp_phone_throttle_spec.rb): counted as typed, each spelling had its own limit.
+      expect(key("otp/phone", req("/api/v1/auth/otp/request", body: "phone=03001234567", type: "application/x-www-form-urlencoded"))).to eq("+923001234567")
     end
 
     it "leaves the body for the controller and gives no key for a body it cannot read" do

@@ -33,12 +33,27 @@ module Expenses
       Expense.transaction do
         if expense.payment_account
           entry = AccountEntry.find_by(ref_table: "expenses", ref_id: expense.id, kind: "expense", reversed_by_entry_id: nil)
-          expense.payment_account.reverse!(entry, by: actor, description: "Void #{expense.label}: #{reason}") if entry
+          reverse_payment!(expense, entry, actor: actor, reason: reason) if entry
+        elsif expense.source == "rider_float"
+          # Paid out of a rider's float, not an account: the money goes back on the float (29 Dec 2026 review).
+          Riders::Float.unspend!(expense, actor: actor, reason: reason)
         end
         expense.update!(voided_at: Time.current, void_reason: reason)
         AuditLog.record(action: "void", record: expense, after: { reason: reason, amount_minor: expense.amount_minor })
       end
       expense
+    end
+
+    # The reversal lands on the paying account under the entry's shift, so an open shift expects the cash again and a
+    # closed one is put right by its settlement ("Short at the count" for cash the count did not find). A settled
+    # shift has no settlement left to do that (29 Dec 2026 review: the money stayed on the drawer for ever, in no
+    # one's hands and in total assets), so the same shortage is posted here, for exactly what the void put back.
+    # The shift is locked first, as the settlement locks it, so a void and a settlement cannot pass each other.
+    def reverse_payment!(expense, entry, actor:, reason:)
+      shift = entry.shift_id && Shift.lock.find_by(id: entry.shift_id)
+      reversal = expense.payment_account.reverse!(entry, by: actor, description: "Void #{expense.label}: #{reason}")
+      return unless shift && shift.settlement_status == "settled" && shift.drawer_account_id == entry.payment_account_id
+      Shifts::Manager.post_over_short!(shift, -reversal.amount_minor, by: actor, day: shift.branch.business_day_for(Time.current)) unless reversal.amount_minor.zero?
     end
   end
 end

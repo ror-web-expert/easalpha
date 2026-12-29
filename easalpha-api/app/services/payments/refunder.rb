@@ -6,34 +6,59 @@ module Payments
     # cash is fine), and an account refund of a cash sale is store credit, allowed when the order has a customer.
     # Returns the customer an account refund credits (nil for a money refund).
     def self.check_method!(order, method, amount_minor, customer_id: nil)
-      on_account = ->(scope) { scope.joins(:payment_method).where(payment_methods: { kind: "khata" }) }
-      paid = Payment.where(order_id: order.id, status: "captured")
-      back = Refund.where(order_id: order.id)
       return khata_customer!(order, customer_id, amount_minor) if method.khata?
-      other = (paid.sum(:amount_minor) - on_account.(paid).sum(:amount_minor)) - (back.sum(:amount_minor) - on_account.(back).sum(:amount_minor))
+      # What can still go back as money: what the order holds less what still sits on accounts. That is the money paid
+      # less the money refunded, less any of it already taken back as credit on an account, so a cash sale taken back
+      # as store credit is not paid out again in cash while a sharer's part stays on their account (29 Dec 2026 review).
+      other = held_minor(order) - on_accounts(order).values.sum
       return nil if amount_minor <= other
       raise Api::Errors::Conflict.new("refund.method", other.positive? ? "Only #{other / 100} of order #{order.label} was paid in money; refund the rest to the customer's account" : "Order #{order.label} was put on the customer's account: refund it to the account, not in money")
     end
 
-    # Whose account an account refund credits. Named: that person; else the order's customer; else, when one person's
-    # account took the order (a group order with no customer on the order itself), that person. A sharer who is not the
-    # order's customer gets back at most what their share put on their account, less what already went back to them;
-    # the order's own customer may also take a money sale back as credit on the account, as before.
+    # Each person's part of this order on account, and what went back to their account. A row that names nobody (from
+    # before a part named its payer, 8 Dec 2026) is the order's customer's.
+    def self.khata_sums(order)
+      own = ->(sums) { sums.each_with_object(Hash.new(0)) { |(id, minor), h| h[id || order.customer_id] += minor } }
+      [ own.(Payment.by_method_kind("khata").where(order_id: order.id, status: "captured").group(:customer_id).sum(:amount_minor)),
+        own.(Refund.by_method_kind("khata").where(order_id: order.id).group(:customer_id).sum(:amount_minor)) ]
+    end
+
+    # What each account still carries of this order: charged less returned, for the accounts where something is left.
+    def self.on_accounts(order)
+      charged, returned = khata_sums(order)
+      charged.to_h { |id, minor| [ id, minor - returned[id] ] }.select { |_, left| left.positive? }
+    end
+
+    # Whose account an account refund credits (docs/FLOWS.md 2.10: it goes back to the account the money came from).
+    # Named: that person. Nobody named: the one account that still carries part of this order; when several do, the
+    # cashier says whose; when none does, the order's customer, as store credit for a money sale. A sharer who is not
+    # the order's customer gets back at most what their share put on their account, less what already went back to
+    # them. The order's own customer gets back at most what the order holds less what is on other people's accounts.
+    # 29 Dec 2026 review (ledger-server-0): with nobody named this always credited the order's customer, with no cap,
+    # so the host of a split bill took a credit for a share that stayed owing on another person's account.
     def self.khata_customer!(order, customer_id, amount_minor)
-      charged = Payment.by_method_kind("khata").where(order_id: order.id, status: "captured").group(:customer_id).sum(:amount_minor)
-      returned = Refund.by_method_kind("khata").where(order_id: order.id).group(:customer_id).sum(:amount_minor)
-      id = customer_id.presence || order.customer_id || (charged.size == 1 ? charged.keys.first : nil)
-      if id.blank?
-        names = Customer.where(id: charged.keys).order(:name).pluck(:name)
-        raise Api::Errors::Conflict.new("refund.customer", "Order #{order.label} is on #{names.size} accounts (#{names.join(', ')}): say whose account this refund goes to") if names.any?
-        raise Api::Errors::Conflict.new("refund.method", "Order #{order.label} has no customer to credit")
+      charged, returned = khata_sums(order)
+      left = on_accounts(order)
+      id = customer_id.presence
+      if id.blank? && left.size > 1
+        names = Customer.where(id: left.keys).order(:name).pluck(:name)
+        raise Api::Errors::Conflict.new("refund.customer", "Order #{order.label} is on #{names.size} accounts (#{names.join(', ')}): say whose account this refund goes to")
       end
+      id ||= left.keys.first || order.customer_id
+      raise Api::Errors::Conflict.new("refund.method", "Order #{order.label} has no customer to credit") if id.blank?
       customer = Customer.find_by(id: id) or raise Api::Errors::Conflict.new("refund.customer", "That person is not one of your customers")
-      return customer if customer.id == order.customer_id
+      raise Api::Errors::Conflict.new("refund.customer", "#{customer.name} has no account to credit: refund in cash, by card, wallet or bank") if customer.is_walk_in
+      rs = ->(minor) { "Rs #{Customers::Notify.rupees(minor)}" }
+      if customer.id == order.customer_id
+        own = [ held_minor(order) - left.except(customer.id).values.sum, 0 ].max
+        return customer if amount_minor <= own
+        raise Api::Errors::Conflict.new("refund.too_much", "Only #{rs.(own)} of order #{order.label} can go back to #{customer.name}'s account: the rest is on other people's accounts and goes back to them",
+                                        details: { refundable_minor: own })
+      end
       raise Api::Errors::Conflict.new("refund.customer", "No part of order #{order.label} is on #{customer.name}'s account") unless charged.key?(customer.id)
-      left = charged[customer.id] - returned[customer.id].to_i
-      if amount_minor > left
-        raise Api::Errors::Conflict.new("refund.too_much", "Only Rs #{Customers::Notify.rupees(left)} of order #{order.label} is left on #{customer.name}'s account", details: { refundable_minor: left })
+      mine = charged[customer.id] - returned[customer.id]
+      if amount_minor > mine
+        raise Api::Errors::Conflict.new("refund.too_much", "Only #{rs.(mine)} of order #{order.label} is left on #{customer.name}'s account", details: { refundable_minor: mine })
       end
       customer
     end
@@ -51,7 +76,7 @@ module Payments
     # refunded once it is completed again.
     def self.check_open!(order, amount_minor)
       return if order.paid_minor < order.total_minor && order.paid_at.nil?
-      excess = order.paid_minor - order.total_minor
+      excess = Orders::Transitions.overpaid_minor(order) # what it still holds above its total, not money already given back
       return if excess.positive? && amount_minor <= excess
       raise Api::Errors::Conflict.new("refund.order_open", "Order #{order.label} is open: complete it before refunding.") unless excess.positive?
       raise Api::Errors::Conflict.new("refund.order_open", "Order #{order.label} is still #{order.status}: only the Rs #{Customers::Notify.rupees(excess)} paid above its total can be refunded before it is completed.")
@@ -107,6 +132,9 @@ module Payments
           order.status = "refunded"
           OrderStatusEvent.create!(order: order, from_status: "paid", to_status: "refunded", membership_id: actor&.id, device_id: device&.id, reason: reason, occurred_at: Time.current)
           Orders::Story.record!(order, "cancelled", actor: actor, device: device, amount_before: order.total_minor, amount_after: 0, note: "refunded: #{reason}")
+          # The sale is gone: the points it earned are taken back and the points spent on it are returned, as a void
+          # returns them (29 Dec 2026 review, orders-payments-server-8).
+          Loyalty.reverse_on_refund!(order)
           # SPEC Return stock on cancellation: a completed order's ingredients come back when the setting is on; otherwise staff record waste.
           if order.stock_deducted_at
             if InventorySetting.current.return_on_cancel

@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 import { Plus, Trash2 } from "lucide-react";
-import { api } from "@/lib/api";
+import { api, ApiError, errorMessage } from "@/lib/api";
 import type { BadgeVariant } from "@/components/ui";
 import type { DeductionAuditStatus, Page, PaymentMethod, PurchaseLineInput, StockItem, Supplier, Unit, Purchasers } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
@@ -10,7 +11,24 @@ import { conversionLabel, costPerUnit, unitsOfKind } from "@/lib/units";
 import { uuid, cn } from "@/lib/utils";
 import { useList, useSave } from "@/components/admin/crud";
 import { ItemPicker } from "@/components/admin/stock";
-import { Button, Dialog, Field, Input, MoneyInput, Select, Textarea } from "@/components/ui";
+import { Button, Dialog, ErrorState, Field, Input, MoneyInput, Select, Textarea } from "@/components/ui";
+
+// ---- A record the API would not give ----
+/** In place of a purchase order or goods receipt page whose record did not load. 29 Dec 2026 review: both pages showed
+ *  their loading spinner for good when the API refused the record or did not find it. The supplier ledger covers every
+ *  branch and links each order, so a manager limited to one branch reaches another branch's order by an ordinary click
+ *  (403 branch.not_allowed). The page says why and offers the way back; "Try again" only when asking again can help
+ *  (the server was not reached, or failed), not for a refusal. */
+export function RecordNotShown({ error, what, backHref, backLabel, onRetry }: { error: unknown; what: string; backHref: string; backLabel: string; onRetry?: () => void }) {
+  const refused = error instanceof ApiError && error.status >= 400 && error.status < 500;
+  const message = error instanceof ApiError && error.status === 404 ? `This ${what} was not found. It may have been deleted, or the link is wrong.` : errorMessage(error);
+  return (
+    <div className="space-y-4">
+      <ErrorState message={message} onRetry={refused ? undefined : onRetry} />
+      <p className="text-center text-sm"><Link href={backHref} className="font-medium text-primary hover:underline">{backLabel}</Link></p>
+    </div>
+  );
+}
 
 // ---- Badges ----
 export function poStatusVariant(status: string | null | undefined): BadgeVariant {
@@ -148,6 +166,13 @@ export function avgCostForUnit(item: StockItem, unit: Pick<Unit, "factor_to_base
   return unit ? Math.round(costPerUnit(perBase, unit, item.base_unit)) : Math.round(perBase);
 }
 
+/** Cost a picked item starts with, in its purchase unit. The unit comes from the units list when it is there: the copy embedded in a
+ *  stock item carries no stored conversions, so a pack saved as "1 carton = 12 pcs" would be priced by its old Factor to base (29 Dec 2026 review). */
+export function pickedItemCost(item: StockItem, units: Unit[] | undefined): number {
+  const unit = item.purchase_unit ?? item.base_unit;
+  return avgCostForUnit(item, units?.find((u) => u.id === unit.id) ?? unit);
+}
+
 export function PurchaseLineEditor({ lines, onChange, units, showCost = true, showBatch = false, costHint, onPickItem, className }: {
   lines: PurchaseLine[]; onChange: (lines: PurchaseLine[]) => void; units: Unit[] | undefined; showCost?: boolean; showBatch?: boolean;
   /** Optional cost shown under a line (e.g. "Last paid Rs 520 / kg"). */
@@ -159,7 +184,7 @@ export function PurchaseLineEditor({ lines, onChange, units, showCost = true, sh
   const setLine = (key: string, patch: Partial<PurchaseLine>) => onChange(lines.map((l) => (l.key === key ? { ...l, ...patch } : l)));
   const pick = (l: PurchaseLine, item: StockItem) => {
     const unit = item.purchase_unit ?? item.base_unit;
-    const base: Partial<PurchaseLine> = { item, unit_id: unit.id, unit_cost_minor: l.cost_touched ? l.unit_cost_minor : avgCostForUnit(item, unit) };
+    const base: Partial<PurchaseLine> = { item, unit_id: unit.id, unit_cost_minor: l.cost_touched ? l.unit_cost_minor : pickedItemCost(item, units) };
     setLine(l.key, { ...base, ...(onPickItem ? onPickItem(l, item) : {}) });
   };
   const cols = cn("grid items-end gap-2", showCost && showBatch ? "sm:grid-cols-[1fr_90px_110px_130px_110px_130px_40px]" : showCost ? "sm:grid-cols-[1fr_100px_120px_140px_40px]" : "sm:grid-cols-[1fr_110px_120px_40px]");

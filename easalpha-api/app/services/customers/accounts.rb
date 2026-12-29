@@ -33,7 +33,25 @@ module Customers
       raise Api::Errors::Conflict.new("adjustment.reversed", "#{adjustment.label} is already reversed") if adjustment.reversed?
       raise Api::Errors::BadRequest.new("adjustment.reason", "A reason is required") if reason.to_s.strip.blank?
       today = branch.business_day_for(Time.current)
+      refuse_closed_day!(adjustment, branch, today)
       record!(adjustment.customer, kind: "reversal", amount: -adjustment.amount_minor, reason: reason.to_s.strip, actor: actor, approver: approver, branch: branch, on: today, today: today, reverses: adjustment)
+    end
+
+    # 29 Dec 2026 review: the reversal and its voucher are dated today, so a closed today refuses it as it refuses a
+    # new adjustment; before, the reversal changed the balance and the books of a day that was already locked. Two
+    # branches count: the one the reversal is made from, where its row is filed, and the one the entry was made at,
+    # because the reversing voucher goes into the books of the voucher it reverses (Finance::Journal.reverse!). With
+    # only the first checked, a reversal made from another branch still wrote a voucher into the closed day.
+    def refuse_closed_day!(adjustment, branch, today)
+      closed = [ branch.id, adjustment.branch_id ].compact.uniq.select { |id| DayClose.locked?(id, today) }
+      return if closed.empty?
+      day = today.strftime("%-d %b %Y")
+      at = Branch.where(id: closed).order(:created_at).pluck(:name).to_sentence.presence || "the branch of the entry"
+      if closed == [ branch.id ]
+        raise Api::Errors::Conflict.new("day.locked", "#{day} is closed at #{at}, and a reversal is dated today. A manager must reopen the day first, or reverse it on the next open day.")
+      end
+      raise Api::Errors::Conflict.new("day.locked", "#{day} is closed at #{at}. A reversal is dated today, and it also goes into the books of the branch where #{adjustment.label} was entered. " \
+                                                    "A manager must reopen the day at #{at} first, or reverse it on the next open day.")
     end
 
     def open_opening(customer)

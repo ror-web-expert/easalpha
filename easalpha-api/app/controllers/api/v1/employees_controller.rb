@@ -61,19 +61,40 @@ module Api
 
       # Salary components
       def components = render(json: { data: SalaryComponent.active.order(:kind, :name).map { |c| c.slice(:id, :name, :kind, :default_amount_minor, :is_percent, :percent) } })
-      def create_component = render(json: SalaryComponent.create!(params.permit(:name, :kind, :default_amount_minor, :is_percent, :percent)).slice(:id, :name, :kind, :default_amount_minor, :is_percent, :percent), status: :created)
+      # 29 Dec 2026 review: the panel sent default_amount_minor: null with a Percent component, the insert failed on the
+      # column (it cannot be empty) and no percent component could be added. An empty value takes the column's default.
+      def create_component
+        c = SalaryComponent.create!(storable(SalaryComponent, params.permit(:name, :kind, :default_amount_minor, :is_percent, :percent)))
+        render json: c.slice(:id, :name, :kind, :default_amount_minor, :is_percent, :percent), status: :created
+      end
+
+      # Removing a component takes it off every employee's pay from the next run on: the run and the employee's own
+      # list read only components still on the list (EmployeeSalaryComponent#live?). Generated payslips keep it.
       def destroy_component
         SalaryComponent.active.find(params[:id]).update!(archived_at: Time.current)
         head :no_content
       end
 
-      # Attendance rules: default (no employee) and per employee
-      def rules = render(json: { data: AttendanceRule.order(Arel.sql("employee_id NULLS FIRST")).map { |r| PayrollSerializers.rule(r) } })
+      # Attendance rules: the Defaults (no employee) first, then each employee's own.
+      # Until a business saves its Defaults, payroll runs on the rule a new row holds (Employee#rule): a day without a
+      # scan is absent, Sunday is off, the checkout gap is 5 minutes. 29 Dec 2026 review: nothing was served for it,
+      # so the Defaults tab showed blanks of its own (a no-scan day not absent, no weekly off, gap 0) and the owner
+      # could not see what the first run would charge. That rule is served with no id, which says it is not saved yet.
+      def rules
+        rows = AttendanceRule.order(Arel.sql("employee_id NULLS FIRST")).to_a
+        rows.unshift(AttendanceRule.new) unless rows.first&.defaults?
+        render json: { data: rows.map { |r| PayrollSerializers.rule(r) } }
+      end
+
+      # A blank shift time keeps the saved one, or 10:00 to 22:00 on a new rule (29 Dec 2026 review: the form posted
+      # null for a blank field, both columns must hold a time, and the save failed with no rules saved at all).
       def upsert_rule
         r = AttendanceRule.find_or_initialize_by(employee_id: params[:employee_id].presence)
-        r.update!(params.permit(:shift_start, :shift_end, :grace_minutes, :late_fine_minor, :late_fine_after_minutes, :absent_rule, :fixed_divisor, :require_fingerprint_to_close_shift, :rules_enabled,
-                                :late_after_minutes, :half_day_after_minutes, :absent_after_minutes, :overtime_enabled, :overtime_rate_minor_per_hour, :no_scan_counts_absent, :free_lates, :free_half_days, :free_absents,
-                                :late_penalty, :half_day_penalty, :absent_penalty, :half_day_fine_minor, :absent_fine_minor, :fine_cap_minor, :checkout_gap_minutes, working_days: []))
+        # An older client names the late threshold grace_minutes; the rule that counts is late_after_minutes.
+        params[:late_after_minutes] = params[:grace_minutes] if params.key?(:grace_minutes) && !params.key?(:late_after_minutes)
+        r.update!(storable(AttendanceRule, params.permit(:shift_start, :shift_end, :grace_minutes, :late_fine_minor, :late_fine_after_minutes, :absent_rule, :fixed_divisor, :require_fingerprint_to_close_shift, :rules_enabled,
+                                                         :late_after_minutes, :half_day_after_minutes, :absent_after_minutes, :overtime_enabled, :overtime_rate_minor_per_hour, :no_scan_counts_absent, :free_lates, :free_half_days, :free_absents,
+                                                         :late_penalty, :half_day_penalty, :absent_penalty, :half_day_fine_minor, :absent_fine_minor, :fine_cap_minor, :checkout_gap_minutes, working_days: [])))
         audit!("settings_change", record: r, after: PayrollSerializers.rule(r))
         render json: PayrollSerializers.rule(r)
       end
@@ -113,6 +134,10 @@ module Api
       end
 
       def employee_params = params.permit(:name, :phone, :cnic, :designation, :department_id, :branch_id, :membership_id, :base_salary_minor, :pay_frequency, :joined_on, :left_on, :fingerprint_enrolled, :shares_tips, :notes, :whatsapp_notify)
+
+      # The attributes without an empty value for a column that cannot be empty: the stored value stays (the column's
+      # default on a new row) instead of the save failing in the database with a server error.
+      def storable(model, attrs) = attrs.to_h.reject { |k, v| (v.nil? || v == "") && model.columns_hash[k]&.null == false }
 
       def set_components!(emp, comps)
         emp.employee_salary_components.destroy_all

@@ -2,13 +2,22 @@ module Api
   module V1
     # Stock reports and the ledger. Settings live on /inventory_settings.
     class StockController < BaseController
+      include StockBranchGuard # a section_id is taken only from a branch the member works at
       before_action :authenticate!
       before_action -> { require_permission!("stock.view", "stock.actions", "stock.count", "reports.view_all") }
+      before_action :section_branch_guard!
       before_action :read_only_guard!, only: %i[reset rebuild_balances retry_deduction safety_net_run]
 
+      # The stock of the branch being viewed: its own sections, as the section cards beside it (valuation), the
+      # Valuation report and the dashboard read it. 29 Dec 2026 review (inventory-screens-3, stock-server-8): an item's
+      # levels were added up over every branch here, on Items, on the item page and in Demand, so one branch's page
+      # showed the other branch's stock as its own and an item low at this branch was not flagged. All four now read
+      # the branch being viewed, which also means a member limited to some branches reads no other branch's levels
+      # (left open under stock-server-4). The items export and Purchasing's suggestions and forecast still read one
+      # total per item for the whole business.
       def levels
         as_of = params[:as_of].present? ? Date.parse(params[:as_of]) : nil
-        render json: Reports::Stock.levels(section_id: params[:section_id], q: params[:q], low_only: params[:low] == "true", as_of: as_of)
+        render json: Reports::Stock.levels(branch: current_branch, section_id: params[:section_id], q: params[:q], low_only: params[:low] == "true", as_of: as_of)
       end
 
       def valuation
@@ -126,7 +135,10 @@ module Api
       # GET /stock/ledger?kind=&section_id=&item_id=&from=&to=&ref_id=
       def ledger
         scope = StockLedgerEntry.includes(:stock_section, stock_item: :base_unit).order(occurred_at: :desc, created_at: :desc)
-        scope = scope.where(branch_id: current_branch.id) unless params[:all_branches] == "true"
+        # all_branches=true means every branch the member works at (29 Dec 2026 review: it meant every branch of the
+        # business, also for a member limited to one).
+        every = params[:all_branches] == "true"
+        scope = scope.where(branch_id: every ? current_membership.branch_ids : current_branch.id) unless every && current_membership.all_branches
         { kind: :kind, section_id: :stock_section_id, item_id: :stock_item_id, ref_id: :ref_id }.each { |p, col| scope = scope.where(col => params[p]) if params[p].present? }
         scope = scope.where(business_day: Date.parse(params[:from])..) if params[:from].present?
         scope = scope.where(business_day: ..Date.parse(params[:to])) if params[:to].present?

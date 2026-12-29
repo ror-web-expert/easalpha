@@ -1,6 +1,8 @@
 module Api
   module V1
     class PaymentsController < BaseController
+      include OrderBranchGuard # money is taken and given back only on an order of a branch the member works at
+
       before_action :authenticate!
       before_action :read_only_guard!
 
@@ -10,8 +12,9 @@ module Api
         # till's dialog names it (final round, item 13); without one the answer is approval.required naming it.
         require_permission!("payments.take", "orders.create")
         approver = require_approval!("payments.take")
-        order = Order.includes(items: :modifiers).find(params[:id])
-        result = Payments::Processor.new(order, actor: current_membership, device: current_device, shift: current_shift).call(payments: payments_param, tip_minor: params[:tip_minor].to_i)
+        order = find_order!(params[:id], Order.includes(items: :modifiers))
+        result = Payments::Processor.new(order, actor: current_membership, device: current_device, shift: current_shift)
+                                    .call(payments: payments_param, tip_minor: params[:tip_minor].to_i, approvals: discount_approvals(order))
         if approver != current_membership && result.payments.any?(&:previously_new_record?)
           audit!("approve", record: order, approved_by: approver.user, after: { payments_take: true, payment_ids: result.payments.map(&:id) })
         end
@@ -23,7 +26,7 @@ module Api
       # refund of a split order credits; left out, the order's customer)
       def refund
         require_permission!("orders.create", "orders.refund")
-        order = Order.find(params[:id])
+        order = find_order!(params[:id])
         approver = require_approval!("orders.refund")
         refund = Payments::Refunder.call(order, amount_minor: params.require(:amount_minor).to_i, method_code: params.require(:method_code), reason: params.require(:reason),
                                          actor: current_membership, approver: approver == current_membership ? nil : approver, device: current_device, shift: current_shift, id: params[:refund_id].presence,
@@ -42,6 +45,20 @@ module Api
       end
 
       private
+
+      # The manager whose PIN came with the payment, when the order's manual discounts are above the limit with nobody
+      # behind them and the money is taken only with discounts.above_limit (Orders::DiscountLimit.settle!, 29 Dec 2026
+      # check). Looked up only for such an order: a PIN that approves the payment alone (a waiter's) is never counted
+      # as a wrong PIN. Empty, the processor answers approval.required naming the permission, and the till asks.
+      def discount_approvals(order)
+        code = Orders::DiscountLimit::ABOVE
+        return {} if params[:approver_pin].blank? || !Orders::DiscountLimit.pin_needed?(order, current_membership)
+        codes = approval_codes
+        return {} unless codes.nil? || codes.include?(code)
+        approver = Auth::PinApproval.find_approver(pin: params[:approver_pin], permission: code, exclude_membership: current_membership)
+        log_legacy_approval("approves #{code}") if approver && codes.nil?
+        approver ? { code => approver } : {}
+      end
 
       def payments_param
         raw = params[:payments]

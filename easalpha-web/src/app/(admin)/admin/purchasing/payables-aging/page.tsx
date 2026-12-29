@@ -11,9 +11,13 @@ import { Cards, FilterBar, PageHeader } from "@/components/admin/page";
 import { EmptyRow, Input, Loading, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 
 export default function PurchasingPage() {
-  const [asOf, setAsOf] = useState(isoDay());
+  // The day the user chose; none until they choose one. With none the API answers for today at the branch. 29 Dec 2026
+  // review: the page always sent the browser's date, and the aging shows a past day as it stood then, so a browser
+  // whose date is behind the branch's day (an owner abroad) got yesterday: a receipt posted today read "Nothing owed"
+  // under a card saying it was owed. The date field shows the day the API answered for.
+  const [asOf, setAsOf] = useState("");
   const summary = useQuery({ queryKey: ["purchasing_summary"], queryFn: () => api<PurchasingSummary>("/purchasing/summary") });
-  const aging = useQuery({ queryKey: ["purchasing_aging", asOf], queryFn: () => api<SupplierAgingReport>("/purchasing/aging", { query: { as_of: asOf } }) });
+  const aging = useQuery({ queryKey: ["purchasing_aging", asOf], queryFn: () => api<SupplierAgingReport>("/purchasing/aging", { query: { as_of: asOf || undefined } }) });
   const s = summary.data;
   const a = aging.data;
   const overdue = a ? a.totals["31_60"] + a.totals["61_90"] + a.totals.over_90 : 0;
@@ -28,7 +32,7 @@ export default function PurchasingPage() {
       </Cards>
       <FilterBar>
         <span className="text-sm text-fg-secondary">Aging as of</span>
-        <Input type="date" className="w-auto" value={asOf} onChange={(e) => setAsOf(e.target.value)} aria-label="As of" />
+        <Input type="date" className="w-auto" value={asOf || a?.as_of || isoDay()} onChange={(e) => setAsOf(e.target.value)} aria-label="As of" />
       </FilterBar>
       {aging.isLoading ? <Loading /> : (
         <Table>

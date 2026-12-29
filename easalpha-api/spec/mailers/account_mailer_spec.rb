@@ -14,7 +14,8 @@ RSpec.describe AccountMailer do
     inv = Tenancy::Context.with(owner.business) do
       StaffInvitation.create!(role: Role.find_by!(system_key: "accountant"), name: "Nida", email: "nida@example.com", staff_type: "admin", expires_at: 14.days.from_now)
     end
-    mail = described_class.invitation(inv)
+    # Plain values since 29 Dec 2026: the job worker could not load the invitation (spec/jobs/staff_invitation_mail_spec.rb).
+    mail = described_class.invitation(email: inv.email, name: inv.name, business_name: "Invite Cafe", role_name: "Accountant", url: inv.url)
     expect(mail.to).to eq([ "nida@example.com" ])
     expect(mail.subject).to include("Invite Cafe")
     expect(mail.text_part.body.to_s).to include("Accountant", "/invite/#{inv.token}", "14 days")

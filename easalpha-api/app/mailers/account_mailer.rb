@@ -16,12 +16,15 @@ class AccountMailer < ApplicationMailer
     mail(to: email, subject: SUBJECTS.fetch(purpose))
   end
 
-  def invitation(invitation)
-    @invitation = invitation
-    @business = invitation.business
-    @role = invitation.role.name
-    @url = invitation.url
+  # Plain values, never the invitation itself: the mail is built in the job worker, which has no business set, so it
+  # can load neither the invitation nor its role (29 Dec 2026 review: no invitation mail was ever delivered on the
+  # live server). StaffInvitation#deliver! reads them while the business is set.
+  def invitation(email:, name:, business_name:, role_name:, url:)
+    @name = name
+    @business_name = business_name
+    @role = role_name
+    @url = url
     @days = StaffInvitation::TTL.in_days.to_i
-    mail(to: invitation.email, subject: "#{@business.name} invited you to EasAlpha")
+    mail(to: email, subject: "#{business_name} invited you to EasAlpha")
   end
 end

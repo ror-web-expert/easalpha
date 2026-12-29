@@ -8,6 +8,7 @@ import { api, errorMessage } from "@/lib/api";
 import type { GoodsReceipt, Page, PurchaseReturn, ReturnSettlement, StockItem } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
+import { formatBaseQty } from "@/lib/units";
 import { PageHeader } from "@/components/admin/page";
 import { useSections, useUnits } from "@/components/admin/stock";
 import { newPurchaseLine, PurchaseLineEditor, purchaseLinesToInput, purchaseLinesTotal, SupplierSelect, usePaymentMethods, type PurchaseLine } from "@/components/admin/purchasing";
@@ -95,6 +96,8 @@ function NewReturn() {
         <Card className="lg:col-span-2">
           <CardHeader><CardTitle>Lines</CardTitle>{receipt.data ? <span className="text-xs text-fg-muted">Lines with no quantity are left out</span> : null}</CardHeader>
           <CardBody>
+            {/* The API refuses more than the receipt brought in, less what was already returned: say so before the user types. */}
+            {receiptId && receipt.data?.returnable?.length ? <p className="mb-3 text-xs text-fg-muted">Can still go back on {receipt.data.label}: {receipt.data.returnable.map((r) => `${r.item_name} ${formatBaseQty(r.left_base_qty, r.base_unit_code)}`).join(" · ")}. More than that, or an item that was not on the receipt, is refused.</p> : null}
             {receiptId && receipt.isLoading ? <Loading label="Loading receipt" /> : <PurchaseLineEditor lines={lines} onChange={setLines} units={units.data} />}
           </CardBody>
         </Card>

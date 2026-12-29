@@ -13,12 +13,19 @@ module Reports
 
     # SPEC Stock in Hand: quantity per item and section. With as_of the quantities are rebuilt from the ledger up to
     # that business day (at today's average cost); last_change is the newest ledger entry per item, one grouped query.
-    def levels(section_id: nil, q: nil, low_only: false, as_of: nil)
+    #
+    # branch: the branch being viewed. A stock item is shared by every branch, its stock is not. 29 Dec 2026 review
+    # (inventory-screens-3, stock-server-8): every branch's levels of an item were added up, so with 10 buns here and
+    # 90 at another branch the page said 100, worth ten times its own section cards, listed a section it could not
+    # name, and did not flag the bun as below its minimum of 20. Without a branch the whole business is read.
+    def levels(branch: nil, section_id: nil, q: nil, low_only: false, as_of: nil)
       items = StockItem.active.includes(:base_unit).order(:name)
       items = items.where("stock_items.name ILIKE :q OR stock_items.sku ILIKE :q OR stock_items.category ILIKE :q", q: ApplicationRecord.contains_pattern(q)) if q.present?
       ids = items.map(&:id)
-      by_item = levels_by_item(ids, section_id: section_id, as_of: as_of)
-      last_change = StockLedgerEntry.where(stock_item_id: ids).group(:stock_item_id).maximum(:occurred_at)
+      by_item = levels_by_item(ids, branch: branch, section_id: section_id, as_of: as_of)
+      changes = StockLedgerEntry.where(stock_item_id: ids)
+      changes = changes.where(stock_section_id: branch_sections(branch)) if branch
+      last_change = changes.group(:stock_item_id).maximum(:occurred_at)
       rows = items.map do |i|
         ls = by_item[i.id] || []
         qty = ls.sum { |l| l[:quantity] }
@@ -32,13 +39,15 @@ module Reports
     end
 
     # { item_id => [{ section_id:, quantity: }] } from the cached levels, or from the ledger up to a business day.
-    def levels_by_item(ids, section_id: nil, as_of: nil)
+    # With a branch, only what stands in that branch's sections.
+    def levels_by_item(ids, branch: nil, section_id: nil, as_of: nil)
       if as_of
         entries = StockLedgerEntry.where(stock_item_id: ids).where("business_day <= ?", as_of)
+        entries = entries.where(stock_section_id: branch_sections(branch)) if branch
         entries = entries.where(stock_section_id: section_id) if section_id.present?
         entries.group(:stock_item_id, :stock_section_id).sum(:quantity).each_with_object(Hash.new { |h, k| h[k] = [] }) { |((item_id, sec_id), qty), h| h[item_id] << { section_id: sec_id, quantity: qty } }
       else
-        levels = StockLevel.where(stock_item_id: ids)
+        levels = (branch ? branch_levels(branch) : StockLevel).where(stock_item_id: ids)
         levels = levels.where(stock_section_id: section_id) if section_id.present?
         levels.group_by(&:stock_item_id).transform_values { |ls| ls.map { |l| { section_id: l.stock_section_id, quantity: l.quantity } } }
       end
@@ -46,6 +55,9 @@ module Reports
 
     # One branch's levels (its sections), for the branch views.
     def branch_levels(branch) = StockLevel.joins(:stock_section).where(stock_sections: { branch_id: branch.id })
+
+    # The ids of a branch's sections, archived ones too (their rows are history of that branch), as a subquery.
+    def branch_sections(branch) = StockSection.where(branch_id: branch.id).select(:id)
 
     # Items below their minimum in one branch's own stock (its sections), by the one rule of the stock lists and
     # StockItem#below_minimum?: strictly less than the minimum. The dashboard's stock card and the low-stock pill.

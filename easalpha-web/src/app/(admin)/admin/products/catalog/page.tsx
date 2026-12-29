@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArchiveRestore, BookOpen, Download, FileJson, FileText, Hash, LayoutGrid, List, Move, Package, Plus, SlidersHorizontal, Star, Trash2, TrendingUp } from "lucide-react";
@@ -13,7 +13,7 @@ import { useAction, useList, useRemove, useSave } from "@/components/admin/crud"
 import { exportTablePdf } from "@/lib/pdf";
 import { DisplaySettingsDialog, ImportMenuDialog, ProductCodesDialog, downloadMenu, useDisplaySettings } from "@/components/admin/catalog-dialogs";
 import { DragHandle, SortableList, SortableRow } from "@/components/admin/catalog-sortable";
-import { discountLabel } from "@/components/admin/catalog-helpers";
+import { bySavedOrder, discountLabel } from "@/components/admin/catalog-helpers";
 import { marginLabel, marginTone, type CatalogView } from "@/components/admin/catalog-grid-helpers";
 import { CategoryBanner, CategoryChips, ProductGrid, TileImage } from "@/components/admin/catalog-grid";
 import { ProductAnalysisDialog } from "@/components/admin/product-analysis";
@@ -135,7 +135,7 @@ export default function ProductsPage() {
       </FilterBar>
       {grid && current ? <CategoryBanner category={current} /> : null}
       {arrange ? (
-        cat ? <ArrangeList categoryId={cat} includeInactive={inactive} showImages={display.data.images} /> : <EmptyState icon={Move} title="Pick a category" hint="Products are arranged inside their category, the same order the till and the website show." />
+        cat ? <ArrangeList key={`${cat}:${inactive}`} categoryId={cat} includeInactive={inactive} showImages={display.data.images} /> : <EmptyState icon={Move} title="Pick a category" hint="Products are arranged inside their category, the same order the till and the website show." />
       ) : list.isLoading ? <Loading /> : grid ? (
         <ProductGrid rows={list.rows} catName={catName} showPrices={display.data.show_prices} onFav={toggleFav} onAnalyse={setAnalyse} onRemove={setDel} onRestore={(p) => restore.mutate(p.id)}
           empty={startHere ?? (archived ? <EmptyState icon={ArchiveRestore} title="No archived products" hint="Products you archive wait here; Restore puts one back on the till and the website." /> : undefined)} />
@@ -199,11 +199,19 @@ function Thumb({ src, name }: { src: string | null; name: string }) {
 
 /** SPEC Arrange mode for products: every product of one category, drag-and-drop, saved with POST /products/reorder on drop. */
 function ArrangeList({ categoryId, includeInactive, showImages }: { categoryId: string; includeInactive: boolean; showImages: boolean }) {
-  const all = useQuery({ queryKey: ["products", "arrange", categoryId, includeInactive], queryFn: () => api<Page<Product>>("/products", { query: { category_id: categoryId, include_inactive: includeInactive ? "true" : "", limit: 200 } }), select: (r) => r.data });
+  // GET /products comes newest first whatever order is saved, so the list is put in the saved order here, the one the
+  // till shows. 29 Dec 2026 review: it was shown as it came, so the screen opened in the reverse of the till's order
+  // and each drop saved creation order with one move, undoing the drop before it.
+  const all = useQuery({ queryKey: ["products", "arrange", categoryId, includeInactive], queryFn: () => api<Page<Product>>("/products", { query: { category_id: categoryId, include_inactive: includeInactive ? "true" : "", limit: 200 } }), select: (r) => bySavedOrder(r.data) });
   const reorder = useAction<string[]>(["products"], (ids) => api("/products/reorder", { method: "POST", body: { ids } }), "Order saved");
   const [ordered, setOrdered] = useState<Product[] | null>(null);
   const rows = ordered ?? all.data ?? [];
-  const onDrop = (next: Product[]) => { setOrdered(next); reorder.mutate(next.map((p) => p.id), { onSettled: () => setOrdered(null) }); };
+  // A dropped order stays on screen until the saved list has come back; a save that fails goes back to the saved order
+  // at once. Dropped as soon as the save answered, the list showed the order from before the drop until the refetch
+  // landed, and a drag begun in that moment sent the old order with one move.
+  const landed = all.dataUpdatedAt;
+  useEffect(() => { if (!reorder.isPending) setOrdered(null); }, [landed]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onDrop = (next: Product[]) => { setOrdered(next); reorder.mutate(next.map((p) => p.id), { onError: () => setOrdered(null) }); };
   if (all.isLoading) return <Loading />;
   return (
     <Table>

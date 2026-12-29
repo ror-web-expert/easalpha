@@ -24,7 +24,8 @@ module Api
       def revoke_sessions
         require_permission!("staff.manage")
         read_only_guard!
-        m = Membership.find(params[:id])
+        m = Membership.includes(:user, :role).find(params[:id])
+        guard_member!(m) # a manager signed the owner out of every device (29 Dec 2026 check)
         tokens = RefreshToken.where(membership_id: m.id).valid.to_a
         tokens.each(&:revoke!)
         audit!("logout", record: m, after: { revoked_by: current_user.id, sessions: tokens.size, all_devices: true })
@@ -35,7 +36,8 @@ module Api
       def rider_summary
         require_permission!("RIDERS", "RIDER_VIEW", "DUMMY_RIDER_VIEW", "orders.create", "reports.view_all", "cash.in_out", "shifts.any", "staff.manage")
         from, to = range
-        scope = Rider.active
+        # A rider switched off (not deleted) still counts: the cash they hold is the company's (29 Dec 2026 review).
+        scope = Rider.where(archived_at: nil)
         scope = scope.where("branch_id = ? OR branch_id IS NULL", current_branch.id) unless params[:all_branches] == "true"
         render json: People::RiderSummary.call(from: from, to: to, rider_ids: scope.pluck(:id))
       end

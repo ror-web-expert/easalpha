@@ -3,7 +3,7 @@
 // Rejected records move to the Needs attention list; accepted or duplicate records are dropped from the queue.
 import { api, ApiError } from "@/lib/api";
 import { approvalAsk, mergeAsk, type ApprovalAsk } from "@/lib/approval-codes";
-import { db, type AttentionItem, type QueueItem } from "@/lib/db";
+import { db, kvGet, kvSet, type AttentionItem, type QueueItem } from "@/lib/db";
 import { useSyncStore } from "@/store/sync";
 import { useCatalogStore } from "@/store/catalog";
 import { useDeviceStore } from "@/store/device";
@@ -37,7 +37,12 @@ export function reachability(input: { navigatorOnline: boolean; lastFailureAt: n
 }
 
 export function noteNetworkFailure() { lastFailureAt = Date.now(); }
-export function noteReachable() { lastSuccessAt = Date.now(); }
+/** The server answered. After a network failure that also ends the queue's waits (releaseWaits), so it goes on at once. */
+export function noteReachable() {
+  const wasDown = lastFailureAt > lastSuccessAt;
+  lastSuccessAt = Date.now();
+  if (wasDown) void releaseWaits().then((n) => { if (n) schedule(0); });
+}
 
 function currentReachability(): Reachability {
   return reachability({ navigatorOnline: typeof navigator === "undefined" ? true : navigator.onLine, lastFailureAt, lastSuccessAt, now: Date.now() });
@@ -208,33 +213,91 @@ export function parentOrderId(item: Pick<QueueItem, "type" | "id" | "payload">):
 const byCreated = (a: QueueItem, b: QueueItem) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0);
 
 /**
- * Which pending rows go in this push, in the order the server must see them: an order before anything about it (the
- * server works through a batch in array order). A payment, void, refund or update whose order is queued but not in this
- * batch (in backoff, or in flight) is held for a later one; one whose order was rejected is blocked, for the Attention
- * page. Dependents only ride along once every leading row fits, so a cut-off batch never carries a child without its parent.
- * A queued update of the order leads its payment, void or refund the same way (queuedUpdateIds): the server prices the
- * payment against the lines the update brings.
+ * After this many pushes that the server itself answered with an error (not a network failure), a waiting row stops
+ * holding back the records made after it: one record the server cannot take must not strand every sale behind it.
+ */
+export const STUCK_AFTER = 5;
+const stuck = (i: QueueItem) => (i.server_errors ?? 0) >= STUCK_AFTER;
+
+/**
+ * What a failed push says about the rows it carried (29 Dec 2026 check).
+ * - "down": nobody answered, or what stands in front of the server answered for it: the gateway's 502, 503, 504 and
+ *   520 to 530 while the server restarts on a deploy. That is a failed connection, not the record's fault. Counted on
+ *   the row, five of them in a minute made the shift's sale "stuck": it stopped holding back the rows behind it, and
+ *   the shift close went ahead of it again.
+ * - "record": the application itself refused the push (400 to 500). Counted on each row (server_errors).
+ * - "wait": an answer about the session or the pace (401, 408, 429) or anything else: counted against nobody; the
+ *   rows wait their backoff and keep their place.
+ */
+export function pushFailure(e: unknown): "down" | "record" | "wait" {
+  if (!(e instanceof ApiError)) return "record"; // the till itself could not build or read the push: as before
+  const s = e.status;
+  if (e.isNetwork || s === 502 || s === 503 || s === 504 || (s >= 520 && s <= 530)) return "down";
+  return s >= 400 && s <= 500 && s !== 401 && s !== 408 && s !== 429 ? "record" : "wait";
+}
+
+/**
+ * Which pending rows go in this push, in the order the server must see them (it works through a batch in array order).
+ *
+ * In the order they were made (docs/ARCHITECTURE.md 11). 29 Dec 2026 review (sync-offline-till-4): a row whose push
+ * had failed waited in its own backoff, up to five minutes, while the rows made after it went ahead, so a shift close
+ * reached the server before the shift's sale, the Z report left the sale out and its cash was booked outside the
+ * drawer. Nothing made after a row that is still waiting is sent now (it is held), unless the server has refused that
+ * row with an error STUCK_AFTER times.
+ *
+ * An order goes before anything about it, whatever their timestamps, and a queued update of the order leads its
+ * payment, void or refund the same way (queuedUpdateIds): the server prices the payment against the lines the update
+ * brings. Such a record takes its order's (or update's) place in time when that is later than its own, so a record
+ * made after both still follows both. A payment, void, refund or update whose order is queued but not in this batch
+ * (waiting, or in flight) is held for a later one; one whose order was rejected is blocked, for the Attention page.
+ * A cut-off batch never carries a child without its parent: the parent is always ahead of it in the list.
+ *
+ * A row the server answered with an error goes alone the next time, so the record it cannot take is found and the
+ * others in its batch get through.
  */
 export function planBatch(pending: QueueItem[], opts: { now: number; queuedOrderIds: Set<string>; rejectedOrderIds: Set<string>; queuedUpdateIds?: Set<string>; limit?: number }): { send: QueueItem[]; held: QueueItem[]; blocked: QueueItem[] } {
-  const due = pending.filter((i) => i.next_at <= opts.now).sort(byCreated);
-  const dueOrders = new Set(due.filter((i) => i.type === "order").map((i) => i.id));
-  const dueUpdates = new Set(due.filter((i) => i.type === "order_update").map((i) => i.id));
+  const sorted = [...pending].sort(byCreated);
+  const waiting = sorted.findIndex((i) => i.next_at > opts.now && !stuck(i));
+  const due = (waiting < 0 ? sorted : sorted.slice(0, waiting)).filter((i) => i.next_at <= opts.now);
+  const dueRows = new Map(due.filter((i) => i.type === "order" || i.type === "order_update").map((i) => [i.id, i]));
   const heads: QueueItem[] = [];
   const tail: QueueItem[] = [];
-  const held: QueueItem[] = [];
+  // Due, but made after a row that is still waiting: they follow it.
+  const held: QueueItem[] = waiting < 0 ? [] : sorted.slice(waiting + 1).filter((i) => i.next_at <= opts.now);
   const blocked: QueueItem[] = [];
   for (const i of due) {
     const parent = parentOrderId(i);
     if (!parent) { heads.push(i); continue; }
     if (opts.rejectedOrderIds.has(parent)) { blocked.push(i); continue; }
     const behindUpdate = i.type !== "order_update";
-    if (dueOrders.has(parent) || (behindUpdate && dueUpdates.has(parent))) { tail.push(i); continue; }
+    const lead = dueRows.get(parent);
+    if (lead && lead !== i && (lead.type === "order" || behindUpdate)) { tail.push(i); continue; }
     if (opts.queuedOrderIds.has(parent) || (behindUpdate && opts.queuedUpdateIds?.has(parent))) { held.push(i); continue; }
     heads.push(i); // the order is already on the server
   }
-  const limit = opts.limit ?? 200;
-  const send = heads.length >= limit ? heads.slice(0, limit) : [...heads, ...tail].slice(0, limit);
-  return { send, held, blocked };
+  const at = (i: QueueItem) => { const lead = dueRows.get(parentOrderId(i) ?? ""); return lead && lead.created_at > i.created_at ? lead.created_at : i.created_at; };
+  const ordered = [...heads.map((i) => ({ i, at: i.created_at, rank: 0 })), ...tail.map((i) => ({ i, at: at(i), rank: 1 }))]
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.rank - b.rank)).map((x) => x.i);
+  const limit = opts.limit ?? (ordered[0]?.server_errors ? 1 : 200);
+  return { send: ordered.slice(0, limit), held, blocked };
+}
+
+/**
+ * Ends the wait of every row that is waiting on a network failure; returns how many. A row kept its backoff after the
+ * connection was back (up to five minutes), and what was made meanwhile went to the server ahead of it
+ * (sync-offline-till-4). Called when the browser comes online, when the server answers after a failure, and after a
+ * push that went through. A row the server answered with an error keeps its wait: a connection does not mend that.
+ */
+export async function releaseWaits(): Promise<number> {
+  try {
+    return await db.transaction("rw", db.queue, async () => {
+      const waiting = ((await db.queue.toArray()) as QueueItem[]).filter((i) => i.status === "pending" && i.next_at > 0 && !i.server_errors);
+      if (waiting.length) await db.queue.bulkPut(waiting.map((i) => ({ ...i, next_at: 0 })));
+      return waiting.length;
+    });
+  } catch {
+    return 0;
+  }
 }
 
 // Manager PINs for a "Try again" from the Attention page, with the permissions the dialog showed the manager, kept in
@@ -304,10 +367,15 @@ export async function processQueue(): Promise<void> {
         store.set({ status: "online" });
         return;
       }
-      if (err?.isNetwork) noteNetworkFailure();
-      await putBack(items, now, (i) => ({ attempts: i.attempts + 1, next_at: Date.now() + backoff(i.attempts + 1), last_error: err?.message ?? "Sync failed" }));
-      store.set({ status: err?.isNetwork ? "offline" : "online", lastError: err?.message ?? "Sync failed" });
-      if (!err?.isNetwork) schedule(backoff(items[0].attempts + 1));
+      const failure = pushFailure(e);
+      const down = failure === "down";
+      if (down) noteNetworkFailure();
+      // An error the application answered is counted on each row it carried (planBatch: such a row goes alone next,
+      // and after STUCK_AFTER of them no longer holds back the rows behind it). A failed connection, or the gateway
+      // answering for a server that is restarting, is not the record's fault (pushFailure).
+      await putBack(items, now, (i) => ({ attempts: i.attempts + 1, next_at: Date.now() + backoff(i.attempts + 1), last_error: err?.message ?? "Sync failed", ...(failure === "record" ? { server_errors: (i.server_errors ?? 0) + 1 } : {}) }));
+      store.set({ status: down ? "offline" : "online", lastError: err?.message ?? "Sync failed" });
+      if (!down) schedule(backoff(items[0].attempts + 1));
       return;
     } finally {
       // The PIN served this one attempt, accepted or not.
@@ -345,6 +413,8 @@ export async function processQueue(): Promise<void> {
     }
     store.set({ status: "online", lastSyncAt: res.server_time ?? new Date().toISOString(), lastError: null });
     await refreshCounts();
+    // The server is answering: rows still waiting on an earlier network failure go next, in their order.
+    await releaseWaits();
     await wake(Date.now());
   } finally {
     running = false;
@@ -412,8 +482,12 @@ async function sendChangesMadeDuringPush(row: QueueItem) {
   const placed = now.status === "placed" && sent.status !== "placed";
   const complete = !!now.complete && !sent.complete;
   if (placed || complete || JSON.stringify(updateFields(now)) !== JSON.stringify(updateFields(sent))) {
+    // The lines the cashier took off meanwhile, named: an update cancels only the lines it lists (Sync::Push).
+    const lineIds = (p: Record<string, unknown>) => (Array.isArray(p.lines) ? (p.lines as { id?: unknown }[]) : []).map((l) => l?.id).filter((id): id is string => typeof id === "string");
+    const kept = new Set(lineIds(now));
+    const removed_line_ids = [...new Set([...(Array.isArray(now.removed_line_ids) ? (now.removed_line_ids as unknown[]).filter((id): id is string => typeof id === "string") : []), ...lineIds(sent)])].filter((id) => !kept.has(id));
     await queue("order_update", row.id, {
-      ...updateFields(now), is_staff_meal: !!now.is_staff_meal, staff_meal_reason: now.is_staff_meal ? now.staff_meal_reason ?? null : null, client_seq: Date.now(),
+      ...updateFields(now), removed_line_ids, is_staff_meal: !!now.is_staff_meal, staff_meal_reason: now.is_staff_meal ? now.staff_meal_reason ?? null : null, client_seq: Date.now(),
       ...(placed ? { status: "placed" } : {}), ...(complete ? { complete: true } : {}),
     });
   }
@@ -488,17 +562,34 @@ async function unmarkRejected(type: SyncRecordType, id: string, payload: Record<
   await db.orders.put({ ...o, status, open: OPEN_STATUSES.includes(status as never) ? 1 : 0, ...clear, ...(type === "order" ? { local_only: true } : {}) });
 }
 
+/**
+ * The catalogue this till keeps was read whole since the change feed began to carry every menu change. Before 29 Dec
+ * 2026 the feed left out a modifier group whose modifiers changed, a deal whose items changed, a product whose sizes,
+ * order-type prices or modifier groups changed, and any new sort order (sync-offline-till-5): a till paired before
+ * then may still show an old price for an extra, and its cursor is past the change, so the feed will never send it.
+ * Each till reads the whole catalogue once; a larger number here makes every till do so once more.
+ */
+const CATALOG_WHOLE_KEY = "catalog_read_whole";
+const CATALOG_WHOLE = 1;
+
 /** GET /sync/changes since the stored cursor, merged into the local catalog. */
 export async function pullChanges() {
   const cs = useCatalogStore.getState();
   try {
-    if (!cs.catalog) { await cs.refresh(); return; }
+    if (!cs.catalog) { await cs.refresh(); await kvSet(CATALOG_WHOLE_KEY, CATALOG_WHOLE); return; }
     const changes = await api<SyncChanges>("/sync/changes", { auth: "pos", query: { since: cs.cursor ?? undefined } });
     await cs.applyChanges(changes);
     // The branch's staff, for the waiter picker offline.
     await useStaffStore.getState().apply(changes.staff);
     // A member deactivated since can no longer unlock this till offline with the copy of their session (K5).
     forgetStashes((changes.staff ?? []).filter((m) => !!m && typeof m === "object" && m.status !== "active").map((m) => m.id));
+    if ((await kvGet<number>(CATALOG_WHOLE_KEY)) !== CATALOG_WHOLE) {
+      await cs.refresh();
+      // The feed goes on from where the pull above ended: the refresh's own cursor is a moment later, and what
+      // changed in between that is not menu (the staff list) would be skipped.
+      if (changes.cursor) { await kvSet("sync_cursor", changes.cursor); useCatalogStore.setState({ cursor: changes.cursor }); }
+      await kvSet(CATALOG_WHOLE_KEY, CATALOG_WHOLE);
+    }
   } catch {}
 }
 
@@ -519,7 +610,7 @@ export function startSync(opts: { pull?: boolean } = {}) {
   if (!keepsTillData(useDeviceStore.getState().device?.kind)) return () => {};
   stopped = false;
   const pull = opts.pull !== false;
-  const onOnline = () => { lastFailureAt = 0; useSyncStore.getState().set({ status: "online" }); if (pull) pullChanges(); schedule(0); if (pull) void useCustomerStore.getState().downloadIfStale(); void settleResolvedAttention(); };
+  const onOnline = () => { lastFailureAt = 0; useSyncStore.getState().set({ status: "online" }); if (pull) pullChanges(); void releaseWaits().then(() => schedule(0)); if (pull) void useCustomerStore.getState().downloadIfStale(); void settleResolvedAttention(); };
   const onOffline = () => useSyncStore.getState().set({ status: "offline" });
   window.addEventListener("online", onOnline);
   window.addEventListener("offline", onOffline);

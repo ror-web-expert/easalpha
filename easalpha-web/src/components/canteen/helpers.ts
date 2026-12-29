@@ -27,10 +27,13 @@ export function nextTokenLabel(deviceCode: string, date: string, state: TokenSta
 }
 
 /** Fingerprint and card readers that act as a keyboard type the id and press Enter. Letters, digits and a few
- *  separators are kept; anything shorter than three characters is noise. */
-export function parseWedge(buffer: string): string | null {
+ *  separators are kept. Anything shorter than three characters is noise, unless `enrolled` says it is a worker's id:
+ *  biometric devices number their users 1, 2, 17, 42, and both enrol dialogs accept such an id, so a worker enrolled
+ *  with one was ignored at the kiosk with no message and no sound (29 Dec 2026 review). */
+export function parseWedge(buffer: string, enrolled?: (id: string) => boolean): string | null {
   const id = buffer.replace(/[^A-Za-z0-9:_\-./]/g, "").trim();
-  return id.length >= 3 ? id : null;
+  if (id.length >= 3) return id;
+  return id && enrolled?.(id) ? id : null;
 }
 
 type ClaimLike = Pick<MealClaim, "employee_id" | "meal_session_id" | "status"> & { plan_date?: string };

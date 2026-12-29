@@ -16,9 +16,12 @@ class Product < ApplicationRecord
   validates :discount_value, numericality: { less_than_or_equal_to: 100 }, if: -> { discount_type == "percent" }
 
   # SPEC product discount: a % of the line, or Rs per unit, taken before order-level discounts.
-  def discount_minor_for(line_subtotal_minor, quantity)
-    return 0 if discount_value.to_d <= 0
-    amount = discount_type == "percent" ? (line_subtotal_minor * discount_value / 100) : (discount_value * 100 * quantity)
+  def discount_minor_for(line_subtotal_minor, quantity) = Product.discount_minor(discount_type, discount_value, line_subtotal_minor, quantity)
+
+  # The same sum from a type and value kept elsewhere (an order line keeps the discount it was made with).
+  def self.discount_minor(type, value, line_subtotal_minor, quantity)
+    return 0 if value.to_d <= 0
+    amount = type == "percent" ? (line_subtotal_minor * value.to_d / 100) : (value.to_d * 100 * quantity)
     [ amount.round, line_subtotal_minor ].min
   end
   belongs_to :category

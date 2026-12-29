@@ -17,6 +17,7 @@ import { useSyncStore, type OpenCounts } from "@/store/sync";
 import { useCustomerStore } from "@/store/customers";
 import { rememberRecentCustomer, readRecentCustomers } from "@/lib/pos-customers";
 import { saleTime, withRegularDiscount } from "@/lib/pos-regular";
+import { heldMinor } from "@/lib/refunds";
 import { publicTaxRegistration, receiptBranding } from "@/lib/receipt-format";
 import type { HeaderPills, Order, OrderInput, PaymentInput, PaymentResult, Receipt, Shift, ZReport, CashMovement } from "@/lib/types";
 import { OPEN_STATUSES } from "@/lib/types";
@@ -66,6 +67,19 @@ async function dropSupersededUpdate(id: string) {
   if (row?.type !== "order_update" || row.status !== "pending" || row.payload.complete) return;
   await db.queue.delete(id);
   await refreshCounts();
+}
+
+/**
+ * True when the till's copy of a server order does not hold the order's lines as they are now: it knows the order
+ * only from the Orders list (an order from a waiter's tablet, the QR menu or another till comes with its totals and
+ * its count of items, no lines), or it read the lines before more were added. The totals of such a copy are the
+ * server's; its lines cannot price the order, and an edit built on them does not know what the order holds. An order
+ * the till made or has edited since (still queued, or in Attention) is the till's own and is not one of these.
+ */
+async function linesNotHeld(o: LocalOrder): Promise<boolean> {
+  if (o.local_only || (await editPending(o.id))) return false;
+  const live = o.lines.filter((l) => l.status !== "cancelled").length;
+  return o.item_count != null ? o.item_count !== live : live === 0 && o.total_minor > 0;
 }
 
 /** Which step of payOrder failed, for the message on the till: a save or a completion that fails is not a failed payment. */
@@ -173,7 +187,7 @@ export function serverToLocal(o: Order, prev?: LocalOrder | null): LocalOrder {
     id: o.id, serial: o.serial, till_serial: o.till_serial, label: o.label, status: o.status, payment_status: o.payment_status, order_type: o.order_type, table_id: o.table_id, table_code: o.table_code,
     guest_name: o.guest_name, covers: o.covers, customer_id: o.customer_id, customer_name: o.customer_name ?? prev?.customer_name ?? null, customer_phone: o.customer_phone ?? prev?.customer_phone ?? null, notes: o.notes,
     is_staff_meal: o.is_staff_meal, staff_meal_reason: (full ? o.staff_meal_reason : o.is_staff_meal ? prev?.staff_meal_reason : null) ?? null, lines, subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor,
-    tax_minor: o.tax_minor, rounding_minor: o.rounding_minor, cash_rounding_minor: o.cash_rounding_minor ?? o.rounding_minor, tip_minor: o.tip_minor, total_minor: o.total_minor, paid_minor: o.paid_minor, payments: prev?.payments ?? [], payment_method_summary: o.payment_method_summary ?? prev?.payment_method_summary ?? null, receipt_number: o.receipt_number,
+    tax_minor: o.tax_minor, rounding_minor: o.rounding_minor, cash_rounding_minor: o.cash_rounding_minor ?? o.rounding_minor, tip_minor: o.tip_minor, total_minor: o.total_minor, paid_minor: o.paid_minor, settled_refunds_minor: o.settled_refunds_minor ?? (full ? 0 : prev?.settled_refunds_minor ?? 0), payments: prev?.payments ?? [], payment_method_summary: o.payment_method_summary ?? prev?.payment_method_summary ?? null, receipt_number: o.receipt_number,
     void_reason: o.void_reason, membership_id: o.taken_by_membership_id, cashier_name: o.cashier_name ?? prev?.cashier_name ?? null, business_day: o.business_day, client_created_at: o.client_created_at ?? o.created_at,
     // The waiter as the server has it; an older server (no key) leaves the till's own.
     waiter_id: "waiter_membership_id" in o ? o.waiter_membership_id ?? null : prev?.waiter_id ?? null, waiter_name: "waiter_membership_id" in o ? o.waiter_name ?? null : prev?.waiter_name ?? null,
@@ -242,7 +256,13 @@ export function localToCart(o: LocalOrder): Cart {
     // As reopenFields reads the server's order: the till's copy opens reopened too (L3, 7 Nov 2026).
     reopened: !!o.reopened_at && OPEN_STATUSES.includes(o.status as never), reopen_count: o.reopen_count ?? 0, payment_method_summary: o.payment_method_summary ?? null,
     regular_discount_removed_at: o.regular_discount_removed_at ?? null,
+    known_line_ids: lineIds(o.lines),
   };
+}
+
+/** The ids of an order's live lines as the server knows them: its own id for a line, or the till's id for one it added. */
+function lineIds(lines: CartLine[]): string[] {
+  return lines.filter((l) => l.status !== "cancelled").map((l) => toLineInput(l).id).filter((id): id is string => !!id);
 }
 
 /** Orders::Pricing.payment_status_for, for the till's own copy of an order. */
@@ -318,6 +338,40 @@ function orderInput(cart: Cart, place: boolean, approver_pin?: string): OrderInp
 }
 
 /**
+ * A line as a queued record carries it: the line as an online save sends it, with what the till charged for it (unit
+ * price, tax, each extra's price). docs/ARCHITECTURE.md 11: an order rung up without a connection keeps the price the
+ * till had. The till sent no prices, so the server priced the replay from the menu as it was by then, and a sale paid
+ * in full was stored part paid or with change nobody gave (29 Dec 2026 review, sync-offline-till-3). Only queued
+ * records carry them (Sync::Push, Orders::TillPrices): an online save is priced by the server, as before.
+ */
+function queuedLine(l: CartLine) {
+  return {
+    ...toLineInput(l), unit_price_minor: l.unit_price_minor, tax_rate: l.tax_rate, tax_inclusive: l.tax_inclusive,
+    modifiers: l.modifiers.length ? l.modifiers.map((m) => ({ modifier_id: m.modifier_id, quantity: m.quantity, price_minor: m.price_minor })) : undefined,
+  };
+}
+
+/**
+ * What a queued order or update says about its lines, beyond the lines themselves:
+ * - client_seq, the till's number for this version of the record. The server applies each version once; a newer
+ *   version of an order record that finds its order already there brings its lines (sync-offline-till-6).
+ * - removed_line_ids, the lines the cashier took off: `before` is every line the record or the cart held before this
+ *   save, and what is no longer on the cart was removed. The server cancels those and no other line: left to cancel
+ *   whatever the record did not carry, it cancelled the lines a waiter's tablet had added, which this till never
+ *   held (sync-offline-till-2).
+ */
+function queuedLines(cart: Cart, before: string[]): { lines: ReturnType<typeof queuedLine>[]; client_seq: number; removed_line_ids: string[] } {
+  const kept = new Set(lineIds(cart.lines));
+  return { lines: cart.lines.map(queuedLine), client_seq: Date.now(), removed_line_ids: [...new Set(before)].filter((id) => !kept.has(id)) };
+}
+
+/** The line ids a queued payload names, kept or taken off: what its next version may have removed. */
+function payloadLineIds(p: Record<string, unknown> | undefined): string[] {
+  const ids = (v: unknown) => (Array.isArray(v) ? v : []).map((x) => (typeof x === "string" ? x : (x as { id?: unknown } | null)?.id)).filter((id): id is string => typeof id === "string");
+  return [...ids(p?.lines), ...ids(p?.removed_line_ids)];
+}
+
+/**
  * A staff meal the server has not approved, saved where no manager's PIN can be checked (offline, or into an order
  * still waiting in the queue): the sync refused it as approval.required after the till had printed it as paid (QA K8).
  * A cashier without orders.staff_meal keeps a staff meal there only when the server already holds the order as one.
@@ -353,7 +407,11 @@ export async function saveOrder(cart: Cart, opts: SaveOpts = {}): Promise<{ cart
   return r;
 }
 
-async function storeOrder(cart: Cart, opts: SaveOpts, retried = false): Promise<{ cart: Cart; local: LocalOrder; offline: boolean }> {
+async function storeOrder(given: Cart, opts: SaveOpts, retried = false): Promise<{ cart: Cart; local: LocalOrder; offline: boolean }> {
+  // The order's time is when it is first stored. The cart's stamp was made with the empty cart, when the order before
+  // it finished (or at sign-in), and the server dates the order and its business day from it: the first order of the
+  // morning went on last night's day, or was refused as day.locked (29 Dec 2026 review, sync-offline-till-0).
+  const cart = given.saved ? given : { ...given, client_created_at: new Date().toISOString() };
   const place = !!opts.place;
   const { membershipId } = ctx();
   // Already queued locally and not yet accepted: just update the queued record.
@@ -362,8 +420,8 @@ async function storeOrder(cart: Cart, opts: SaveOpts, retried = false): Promise<
     if (cart.is_staff_meal && !(await db.queue.get(cart.id))?.payload.is_staff_meal) await refuseUnapprovedStaffMeal(cart);
     const local = editedCopy(cart, place || cart.status === "placed" ? "placed" : cart.status === "held" ? "held" : "draft", await db.orders.get(cart.id), true);
     await saveLocal(local);
-    if (await patchQueued(cart.id, (p) => ({ ...p, ...orderInput(cart, place), status: place || p.status === "placed" ? "placed" : "draft", place: undefined, approver_pin: undefined }))) {
-      return { cart: { ...cart, saved: true, local_only: true, status: local.status }, local, offline: true };
+    if (await patchQueued(cart.id, (p) => ({ ...p, ...orderInput(cart, place), ...queuedLines(cart, payloadLineIds(p)), status: place || p.status === "placed" ? "placed" : "draft", place: undefined, approver_pin: undefined }))) {
+      return { cart: { ...cart, saved: true, local_only: true, status: local.status, known_line_ids: lineIds(cart.lines) }, local, offline: true };
     }
     // Refused: the record is being pushed (or has just left the queue). Reporting success here dropped the lines the
     // cart added (web-till#3): once that push is over the cart is saved again, onto the record or the server's order.
@@ -373,7 +431,9 @@ async function storeOrder(cart: Cart, opts: SaveOpts, retried = false): Promise<
   // A queued order whose push was accepted since the cart was loaded is updated, never created again: POST /orders
   // answers an id it already has with that order unchanged, which dropped what the cart added.
   const onServer = cart.saved && (!cart.local_only || (await reachedServer(cart.id)));
-  if (isOnline()) {
+  // A new order belongs to the shift open on this till when the server creates it: it waits for a shift opened
+  // offline to get there first (shiftOpenWaiting). An order the server already holds is saved as always.
+  if (isOnline() && (onServer || !(await shiftOpenWaiting()))) {
     try {
       let order: Order;
       if (onServer) {
@@ -400,19 +460,24 @@ async function storeOrder(cart: Cart, opts: SaveOpts, retried = false): Promise<
   if (onServer) {
     // Exists on the server: queue an update; status changes wait for the connection. Placing places a draft or a held
     // order only: an order the kitchen has (ready, served, dispatched) keeps its status, as the server keeps it (review 3.7).
-    const local = editedCopy(cart, place && ["draft", "held"].includes(cart.status) ? "placed" : cart.status, await db.orders.get(cart.id), false);
+    const stored = await db.orders.get(cart.id);
+    const local = editedCopy(cart, place && ["draft", "held"].includes(cart.status) ? "placed" : cart.status, stored, false);
     await saveLocal(local);
+    // The lines this update may cancel: what the cart was opened with (or, for a cart from before this was kept, the
+    // till's copy) and what an update still waiting had already taken off, less what is on the cart now.
+    const waiting = (await db.queue.get(cart.id)) as { type?: string; payload?: Record<string, unknown> } | undefined;
+    const before = [...(cart.known_line_ids ?? lineIds(stored?.lines ?? [])), ...(waiting?.type === "order_update" ? payloadLineIds({ removed_line_ids: waiting.payload?.removed_line_ids }) : [])];
     // An order the till holds as placed says so in its update: the server places a draft or a held order by it when
     // the update lands (Sync::Push), as it does an order record. Left out, a server draft placed offline stayed a
     // draft there, and the kitchen never got it (review of 22 Dec 2026).
-    await enqueue({ type: "order_update", id: cart.id, membership_id: membershipId ?? undefined, payload: { order_type: cart.order_type, table_id: cart.table_id, guest_name: cart.guest_name || null, covers: cart.covers, customer_id: cart.customer?.id ?? null, notes: cart.notes || null, lines: cart.lines.map(toLineInput), client_seq: Date.now(), address_id: cart.order_type === "delivery" ? cart.address_id ?? null : null, waiter_membership_id: cart.waiter_id ?? null, ...chargeFields(cart), ...staffMealFields(cart), ...(local.status === "placed" ? { status: "placed" } : {}) } });
-    return { cart: { ...cart, saved: true, local_only: false, status: local.status }, local, offline: true };
+    await enqueue({ type: "order_update", id: cart.id, membership_id: membershipId ?? undefined, payload: { order_type: cart.order_type, table_id: cart.table_id, guest_name: cart.guest_name || null, covers: cart.covers, customer_id: cart.customer?.id ?? null, notes: cart.notes || null, ...queuedLines(cart, before), address_id: cart.order_type === "delivery" ? cart.address_id ?? null : null, waiter_membership_id: cart.waiter_id ?? null, ...chargeFields(cart), ...staffMealFields(cart), ...(local.status === "placed" ? { status: "placed" } : {}) } });
+    return { cart: { ...cart, saved: true, local_only: false, status: local.status, known_line_ids: lineIds(cart.lines) }, local, offline: true };
   }
   const till_serial = await nextTillSerial();
   const local = cartToLocal(cart, place ? "placed" : "draft", { till_serial, label: till_serial });
   await saveLocal(local);
-  await enqueue({ type: "order", id: cart.id, membership_id: membershipId ?? undefined, payload: { ...orderInput(cart, place), place: undefined, approver_pin: undefined, id: undefined, till_serial, status: place ? "placed" : "draft" } });
-  return { cart: { ...cart, saved: true, local_only: true, status: local.status, label: till_serial }, local, offline: true };
+  await enqueue({ type: "order", id: cart.id, membership_id: membershipId ?? undefined, payload: { ...orderInput(cart, place), ...queuedLines(cart, []), place: undefined, approver_pin: undefined, id: undefined, till_serial, status: place ? "placed" : "draft" } });
+  return { cart: { ...cart, saved: true, local_only: true, status: local.status, label: till_serial, known_line_ids: lineIds(cart.lines) }, local, offline: true };
 }
 
 /**
@@ -450,7 +515,11 @@ export async function payOrder(cart: Cart, payments: PaymentInput[], tip_minor =
   // was refunded): it is completed too, online only, as the sync queue completes only staff meals (QA T5).
   const settled = !staffMeal && !pays.length;
   // Wi-Fi up but nothing recent from the server: one 3 s probe decides, rather than a 60 s push and a 20 s save.
-  if (isOnline() && (!reachabilityUnknown() || (await probeHealth()))) {
+  // Money, and a new order, go to the shift open on this till when the server takes them: they wait for a shift opened
+  // offline to get there first, or are queued behind it (shiftOpenWaiting). Completing an order the server holds with
+  // nothing left to pay needs no shift.
+  const needsShift = pays.length > 0 || !cart.saved;
+  if (isOnline() && (!reachabilityUnknown() || (await probeHealth())) && !(needsShift && (await shiftOpenWaiting()))) {
     if (current.local_only) { await withTimeout(processQueue(), QUEUE_WAIT_MS); const o = await db.orders.get(current.id); if (o && !o.local_only) current = { ...current, local_only: false }; }
     if (!current.local_only) {
       try {
@@ -477,7 +546,9 @@ export async function payOrder(cart: Cart, payments: PaymentInput[], tip_minor =
           if (owed > 0) throw new TotalChangedError({ ...current, customer: cart.customer, address_text: cart.address_text, zone_name: cart.zone_name }, 0, owed);
         }
         if (staffMeal || settled) {
-          const order = await api<Order>(`/orders/${current.id}/complete`, { method: "POST", auth: "pos" }).catch((e) => { throw failedAt(e, "complete"); });
+          // A manager's PIN goes with the completion too: an order with nothing more to pay whose discounts are above
+          // the limit is completed only with one (the server answers approval.required naming discounts.above_limit).
+          const order = await api<Order>(`/orders/${current.id}/complete`, { method: "POST", auth: "pos", body: approver_pin ? { approver_pin } : undefined }).catch((e) => { throw failedAt(e, "complete"); });
           const local = await storeServerOrder(order);
           const receipt = await api<Receipt>(`/orders/${current.id}/receipt`, { auth: "pos" }).catch(() => buildLocalReceipt(local));
           return { receipt, change_minor: 0, offline: false, local, cart: { ...localToCart(local), ...reopenFields(order), customer: cart.customer, address_text: cart.address_text, zone_name: cart.zone_name } };
@@ -511,7 +582,18 @@ export async function payOrder(cart: Cart, payments: PaymentInput[], tip_minor =
   const prev = (await db.orders.get(current.id)) ?? cartToLocal(current, "placed");
   // Priced as the server will when the queue reaches it, with the order-level discount once: the lines carry the
   // product discounts when the till stored the order, and the server's figure holds them when it came from there.
-  const totals = payableTotals({ ...prev, discount_minor: orderLevelPool(prev), rounding_minor: prev.cash_rounding_minor ?? prev.rounding_minor }, { settings, tip_minor, cash });
+  const priced = payableTotals({ ...prev, discount_minor: orderLevelPool(prev), rounding_minor: prev.cash_rounding_minor ?? prev.rounding_minor }, { settings, tip_minor, cash });
+  // An order whose lines this till does not hold cannot be priced from them: Quick Pay on a waiter's order known only
+  // from the Orders list came to Rs 0, so no payment was recorded or queued, the order was marked paid at Rs 0 and the
+  // Rs 1,230 in the drawer belonged to nothing (29 Dec 2026 review, sync-offline-till-1). Its amounts are the server's
+  // own: the payment is taken against what the server will ask for, and only the money paid changes on the copy.
+  const listed = !staffMeal && (await linesNotHeld(prev));
+  const listedTotal = prev.paid_minor + serverDueForPayment(prev, { settings, tip_minor, cash });
+  const listedRounding = listedTotal - prev.total_minor - Math.max(0, tip_minor); // the cash step, and whole rupees again after a tip
+  const totals = listed
+    ? { subtotal_minor: prev.subtotal_minor, discount_minor: prev.discount_minor, service_charge_minor: prev.service_charge_minor, tax_minor: prev.tax_minor, delivery_charge_minor: prev.delivery_charge_minor ?? 0,
+        tip_minor: prev.tip_minor + Math.max(0, tip_minor), rounding_minor: prev.rounding_minor + listedRounding, cash_rounding_minor: (prev.cash_rounding_minor ?? 0) + listedRounding, total_minor: listedTotal }
+    : priced;
   let due = totals.total_minor - prev.paid_minor;
   let change = 0;
   const now = new Date().toISOString();
@@ -529,17 +611,20 @@ export async function payOrder(cart: Cart, payments: PaymentInput[], tip_minor =
   }
   const paid = prev.paid_minor + newPayments.reduce((s, p) => s + p.amount_minor, 0);
   const status = paid >= totals.total_minor ? "paid" : prev.status === "draft" || prev.status === "held" ? "placed" : prev.status;
+  // The total the till charged, sent with the payment that settles the order: the server writes it to the audit log
+  // when the total it stores is another (Sync::Push#audit_till_total, sync-offline-till-3).
+  const tillTotal = paid >= totals.total_minor && newPayments.length ? { till_total_minor: totals.total_minor } : {};
   // Its lines are the kitchen's once it is placed (its slip printed with this payment): stored unsent, the order opened
   // again from Orders printed them all once more as a new ORDER SLIP (review of 22 Dec 2026).
   const local = await saveLocal({ ...prev, lines: kitchenLines(prev.lines, status, now), ...totals, cash_rounding_minor: totals.cash_rounding_minor ?? 0, paid_minor: paid, payments: [...prev.payments, ...newPayments], status, payment_status: paid >= totals.total_minor ? "paid" : paid > 0 ? "partial" : "unpaid", receipt_number: prev.receipt_number ?? (paid >= totals.total_minor ? `${prev.till_serial ?? prev.label}` : null) });
   // Payments ride along only with an order still queued as new; a queued order_update (same id) does not carry them.
-  const merged = await patchQueued(current.id, (p) => ({ ...p, status: "placed", payments: [...((p.payments as unknown[]) ?? []), ...newPayments.map((np) => ({ id: np.id, method_code: np.method_code, amount_minor: np.amount_minor, tendered_minor: np.tendered_minor, reference: np.reference, client_created_at: np.client_created_at, customer_id: np.customer_id }))], tip_minor: ((p.tip_minor as number) ?? 0) + tip_minor, ...(staffMeal ? { complete: true } : {}) }), "order");
+  const merged = await patchQueued(current.id, (p) => ({ ...p, status: "placed", payments: [...((p.payments as unknown[]) ?? []), ...newPayments.map((np) => ({ id: np.id, method_code: np.method_code, amount_minor: np.amount_minor, tendered_minor: np.tendered_minor, reference: np.reference, client_created_at: np.client_created_at, customer_id: np.customer_id }))], tip_minor: ((p.tip_minor as number) ?? 0) + tip_minor, ...tillTotal, ...(staffMeal ? { complete: true } : {}) }), "order");
   if (!merged) {
     // The server has the order: a queued update carries `complete` for a staff meal, and each payment goes as its own
     // record. The tip rides on the first one only: Payments::Processor adds it per record (two splits doubled it).
     if (staffMeal) await patchQueued(current.id, (p) => ({ ...p, complete: true }), "order_update");
     for (const [i, np] of newPayments.entries()) {
-      await enqueue({ type: "payment", id: np.id, membership_id: membershipId ?? undefined, payload: { order_id: current.id, method_code: np.method_code, amount_minor: np.amount_minor, tendered_minor: np.tendered_minor, reference: np.reference, client_created_at: np.client_created_at, customer_id: np.customer_id, tip_minor: i === 0 ? tip_minor : 0 } });
+      await enqueue({ type: "payment", id: np.id, membership_id: membershipId ?? undefined, payload: { order_id: current.id, method_code: np.method_code, amount_minor: np.amount_minor, tendered_minor: np.tendered_minor, reference: np.reference, client_created_at: np.client_created_at, customer_id: np.customer_id, tip_minor: i === 0 ? tip_minor : 0, ...(i === newPayments.length - 1 ? tillTotal : {}) } });
     }
   }
   // Each person whose account took a part of a split bill is noted with their own share; the order itself is the host's.
@@ -579,6 +664,10 @@ export async function voidOrder(id: string, reason: string, approver_pin?: strin
     }
   }
   const prev = await db.orders.get(id);
+  // Money taken on the order is not dropped with a cancel. Online the server refuses this ("A paid order is refunded,
+  // not voided"); offline the till cancelled the order and its queued record went as a void, the Rs 500 part payment
+  // thrown away with it (29 Dec 2026 review, sync-offline-till-7). A refund needs the server, so the cancel waits.
+  if (prev && heldMinor(prev) > 0) throw new ApiError("order.paid", "This order has a payment on it. A paid order is refunded, not voided: when the till is back online, refund the payment, then cancel the order.", 409);
   if (prev) await saveLocal({ ...prev, status: "voided", void_reason: reason, open: 0 });
   const merged = await patchQueued(id, (p) => ({ ...p, status: "voided", voided: true, void_reason: reason }), "order");
   if (!merged) await enqueue({ type: "void", id: uuid(), membership_id: membershipId ?? undefined, payload: { order_id: id, reason } });
@@ -599,11 +688,12 @@ export async function refundOrder(id: string, amount_minor: number, method_code:
 /**
  * An open order paid in full (a reopened order whose total fell to what was paid, its excess refunded) closed from the
  * Orders screen: POST /orders/:id/complete, as the payment screen does (QA T5). Online only; the server answers
- * order.overpaid while an excess is still to go back. Returns the order and its receipt.
+ * order.overpaid while an excess is still to go back. Returns the order and its receipt. `approver_pin` is a manager's
+ * PIN, asked when the server answers approval.required: discounts above the limit that nobody approved yet.
  */
-export async function completeOrder(id: string): Promise<{ local: LocalOrder; receipt: Receipt }> {
+export async function completeOrder(id: string, approver_pin?: string): Promise<{ local: LocalOrder; receipt: Receipt }> {
   if (!isOnline()) throw new ApiError("offline", "Completing an order needs the internet", 0);
-  const order = await api<Order>(`/orders/${id}/complete`, { method: "POST", auth: "pos" });
+  const order = await api<Order>(`/orders/${id}/complete`, { method: "POST", auth: "pos", body: approver_pin ? { approver_pin } : undefined });
   const local = await storeServerOrder(order);
   const receipt = await api<Receipt>(`/orders/${id}/receipt`, { auth: "pos" }).catch(() => buildLocalReceipt(local));
   return { local, receipt };
@@ -643,7 +733,18 @@ export async function resumeOrder(id: string): Promise<Cart> {
     } catch (e) { if (!isNetwork(e)) throw e; }
   }
   if (!prev) throw new ApiError("not_found", "Order not found on this till", 404);
+  await refuseUnheldLines(prev);
   return localToCart(prev);
+}
+
+/**
+ * Offline, an order whose lines this till does not hold is not opened for editing. It opened as an empty order (or
+ * with the lines the till had read earlier): "Add items" then queued an update with the new line only, which the
+ * server took as every other line removed, and the till priced the order from the new line alone (29 Dec 2026 review,
+ * sync-offline-till-2). Its payment can still be taken from the Orders screen: that needs no lines (payOrder).
+ */
+async function refuseUnheldLines(o: LocalOrder) {
+  if (await linesNotHeld(o)) throw new ApiError("order.not_on_till", "This order's items are not on this till yet. Connect to the internet to open it. You can still take its payment from Orders.", 409);
 }
 
 /**
@@ -704,6 +805,7 @@ export async function loadOrderForEdit(id: string): Promise<Cart> {
     } catch (e) { if (!isNetwork(e)) throw e; }
   }
   if (!prev) throw new ApiError("not_found", "Order not available offline", 404);
+  await refuseUnheldLines(prev);
   return localToCart(prev);
 }
 
@@ -738,9 +840,10 @@ export async function completeUnpaid(cart: Cart, approver_pin?: string): Promise
   if (cart.saved && (!cart.local_only || (await reachedServer(cart.id)))) {
     const saved = await saveOrder({ ...cart, local_only: false }, { place: true, approver_pin });
     if (saved.offline) throw new ApiError("offline", "Placing an unpaid order needs the internet", 0);
-    order = await api<Order>(`/orders/${cart.id}/complete`, { method: "POST", auth: "pos" });
+    order = await api<Order>(`/orders/${cart.id}/complete`, { method: "POST", auth: "pos", body: approver_pin ? { approver_pin } : undefined });
   } else {
-    order = await api<Order>("/orders", { method: "POST", auth: "pos", body: { ...orderInput(cart, true, approver_pin), complete: true } });
+    // A new order's time is now, not when its empty cart was made (storeOrder, sync-offline-till-0).
+    order = await api<Order>("/orders", { method: "POST", auth: "pos", body: { ...orderInput(cart.saved ? cart : { ...cart, client_created_at: new Date().toISOString() }, true, approver_pin), complete: true } });
   }
   const local = await storeServerOrder(order);
   return { order, local };
@@ -830,6 +933,27 @@ export async function pruneOldOrders(days = 7) {
 }
 
 // ---- Shifts ----
+/** Records of this till still on their way to the server. */
+async function unsyncedRows(): Promise<number> {
+  try { return await db.queue.count(); } catch { return 0; }
+}
+
+/**
+ * True while a shift opened without a connection has still not reached the server, after one push of the queue to get
+ * it there. 29 Dec 2026 check (sync-offline-till-4, the mirror of the shift close): with the connection back, a sale
+ * went straight to the server while the shift's opening still waited in the queue. The server found no open shift for
+ * the till, so the order and its cash belonged to none: Rs 93 went to the company's Cash and was missing from the
+ * shift's expected cash. While this is true the sale goes the offline way: queued behind the opening, in its order.
+ */
+async function shiftOpenWaiting(): Promise<boolean> {
+  const waiting = async () => {
+    try { return ((await db.queue.toArray()) as { type?: string }[]).some((r) => r.type === "shift_open"); } catch { return false; }
+  };
+  if (!(await waiting())) return false;
+  await withTimeout(processQueue(), QUEUE_WAIT_MS);
+  return waiting();
+}
+
 export async function openShift(opening_cash_minor: number): Promise<{ shift: Shift; offline: boolean }> {
   const { membershipId, branch, device } = ctx();
   const id = uuid();
@@ -876,7 +1000,16 @@ export async function cashMovement(shift: Shift, kind: string, amount_minor: num
 
 export async function closeShift(shift: Shift, counted_cash_minor: number, count_detail: Record<string, number>, note: string, approver_pin?: string): Promise<{ shift: Shift; z: ZReport | null; offline: boolean }> {
   const { membershipId } = ctx();
+  // The shift's own sales first. A close sent straight to the server while sales of the shift were still in the queue
+  // closed it without them: the Z report left them out, the drawer read over by their cash, and when they arrived the
+  // shift was closed, so that cash was booked outside the drawer (29 Dec 2026 review, sync-offline-till-4). The queue
+  // is pushed now, and while anything is still waiting the close is queued behind it: the queue keeps its order.
+  let behindQueue = false;
   if (isOnline()) {
+    await withTimeout(processQueue(), QUEUE_WAIT_MS);
+    behindQueue = (await unsyncedRows()) > 0;
+  }
+  if (isOnline() && !behindQueue) {
     try {
       const closed = await api<Shift>(`/shifts/${shift.id}/close`, { method: "POST", auth: "pos", body: { counted_cash_minor, count_detail, note, approver_pin } });
       const z = await api<ZReport>(`/shifts/${shift.id}/z_report`, { auth: "pos" }).catch(() => null);

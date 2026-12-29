@@ -3,7 +3,9 @@
 import type { BadgeVariant } from "@/components/ui";
 import type { PoPaymentStatus, PriceHistoryRow, PriceVerdict, PurchaseOrderStatus, SupplierBalanceLabel, SupplierLedgerType, SupplierRow } from "@/lib/types";
 import type { PriceHistorySort } from "@/lib/types-purchasing";
+import { csvCell as guardedCsvCell } from "@/lib/csv";
 import { formatMoney, formatUnitPrice } from "@/lib/money";
+import { formatBaseQty } from "@/lib/units";
 
 // ---- Supplier balance direction (SPEC: To Pay, To Receive, Settled) ----
 export function balanceLabelFor(balanceMinor: number): SupplierBalanceLabel {
@@ -30,20 +32,27 @@ export function poPaymentLabel(status: PoPaymentStatus | null | undefined): { te
     default: return { text: "Unpaid", variant: "danger" };
   }
 }
-/** What is still owed on an order; the Pay dialog defaults to this. */
+/** The ordered total less the payments. For what an order still owes use orderDue. */
 export function outstandingOnOrder(totalMinor: number, paidMinor: number | null | undefined): number {
   return Math.max(0, totalMinor - (paidMinor ?? 0));
+}
+/** What is still owed on an order; the Pay button and dialog default to this. It is the API's due_minor, measured
+ *  against what the order's receipts billed: an order of Rs 5,200 that came in at Rs 7,200 owes Rs 2,000 after
+ *  Rs 5,200 is paid, and one that came in at Rs 5,000 owes nothing once Rs 5,000 is paid (29 Dec 2026 review: the
+ *  screen subtracted the payments from the ordered total). */
+export function orderDue(po: { total_minor: number; paid_minor: number | null | undefined; due_minor?: number | null }): number {
+  return po.due_minor ?? outstandingOnOrder(po.total_minor, po.paid_minor);
 }
 
 /** Totals for a list of orders, cancelled ones left out of both Total and Paid (the PDF footer added cancelled
  *  orders' payments to Paid but not their value to Total, so Paid could exceed Total). Money paid against a
  *  cancelled order is reported on its own. */
-export function poListTotals(rows: { status: string; total_minor: number; paid_minor: number }[]): { count: number; cancelled: number; total_minor: number; paid_minor: number; due_minor: number; cancelled_paid_minor: number } {
+export function poListTotals(rows: { status: string; total_minor: number; paid_minor: number; due_minor?: number | null }[]): { count: number; cancelled: number; total_minor: number; paid_minor: number; due_minor: number; cancelled_paid_minor: number } {
   const live = rows.filter((r) => r.status !== "cancelled");
   const cancelled = rows.filter((r) => r.status === "cancelled");
   const total_minor = live.reduce((a, r) => a + r.total_minor, 0);
   const paid_minor = live.reduce((a, r) => a + r.paid_minor, 0);
-  return { count: rows.length, cancelled: cancelled.length, total_minor, paid_minor, due_minor: live.reduce((a, r) => a + outstandingOnOrder(r.total_minor, r.paid_minor), 0), cancelled_paid_minor: cancelled.reduce((a, r) => a + r.paid_minor, 0) };
+  return { count: rows.length, cancelled: cancelled.length, total_minor, paid_minor, due_minor: live.reduce((a, r) => a + orderDue(r), 0), cancelled_paid_minor: cancelled.reduce((a, r) => a + r.paid_minor, 0) };
 }
 
 /** The PDF footer lines for poListTotals. */
@@ -99,11 +108,14 @@ export const SUPPLIER_PERMS = {
 export type Can = (...codes: string[]) => boolean;
 export interface PoActions { send: boolean; receive: boolean; cancel: boolean; edit: boolean; delete: boolean; pay: boolean }
 
-/** Which buttons a purchase order shows, from its status and the user's permissions (mirrors the API's rules). */
-export function poActions(status: PurchaseOrderStatus | string, can: Can, paymentStatus?: PoPaymentStatus | null): PoActions {
+/** Which buttons a purchase order shows, from its status and the user's permissions (mirrors the API's rules).
+ *  dueMinor is what the order still owes (orderDue): with nothing due there is nothing to pay. 29 Dec 2026 review: an
+ *  order received and then returned in full on a credit note owes Rs 0 with nothing paid, which the API calls
+ *  Unpaid, so the page offered "Pay Rs 0". A caller that does not pass the amount gets the button as before. */
+export function poActions(status: PurchaseOrderStatus | string, can: Can, paymentStatus?: PoPaymentStatus | null, dueMinor?: number | null): PoActions {
   const draft = status === "draft";
   const open = status === "sent" || status === "partial";
-  const payable = (open || status === "received") && paymentStatus !== "paid";
+  const payable = (open || status === "received") && paymentStatus !== "paid" && (dueMinor == null || dueMinor > 0);
   return {
     send: draft && can(...PO_PERMS.edit),
     edit: draft && can(...PO_PERMS.edit),
@@ -112,6 +124,13 @@ export function poActions(status: PurchaseOrderStatus | string, can: Can, paymen
     receive: (draft || open) && can(...PO_PERMS.receive),
     pay: payable && can(...PO_PERMS.pay),
   };
+}
+
+/** Close ends a partly received order whose rest will not come: what was received stays and is owed, the rest no
+ *  longer counts as on order (29 Dec 2026 review: such an order could be neither cancelled nor finished). The API
+ *  asks for the right to edit orders, as it does for cancel. */
+export function canCloseOrder(status: PurchaseOrderStatus | string, can: Can): boolean {
+  return status === "partial" && can(...PO_PERMS.edit);
 }
 
 // ---- Manual ledger adjustments ----
@@ -123,10 +142,10 @@ export function adjustmentAmount(direction: AdjustmentDirection, amountMinor: nu
 }
 
 // ---- CSV ----
+// One rule for every file the browser builds (lib/csv.ts): quoting, and the apostrophe in front of text a spreadsheet
+// would run as a formula. 29 Dec 2026 review: this copy quoted but had no formula guard.
 export function csvCell(v: unknown): string {
-  if (v === null || v === undefined) return "";
-  const s = String(v);
-  return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  return guardedCsvCell(v);
 }
 export function toCsv(headers: string[], rows: unknown[][]): string {
   return [headers, ...rows].map((r) => r.map(csvCell).join(",")).join("\n") + "\n";
@@ -148,6 +167,12 @@ export function downloadText(filename: string, text: string, mime = "text/csv;ch
 }
 
 // ---- Formatting ----
+/** A receipt line's quantity in the item's own base unit: 2 dz of buns is "24 pcs", 5 kg of an item counted in kg is
+ *  "5 kg". The API names the unit (base_unit_code). 29 Dec 2026 review: the page guessed it from the unit the line was
+ *  written in, so those two read "24 dz" and "5 g". The guess stays only for a line without the code. */
+export function lineBaseQty(l: { base_quantity: string; unit_code: string; base_unit_code?: string | null }): string {
+  return formatBaseQty(l.base_quantity, l.base_unit_code ?? (l.unit_code === "kg" ? "g" : l.unit_code === "l" ? "ml" : l.unit_code));
+}
 /** "Rs 520 / kg" from a minor-unit cost per base unit. */
 export function moneyPerUnit(minorPerBase: string | number | null | undefined, unitCode: string | null | undefined): string {
   const n = Number(minorPerBase ?? 0);

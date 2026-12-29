@@ -39,9 +39,16 @@ export function ConsumablesTab({ productId, variants }: { productId: string; var
   const put = async (body: { rows: ReturnType<typeof consumablesToInputs>; copy_all_order_types?: boolean }, label: string, what: string) => {
     setBusy(label);
     try {
-      await api(`/products/${productId}/consumables`, { method: "PUT", body });
+      const res = await api<{ data: OrderTypeConsumable[] }>(`/products/${productId}/consumables`, { method: "PUT", body });
+      // The rows on screen and the saved copy both become what the PUT answered. 29 Dec 2026 review: the tab dropped
+      // its rows here and took them again from the query, which held the list from before the edit until the refetch
+      // landed. The screen fell back to the old list, Save turned active again, and a second Save wrote the old list
+      // over the new one (rows: [] deleted a box that had just been saved).
+      const items = new Map((rows ?? []).map((r) => [r.stock_item_id, r.item ?? null]));
+      const fresh: Row[] = res.data.map((c) => ({ ...consumableToRow(c, uuid()), item: items.get(c.stock_item_id) ?? null }));
+      qc.setQueryData(["consumables", productId], fresh);
+      setRows(fresh);
       KEYS.forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
-      setRows(null);
       toast.success(what);
     } catch (e) { toast.error("Could not save", errorMessage(e)); }
     finally { setBusy(null); }

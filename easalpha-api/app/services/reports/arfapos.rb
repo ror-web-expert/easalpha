@@ -27,7 +27,7 @@ module Reports
       per_day = payments.group(:business_day, :method_code).sum(:amount_minor).each_with_object(Hash.new { |h, k| h[k] = {} }) { |((d, m), v), h| h[d][m] = v }
       codes = payments.distinct.pluck(:method_code).sort
       orders = Order.where(branch_id: branch.id, business_day: from..to)
-      unpaid_scope = orders.where(status: %w[placed preparing ready served]).or(orders.where(unpaid_direct: true)).where("paid_minor < total_minor")
+      unpaid_scope = orders.where(status: Catalogue::UNPAID_OPEN_STATUSES).or(orders.where(unpaid_direct: true)).where("paid_minor < total_minor")
       unpaid_day = unpaid_scope.group(:business_day).sum("total_minor - paid_minor")
       revenue_day = Revenue.period(branch: branch, from: from, to: to).grouped(:business_day)
       days = (from..to).map { |d| { date: d, methods: per_day[d], unpaid_minor: unpaid_day[d].to_i, total_minor: revenue_day.dig(d, :revenue_minor) || 0 } }.reject { |d| d[:methods].empty? && d[:unpaid_minor].zero? && d[:total_minor].zero? }
@@ -90,7 +90,9 @@ module Reports
       net_profit = gross - ex[:total_minor]
       days = Revenue.period(branch: branch, from: from, to: to).grouped(:business_day)
       ex_days = Expense.live.where(branch_id: branch.id, spent_on: from..to).group(:spent_on).sum(:amount_minor)
-      aging = Customers::Ledger.aging_report(as_of: to)
+      # today: the branch's business day. 29 Dec 2026 review: left to the server's UTC date, a period ending yesterday
+      # was not seen as past from 02:01 to 05:00 in Pakistan and showed today's balances.
+      aging = Customers::Ledger.aging_report(as_of: to, today: branch.business_day_for(Time.current))
       orders = Revenue.sold(Order.where(branch_id: branch.id, business_day: from..to)).order(business_day: :desc, created_at: :desc).limit(100).to_a
       entries = StockLedgerEntry.where(ref_table: "orders", ref_id: orders.map(&:id), kind: "sale").joins(:stock_section).pluck(:ref_id, "stock_sections.name", :stock_item_id, :value_minor)
       recipe_items = Recipe.where.not(output_stock_item_id: nil).pluck(:output_stock_item_id).to_set

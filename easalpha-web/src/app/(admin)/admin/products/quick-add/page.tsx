@@ -30,6 +30,11 @@ function expand(products: Product[]): Pick[] {
   });
 }
 
+/** The saved list as the page's own rows. */
+function pinnedFrom(items: QuickAddItem[]): Pinned[] {
+  return items.map((i) => ({ key: keyOf(i.product_id, i.variant_id), product_id: i.product_id, variant_id: i.variant_id, name: i.name, variant_name: i.variant_name, price_minor: i.price_minor, image_key: i.image_key, active: i.active }));
+}
+
 function Thumb({ src }: { src: string | null }) {
   return (
     <span className="grid h-8 w-8 shrink-0 place-items-center overflow-hidden rounded-md border bg-muted">
@@ -50,10 +55,18 @@ export default function QuickAddPage() {
   const [pinned, setPinned] = useState<Pinned[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
-  // SPEC Refresh: reload the products and the saved list; unsaved picks are kept unless nothing changed.
-  const refresh = () => { qc.invalidateQueries({ queryKey: ["products", "quick_add_pick"] }); qc.invalidateQueries({ queryKey: ["quick_add_items"] }); if (!dirty) setPinned(null); };
+  // SPEC Refresh: reload the products and the saved list; unsaved picks are kept unless nothing changed. The page's
+  // own list is dropped only once the saved list has come back (and only if nothing was picked meanwhile): dropped at
+  // once, it was filled again from the copy being replaced, and a list changed elsewhere then read "unsaved changes"
+  // with the old list ready to be saved over it.
+  const refresh = async () => {
+    const untouched = dirty ? undefined : pinned;
+    qc.invalidateQueries({ queryKey: ["products", "quick_add_pick"] });
+    await qc.invalidateQueries({ queryKey: ["quick_add_items"] });
+    if (untouched !== undefined) setPinned((now) => (now === untouched ? null : now));
+  };
   useEffect(() => {
-    if (saved.data && pinned === null) setPinned(saved.data.map((i) => ({ key: keyOf(i.product_id, i.variant_id), product_id: i.product_id, variant_id: i.variant_id, name: i.name, variant_name: i.variant_name, price_minor: i.price_minor, image_key: i.image_key, active: i.active })));
+    if (saved.data && pinned === null) setPinned(pinnedFrom(saved.data));
   }, [saved.data, pinned]);
   const picks = useMemo(() => expand(products.data ?? []), [products.data]);
   const pinnedKeys = useMemo(() => new Set((pinned ?? []).map((p) => p.key)), [pinned]);
@@ -78,9 +91,13 @@ export default function QuickAddPage() {
   const save = async () => {
     setBusy(true);
     try {
-      await api("/quick_add_items", { method: "PUT", body: { items: (pinned ?? []).map((p) => ({ product_id: p.product_id, variant_id: p.variant_id ?? undefined })) } });
+      const res = await api<{ data: QuickAddItem[] }>("/quick_add_items", { method: "PUT", body: { items: (pinned ?? []).map((p) => ({ product_id: p.product_id, variant_id: p.variant_id ?? undefined })) } });
+      // The list on screen and the saved copy both become what the PUT answered. 29 Dec 2026 review: the page dropped
+      // its list here and took it again from the query, which held the list from before the edit until the refetch
+      // landed: Roti, Water came back with "unsaved changes", and a second Save took the Cola just added off the till.
+      qc.setQueryData(["quick_add_items"], res);
+      setPinned(pinnedFrom(res.data));
       qc.invalidateQueries({ queryKey: ["quick_add_items"] });
-      setPinned(null);
       toast.success("Quick Add Menu saved");
     } catch (e) { toast.error("Could not save", errorMessage(e)); }
     finally { setBusy(false); }

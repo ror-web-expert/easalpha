@@ -58,6 +58,14 @@ module Sync
       reject(record, batch, "validation_failed", e.record.errors.full_messages.to_sentence)
     end
 
+    # The order a record names, for a member who may work at its branch. The online actions refuse an order of another
+    # branch by its id (OrderBranchGuard); the queue did not, so a cashier limited to one branch still changed, paid,
+    # refunded and voided another branch's order through it (29 Dec 2026 check, orders-payments-server-9).
+    def own_branch!(order, actor)
+      return order if order.nil? || actor.nil? || actor.branch_allowed?(order.branch_id)
+      raise Api::Errors::Forbidden.new("branch.not_allowed", "This order belongs to a branch you do not work at")
+    end
+
     def need(payload, key)
       payload[key].presence || raise(Api::Errors::BadRequest.new("sync.payload", "#{key} is required"))
     end
@@ -160,11 +168,11 @@ module Sync
     def complete?(payload) = ActiveModel::Type::Boolean.new.cast(payload[:complete]) || payload[:status].to_s == "completed"
 
     # An order from the till: lines, optional payments, and the status it reached offline. Sent again (Try again on the
-    # till) after its payments were refused, the order is already here: only the payments it does not have yet are
-    # taken, so the sale can still be completed.
+    # till) after its payments were refused, the order is already here: the payments it does not have yet are taken, so
+    # the sale can still be completed, and what the till did to it since goes on it too (apply_order_again).
     def apply_order(id, payload, actor)
-      if (existing = Order.includes(items: :modifiers).find_by(id: id))
-        return apply_missing_payments(existing, payload, actor) ? "accepted" : "duplicate"
+      if (existing = own_branch!(Order.includes(items: :modifiers).find_by(id: id), actor))
+        return apply_order_again(existing, payload, actor)
       end
       # The charges travel too: a service charge the cashier changed or removed offline (prices.override, as online)
       # must price the order here as it did on the till, or the payment no longer matches the total.
@@ -175,39 +183,130 @@ module Sync
       attrs[:is_staff_meal] = ActiveModel::Type::Boolean.new.cast(attrs[:is_staff_meal]) if attrs.key?(:is_staff_meal)
       attrs[:staff_meal_approved_by_id] = (approver_for("orders.staff_meal", actor) || actor).id if attrs[:is_staff_meal]
       attrs[:client_created_at] = Orders::ClientTime.clamp(attrs[:client_created_at], record_id: id) if attrs.key?(:client_created_at)
-      # Money taken by someone who may not take it refuses the record before anything is written.
-      voided = payload[:voided].present? || payload[:status].to_s == "voided"
-      payment_approver = payload[:payments].present? && !voided ? payment_approver!(actor) : nil
+      # Money taken by someone who may not take it refuses the record before anything is written. An order cancelled on
+      # the till keeps its payments (void_from_till!): they were dropped with the void, so a Rs 500 part payment taken
+      # offline and the order then cancelled left no payment, no refund and a drawer Rs 500 out (29 Dec 2026 review,
+      # sync-offline-till-7).
+      payment_approver = payload[:payments].present? ? payment_approver!(actor) : nil
       day = @branch.business_day_for(attrs[:client_created_at] || Time.current)
       raise Api::Errors::Conflict.new("day.locked", "#{day} is locked") if DayClose.locked?(@branch.id, day)
-      builder = Orders::Builder.create!(attrs, lines: Array(payload[:lines]).map(&:to_h), actor: actor, device: @device, branch: @branch, approvals: @approvals)
+      till = Orders::TillPrices.new(made_at: Sync::Signature.made_at(payload))
+      seq = client_seq(payload)
+      builder = nil
+      Order.transaction do
+        builder = Orders::Builder.create!(attrs, lines: Array(payload[:lines]).map(&:to_h), actor: actor, device: @device, branch: @branch, approvals: @approvals, till_prices: till)
+        # The record's own number, kept with the order it made: sent again with the same number it brings no new lines.
+        AppliedSubmission.record!(device_id: @device.id, record_type: "order", record_id: id, client_seq: seq, order_id: id) if seq
+      end
       order = builder.order
-      Orders::Transitions.place!(order, actor: actor, device: @device) if complete?(payload) || payload[:status].to_s != "draft" && payload[:status].present?
-      if voided
-        Orders::Transitions.void!(order, reason: payload[:void_reason].presence || "voided on till", actor: actor, approver: approver_for("orders.void", actor), device: @device)
-      elsif payload[:payments].present?
-        Payments::Processor.new(order, actor: actor, device: @device, shift: Shift.for_till(device: @device, membership: actor, branch: @branch)).call(payments: payload[:payments], tip_minor: payload[:tip_minor].to_i, offline: true)
+      audit_till_prices(order, till)
+      place_from_till!(order, payload, actor) if places?(payload)
+      if payload[:payments].present?
+        Payments::Processor.new(order, actor: actor, device: @device, shift: Shift.for_till(device: @device, membership: actor, branch: @branch)).call(payments: payload[:payments], tip_minor: payload[:tip_minor].to_i, offline: true, approvals: @approvals)
         audit_payment_approval(payment_approver, order, Array(payload[:payments]))
       end
+      void_from_till!(order, payload, actor) if voided?(payload)
       complete!(order, actor) if complete?(payload)
+      audit_till_total(order, payload)
       "accepted"
     end
 
+    def voided?(payload) = payload[:voided].present? || payload[:status].to_s == "voided"
+
+    # Placed as the till placed it. A record cancelled on the till is placed too, so it has its serial and takes its
+    # payments, but not sent to the kitchen: its cancel may be refused here (money on the order, or no manager's PIN
+    # yet), and the kitchen display then showed two burgers for a customer who had left, until somebody refunded and
+    # voided the order (29 Dec 2026 check, sync-offline-till-7). Its lines are served at once, as for any order nothing
+    # is cooked for (Orders::Transitions.place!).
+    def place_from_till!(order, payload, actor)
+      Orders::Transitions.place!(order, actor: actor, device: @device, kitchen: !voided?(payload))
+    end
+
+    # The till sent the order to the kitchen (or further): any status but a draft's.
+    def places?(payload) = complete?(payload) || payload[:status].to_s != "draft" && payload[:status].present?
+
+    # The number a till gives each version of a queued order or update.
+    def client_seq(payload) = payload[:client_seq].to_s.strip.first(100).presence
+
+    # An order record whose order is already here: its first push was applied and the answer lost, a Try again after a
+    # refusal, or an online save that reached the server while the till, hearing nothing, kept the order as its own and
+    # queued it. Only its missing payments were taken, so what the cashier did to the order meanwhile was lost: a
+    # burger added and paid for went on no order and its Rs 522 was booked as change, and an order cancelled on the
+    # till stayed open here (29 Dec 2026 review, sync-offline-till-6). The lines it brings go on first, then the
+    # payments, then its cancel.
+    def apply_order_again(order, payload, actor)
+      changed = amend_from_order_record(order, payload, actor)
+      changed = true if apply_missing_payments(order, payload, actor)
+      if voided?(payload) && !order.reload.status.in?(%w[voided refunded])
+        void_from_till!(order, payload, actor)
+        changed = true
+      end
+      audit_till_total(order, payload) if changed
+      changed ? "accepted" : "duplicate"
+    end
+
+    # The lines and fields of an order record, put on the order the server already holds, when the record is newer than
+    # that order. A till since this fix numbers each version of the record (client_seq, recorded with the order it
+    # makes) and lists the lines the cashier took off (removed_line_ids): a number not seen yet is a newer version. A
+    # record without a number (an older till) is newer only when it names a line the order never had; its other lines
+    # then take its quantities, and nothing is cancelled, since it cannot say what was removed. Otherwise the record is
+    # the one the order came from, and a Try again of it must not undo what was done to the order since.
+    def amend_from_order_record(order, payload, actor)
+      lines = payload.key?(:lines) ? Array(payload[:lines]).map { |l| l.to_h.with_indifferent_access } : []
+      # A line without the till's id cannot be matched to the one the order has: put on again it would be there twice.
+      return false if lines.empty? || lines.any? { |l| l[:id].blank? }
+      seq = client_seq(payload)
+      removed = Array(payload[:removed_line_ids]).map(&:to_s)
+      return false if seq && AppliedSubmission.exists?(device_id: @device.id, record_type: "order", record_id: order.id, client_seq: seq)
+      return false unless new_to_order?(order, lines, seq ? removed : nil) || (seq && order.editable?)
+      amended = false
+      Order.transaction(requires_new: true) do
+        next if seq && !AppliedSubmission.record!(device_id: @device.id, record_type: "order", record_id: order.id, client_seq: seq, order_id: order.id)
+        amend!(order, payload, actor, remove: removed, place: places?(payload))
+        amended = true
+      end
+      amended
+    end
+
+    # True when the record holds something the order does not: a line it never had (a cancelled one counts as had), or,
+    # from a till that numbers its records, another quantity for a line or a line taken off. Such a record on an order
+    # that can no longer be changed is refused (order.not_editable), for the Attention page, instead of being dropped.
+    def new_to_order?(order, lines, removed)
+      by_id = order.items.flat_map { |i| [ [ i.id, i ], [ i.client_line_id, i ] ] }.to_h
+      return true if lines.any? { |l| !by_id.key?(l[:id].to_s) }
+      return false if removed.nil?
+      lines.any? { |l| (i = by_id[l[:id].to_s]) && !i.cancelled? && l.key?(:quantity) && l[:quantity].to_d != i.quantity && i.label_price_minor.nil? } ||
+        removed.any? { |id| by_id[id] && !by_id[id].cancelled? }
+    end
+
+    # A cancel made on the till. Money the order holds is never dropped with it: online the same cancel is refused
+    # ("A paid order is refunded, not voided"), so here the payments stay recorded on the open order and the record
+    # goes to the Attention page for a person to refund and void (sync-offline-till-7). Asked before the manager's
+    # approval, so nobody types a PIN for a void that cannot happen.
+    def void_from_till!(order, payload, actor)
+      order.reload
+      held = order.paid_minor.positive? ? Payments::Refunder.held_minor(order) : 0
+      if held.positive?
+        raise Api::Errors::Conflict.new("order.paid", "#{order.label} was cancelled on the till after Rs #{Customers::Notify.rupees(held)} was paid on it. The payment is recorded and the order is still open: refund the payment, then void the order.")
+      end
+      Orders::Transitions.void!(order, reason: payload[:void_reason].presence || "voided on till", actor: actor, approver: approver_for("orders.void", actor), device: @device)
+    end
+
     # True when the order took payments it was missing, or was completed as the till asked. A voided or settled order,
-    # or one whose payments are all recorded, is left as it is.
+    # or one whose payments are all recorded, is left as it is. A record cancelled on the till still brings the
+    # payments taken before the cancel (void_from_till!).
     def apply_missing_payments(order, payload, actor)
-      return false if payload[:voided].present? || payload[:status].to_s == "voided"
-      return false unless order.status.in?(%w[draft held placed preparing ready served dispatched])
+      return false unless order.reload.status.in?(%w[draft held placed preparing ready served dispatched])
       missing = Array(payload[:payments]).map { |p| p.to_h.with_indifferent_access }.reject { |p| p[:id].present? && Payment.exists?(id: p[:id]) }
       changed = false
       if missing.any?
         approver = payment_approver!(actor)
         tip = order.paid_minor.zero? ? payload[:tip_minor].to_i : 0
-        Payments::Processor.new(order, actor: actor, device: @device, shift: Shift.for_till(device: @device, membership: actor, branch: @branch)).call(payments: missing, tip_minor: tip, offline: true)
+        Payments::Processor.new(order, actor: actor, device: @device, shift: Shift.for_till(device: @device, membership: actor, branch: @branch)).call(payments: missing, tip_minor: tip, offline: true, approvals: @approvals)
         audit_payment_approval(approver, order, missing)
         changed = true
       end
-      if complete?(payload) && !order.reload.completed? && (order.is_staff_meal || order.total_minor.zero?)
+      if complete?(payload) && !voided?(payload) && !order.reload.completed? && (order.is_staff_meal || order.total_minor.zero?)
         Orders::Transitions.place!(order, actor: actor, device: @device) if order.status.in?(%w[draft held])
         complete!(order, actor)
         changed = true
@@ -220,7 +319,7 @@ module Sync
     def complete!(order, actor)
       order.reload
       return if order.completed?
-      Orders::Transitions.close!(order, actor: actor, device: @device, allow_unpaid: order.is_staff_meal || order.total_minor.zero?)
+      Orders::Transitions.close!(order, actor: actor, device: @device, allow_unpaid: order.is_staff_meal || order.total_minor.zero?, approvals: @approvals)
     end
 
     # The till numbers each queued update (client_seq) and sends it again when an answer is lost. The number is recorded
@@ -235,26 +334,10 @@ module Sync
           status = "duplicate"
           next
         end
-        order = Order.includes(items: :modifiers).find(id)
-        builder = Orders::Builder.new(order, actor: actor, device: @device, branch: @branch)
-        # address_id as the online PATCH takes it: the builder keeps it only when it is the order's customer's (L3).
-        attrs = payload.slice(:order_type, :table_id, :guest_name, :covers, :customer_id, :address_id, :notes, :delivery_charge_minor, :is_staff_meal, :staff_meal_reason, :waiter_membership_id, *CHARGE_KEYS).to_h.symbolize_keys
-        # The staff-meal flag changed offline: on needs orders.staff_meal (the actor's own or the PIN on the record), off charges normally.
-        if attrs.key?(:is_staff_meal)
-          attrs[:is_staff_meal] = ActiveModel::Type::Boolean.new.cast(attrs[:is_staff_meal])
-          if attrs[:is_staff_meal]
-            attrs[:staff_meal_approved_by_id] = (approver_for("orders.staff_meal", actor) || actor).id unless order.is_staff_meal
-            attrs[:staff_meal_reason] = order.staff_meal_reason if attrs[:staff_meal_reason].blank?
-          else
-            attrs[:staff_meal_reason] = nil
-            attrs[:staff_meal_approved_by_id] = nil
-          end
-        end
-        builder.update!(attrs: attrs, lines: Array(payload[:lines]).map(&:to_h), approvals: @approvals)
-        Orders::Transitions.after_edit!(order, added: builder.added, removed: builder.removed)
+        order = own_branch!(Order.includes(items: :modifiers).find(id), actor)
         # Sent to the kitchen on the till while the order was a draft here (an edit made while the order's own push
-        # was out comes as an update, sync.ts): placed now, as the order record would have been.
-        Orders::Transitions.place!(order, actor: actor, device: @device) if payload[:status].to_s == "placed" && order.reload.status.in?(%w[draft held])
+        # was out comes as an update, sync.ts): placed, as the order record would have been.
+        amend!(order, payload, actor, remove: lines_to_remove(order, payload), place: payload[:status].to_s == "placed")
         # A staff meal completed offline on an order the server already held: the till sends complete on the update.
         if complete?(payload) && !order.reload.completed? && (order.is_staff_meal || order.total_minor.zero?)
           Orders::Transitions.place!(order, actor: actor, device: @device) if order.status.in?(%w[draft held])
@@ -264,12 +347,102 @@ module Sync
       status
     end
 
+    # The lines and fields a till's record brings to an order the server holds (an order update, or an order record
+    # that meets its order), then the kitchen's part of the edit. remove: the only lines it may cancel; nil cancels
+    # every line the record does not carry, as an online save does.
+    def amend!(order, payload, actor, remove:, place:)
+      builder = Orders::Builder.new(order, actor: actor, device: @device, branch: @branch)
+      builder.till_prices = Orders::TillPrices.new(made_at: Sync::Signature.made_at(payload))
+      # address_id as the online PATCH takes it: the builder keeps it only when it is the order's customer's (L3).
+      attrs = payload.slice(:order_type, :table_id, :guest_name, :covers, :customer_id, :address_id, :notes, :delivery_charge_minor, :is_staff_meal, :staff_meal_reason, :waiter_membership_id, *CHARGE_KEYS).to_h.symbolize_keys
+      # The staff-meal flag changed offline: on needs orders.staff_meal (the actor's own or the PIN on the record), off charges normally.
+      if attrs.key?(:is_staff_meal)
+        attrs[:is_staff_meal] = ActiveModel::Type::Boolean.new.cast(attrs[:is_staff_meal])
+        if attrs[:is_staff_meal]
+          attrs[:staff_meal_approved_by_id] = (approver_for("orders.staff_meal", actor) || actor).id unless order.is_staff_meal
+          attrs[:staff_meal_reason] = order.staff_meal_reason if attrs[:staff_meal_reason].blank?
+        else
+          attrs[:staff_meal_reason] = nil
+          attrs[:staff_meal_approved_by_id] = nil
+        end
+      end
+      # A record that carries no lines leaves the order's lines alone, as the online save does (orders#update): read
+      # as an empty list, it cancelled every line of the order (29 Dec 2026 review, orders-payments-server-2).
+      builder.update!(attrs: attrs, lines: payload.key?(:lines) ? Array(payload[:lines]).map(&:to_h) : nil, approvals: @approvals, remove: remove)
+      Orders::Transitions.after_edit!(order, added: builder.added, removed: builder.removed)
+      audit_till_prices(order, builder.till_prices)
+      place_from_till!(order, payload, actor) if place && order.reload.status.in?(%w[draft held])
+    end
+
+    # Which lines an update from a till's queue may cancel. Online, a save cancels every line it does not carry: the
+    # till has just read the order. Offline it has not. It may know the order only from the Orders list (no lines at
+    # all), or hold lines read before a waiter's tablet added a round, and an update made then cancelled every line it
+    # did not know of: 2 Zinger Burger and 2 Chai gone, the kitchen told to stop, Rs 1,230 down to Rs 93 (29 Dec 2026
+    # review, sync-offline-till-2). A till since this fix lists what the cashier took off (removed_line_ids), and only
+    # those go. An update without the list (an older till, a record queued before the fix) cancels as before, except
+    # where it shows the till did not hold the lines: it names none of the order's lines, so none goes; and a line put
+    # on the order after the update was made is one the till never saw, so it stays.
+    # 29 Dec 2026 check: "after" sets the till's clock against the server's. A till three minutes slow dated its update
+    # before the lines it had just read were created here, so every line the cashier took off stayed and the order was
+    # left part paid. The till's clock may be off by Signature::CLOCK_SKEW, as for a signature: a line added within
+    # that time of the update is cancelled, as every line the update left out was before the fix.
+    def lines_to_remove(order, payload)
+      return nil unless payload.key?(:lines)
+      return Array(payload[:removed_line_ids]).map(&:to_s) if payload.key?(:removed_line_ids)
+      named = Array(payload[:lines]).filter_map { |l| l.to_h.with_indifferent_access[:id].presence&.to_s }
+      live = order.items.reject(&:cancelled?)
+      return [] if live.none? { |i| named.include?(i.id) || named.include?(i.client_line_id) }
+      made = Sync::Signature.made_at(payload)
+      live.reject { |i| made && i.created_at > made + Sync::Signature::CLOCK_SKEW }.map(&:id)
+    end
+
+    # The lines of an order rung up offline that kept the till's price, tax or modifier price because the menu has
+    # changed since (Orders::TillPrices, docs/ARCHITECTURE.md 11): written down with the cashier's name, so the price
+    # a line was sold at is never a silent matter.
+    def audit_till_prices(order, till)
+      return if till.nil? || till.kept.empty?
+      AuditLog.record(action: "offline_price_kept", record: order, before: { menu: till.kept.map { |k| k.slice(:line, :what).merge(value: k[:menu]) } },
+                      after: { till: till.kept.map { |k| k.slice(:line, :what).merge(value: k[:till]) }, reason: "rung up while the till had no connection, at the prices the till had" })
+      alert_lower_price(order, till)
+    end
+
+    # A till's figure is taken only for a menu row changed around the sale, but on such a row the server cannot tell
+    # the price the till really held from one typed into the browser. So a sale kept BELOW the menu's price is put
+    # in front of the owner (the bell and the feed, for the members who see money alerts), not only in the audit log.
+    def alert_lower_price(order, till)
+      lower = till.kept.select { |k| k[:menu].is_a?(Integer) && k[:till].is_a?(Integer) && k[:till] < k[:menu] }
+      return if lower.empty?
+      lines = lower.first(3).map { |k| "#{k[:line]} #{k[:what]}: Rs #{format('%.2f', k[:till] / 100.0)} on the till, Rs #{format('%.2f', k[:menu] / 100.0)} on the menu" }
+      lines << "and #{lower.size - 3} more" if lower.size > 3
+      Notification.create!(kind: "offline_price_lower", title: "#{order.label} was sold offline below the menu price",
+                           body: "#{lines.join('; ')}. Check that the menu changed while this till had no connection.", link: "/orders/#{order.id}")
+    rescue StandardError => e
+      Rails.logger.warn("[sync] offline_price_lower alert failed: #{e.message}")
+    end
+
+    # The total the till showed when it took the payment that settled the order (till_total_minor, sent with that
+    # payment). A rupee or more apart from the total stored here, the sale was paid in full on the till and is not what
+    # the server holds: a discount on a product, a charge or a regular-customer discount changed while the till had no
+    # connection, or the till charged a price, tax or extra price the menu does not explain, which is not taken
+    # (Orders::TillPrices keeps the till's figure only for a menu row changed around the sale). The order used to
+    # stay part paid, or give change nobody got, with no trace (sync-offline-till-3); the audit log now says so, with
+    # the cashier's name. A till from before sends none.
+    def audit_till_total(order, payload)
+      till = Orders::TillPrices.whole(payload[:till_total_minor])
+      return if till.nil?
+      order.reload
+      return if (order.total_minor - till).abs < 100
+      AuditLog.record(action: "offline_total_differs", record: order, before: { till_total_minor: till },
+                      after: { total_minor: order.total_minor, paid_minor: order.paid_minor, payment_status: order.payment_status, status: order.status })
+    end
+
     def apply_payment(id, payload, actor)
       return "duplicate" if Payment.exists?(id: id)
-      order = Order.includes(items: :modifiers).find(need(payload, :order_id))
+      order = own_branch!(Order.includes(items: :modifiers).find(need(payload, :order_id)), actor)
       approver = payment_approver!(actor)
-      Payments::Processor.new(order, actor: actor, device: @device, shift: Shift.for_till(device: @device, membership: actor, branch: @branch)).call(payments: [ payload.merge(id: id) ], tip_minor: replayed_tip(order, payload, id), offline: true)
+      Payments::Processor.new(order, actor: actor, device: @device, shift: Shift.for_till(device: @device, membership: actor, branch: @branch)).call(payments: [ payload.merge(id: id) ], tip_minor: replayed_tip(order, payload, id), offline: true, approvals: @approvals)
       audit_payment_approval(approver, order, [ payload.merge(id: id) ])
+      audit_till_total(order, payload)
       "accepted"
     end
 
@@ -305,7 +478,7 @@ module Sync
 
     def apply_refund(id, payload, actor)
       return "duplicate" if Refund.exists?(id: id)
-      order = Order.find(need(payload, :order_id))
+      order = own_branch!(Order.find(need(payload, :order_id)), actor)
       approver = approver_for("orders.refund", actor)
       Payments::Refunder.call(order, amount_minor: payload[:amount_minor].to_i, method_code: payload[:method_code], reason: payload[:reason].to_s, actor: actor, approver: approver, device: @device, id: id,
                                      shift: Shift.for_till(device: @device, membership: actor, branch: @branch), customer_id: payload[:customer_id].presence)
@@ -313,7 +486,7 @@ module Sync
     end
 
     def apply_void(id, payload, actor)
-      order = Order.find(need(payload, :order_id))
+      order = own_branch!(Order.find(need(payload, :order_id)), actor)
       return "duplicate" if order.status == "voided"
       approver = approver_for("orders.void", actor)
       Orders::Transitions.void!(order, reason: payload[:reason].presence || "voided on till", actor: actor, approver: approver, device: @device)
@@ -416,7 +589,7 @@ module Sync
     def fingerprint_checked_in!(shift)
       return unless BusinessModules.on?(@branch.business, "payroll")
       emp = Employee.active.find_by(membership_id: shift.cashier_membership_id)
-      return unless emp&.rule&.require_fingerprint_to_close_shift
+      return unless emp && Payroll::Attendance.fingerprint_to_close_shift?(emp)
       days = [ shift.business_day, @branch.business_day_for(Time.current) ].compact.uniq
       return if ::Attendance.exists?(employee_id: emp.id, business_day: days, source: "fingerprint")
       raise Api::Errors::Forbidden.new("shift.fingerprint_required", "Check in with the fingerprint device before closing the shift")

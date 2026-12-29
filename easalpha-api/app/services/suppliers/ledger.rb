@@ -59,16 +59,61 @@ module Suppliers
       end
     end
 
-    def aging(supplier, as_of: Date.current)
-      charges = GoodsReceipt.where(supplier_id: supplier.id, status: "posted").order(:received_on, :created_at).map { |g| [ g.received_on, g.total_minor ] }
-      charges.unshift([ supplier.created_at.to_date, supplier.opening_balance_minor ]) if supplier.opening_balance_minor.positive?
-      SupplierAdjustment.where(supplier_id: supplier.id).where("amount_minor > 0").order(:business_day).each { |a| charges << [ a.business_day, a.amount_minor ] }
-      charges.sort_by!(&:first)
-      credits = SupplierPayment.where(supplier_id: supplier.id, direction: "paid").sum(:amount_minor) - SupplierPayment.where(supplier_id: supplier.id, direction: "received").sum(:amount_minor) +
-                PurchaseReturn.where(supplier_id: supplier.id, status: "posted", settlement: "credit_note").sum(:amount_minor) - SupplierAdjustment.where(supplier_id: supplier.id).where("amount_minor < 0").sum(:amount_minor)
-      remaining = [ credits, 0 ].max
+    # FIFO aging of what is owed: charges age from their date and credits settle the oldest first.
+    #   charges: receipts (received_on), an opening balance owed, adjustments up, money received back from the supplier;
+    #   credits: payments, credit notes, adjustments down, an advance the supplier was taken on with.
+    # A cash refund is a return and its money in one step and changes nothing owed. 29 Dec 2026 review: the advance (a
+    # negative opening balance) was left out and money received back was dropped once it passed what had been paid, so
+    # the total disagreed with the balance on the same page; every entry of the ledger now has its side here, so for
+    # today the total is the balance. today is the business day now (the caller's branch knows it).
+    def aging(supplier, as_of: Date.current, today: Date.current)
+      age(aging_books([ supplier ], upto: cutoff(as_of, today))[supplier.id], as_of)
+    end
+
+    # 29 Dec 2026 review: an "As of" day in the past only moved the ages. Receipts and payments dated after it were
+    # still counted, and the suppliers were chosen by today's balance. A past day now takes only what is dated up to it,
+    # for every supplier who owed then (one archived since included). Today, or a later day, counts everything on file
+    # whatever its date, so the report keeps agreeing with the balances.
+    def aging_report(as_of: Date.current, today: Date.current)
+      upto = cutoff(as_of, today)
+      suppliers = upto ? Supplier.all.to_a : Supplier.active.where("balance_minor > 0").order(balance_minor: :desc).to_a
+      books = aging_books(suppliers, upto: upto)
+      aged = suppliers.map { |s| [ s, age(books[s.id], as_of) ] }
+      aged = aged.select { |_, a| a["total"].positive? }.sort_by { |s, a| [ -a["total"], s.name ] } if upto
+      counts = SupplierSerializers.supplier_counts(aged.map { |s, _| s.id })
+      rows = aged.map { |s, a| { supplier: SupplierSerializers.supplier(s, counts: counts), aging: a } }
+      totals = %w[current 31_60 61_90 over_90 total].index_with { |k| rows.sum { |r| r[:aging][k] } }
+      { as_of: as_of, rows: rows, totals: totals, suppliers_with_due: rows.size }
+    end
+
+    # The last day whose entries count, for a day in the past; nil for today or later.
+    def cutoff(as_of, today) = as_of < today ? as_of : nil
+
+    # Per supplier, the dated charges and the sum of the credits, read for all the suppliers at once.
+    def aging_books(suppliers, upto: nil)
+      ids = suppliers.map(&:id)
+      books = ids.index_with { { charges: [], credits: 0 } }
+      dated = ->(scope, column) { upto ? scope.where(column => ..upto) : scope }
+      suppliers.each do |s|
+        opening, day = s.opening_balance_minor, s.created_at.to_date
+        next if opening.zero? || (upto && day > upto)
+        opening.positive? ? books[s.id][:charges] << [ day, opening ] : books[s.id][:credits] -= opening
+      end
+      dated.call(GoodsReceipt.where(supplier_id: ids, status: "posted"), :received_on).pluck(:supplier_id, :received_on, :total_minor).each { |id, day, amount| books[id][:charges] << [ day, amount ] }
+      dated.call(SupplierAdjustment.where(supplier_id: ids), :business_day).pluck(:supplier_id, :business_day, :amount_minor).each do |id, day, amount|
+        amount.positive? ? books[id][:charges] << [ day, amount ] : books[id][:credits] -= amount
+      end
+      dated.call(SupplierPayment.where(supplier_id: ids), :paid_on).pluck(:supplier_id, :paid_on, :direction, :amount_minor).each do |id, day, direction, amount|
+        direction == "paid" ? books[id][:credits] += amount : books[id][:charges] << [ day, amount ]
+      end
+      dated.call(PurchaseReturn.where(supplier_id: ids, status: "posted", settlement: "credit_note"), :returned_on).group(:supplier_id).sum(:amount_minor).each { |id, amount| books[id][:credits] += amount }
+      books
+    end
+
+    def age(book, as_of)
+      remaining = book[:credits]
       buckets = { "current" => 0, "31_60" => 0, "61_90" => 0, "over_90" => 0 }
-      charges.each do |day, amount|
+      book[:charges].sort_by(&:first).each do |day, amount|
         if remaining >= amount
           remaining -= amount
           next
@@ -80,14 +125,6 @@ module Suppliers
         buckets[key] += open_amount
       end
       buckets.merge("total" => buckets.values.sum)
-    end
-
-    def aging_report(as_of: Date.current)
-      due = Supplier.active.where("balance_minor > 0").order(balance_minor: :desc).to_a
-      counts = SupplierSerializers.supplier_counts(due.map(&:id))
-      rows = due.map { |s| { supplier: SupplierSerializers.supplier(s, counts: counts), aging: aging(s, as_of: as_of) } }
-      totals = %w[current 31_60 61_90 over_90 total].index_with { |k| rows.sum { |r| r[:aging][k] } }
-      { as_of: as_of, rows: rows, totals: totals, suppliers_with_due: rows.size }
     end
 
     def insights(supplier, from: nil, to: nil)

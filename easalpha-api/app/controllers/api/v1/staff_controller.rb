@@ -33,6 +33,7 @@ module Api
         read_only_guard!
         role = Role.active.find(params.require(:role_id))
         raise Api::Errors::Forbidden.new("staff.owner_role", "Use the owner transfer to add another owner") if role.owner?
+        guard_escalation!(role.permission_codes) # a copy of the Owner role passed the line above (29 Dec 2026 review)
         limit = current_business.plan_limit("staff")
         raise Api::Errors::Forbidden.new("plan.limit", "Your plan allows #{limit} staff. Upgrade to add more.") if limit && Membership.active.count >= limit
         raise Membership::PinTaken if params[:pin].present? && Membership.new(business: current_business).pin_taken?(params[:pin].to_s)
@@ -43,17 +44,20 @@ module Api
         staff_type = params[:staff_type].presence || Membership.staff_type_for(role)
         cashier_role = params[:cashier_role].presence || Membership.cashier_role_for(role)
         all_branches = params[:all_branches].nil? ? params[:branch_ids].blank? : ActiveModel::Type::Boolean.new.cast(params[:all_branches])
+        branch_ids = open_branch_ids(params[:branch_ids])
+        no_branch! if !all_branches && branch_ids.empty?
+        guard_branches!(all_branches, branch_ids)
         link = Staff::Linking.resolve(phone: phone, email: email)
         if link.invite
           inv = StaffInvitation.invite!(role: role, name: params.require(:name), phone: phone, email: email, staff_type: staff_type, cashier_role: cashier_role,
-                                        all_branches: all_branches, branch_ids: Array(params[:branch_ids]), pin: params[:pin])
+                                        all_branches: all_branches, branch_ids: branch_ids, pin: params[:pin])
           return render json: { invited: true, invitation: Serializers.staff_invitation(inv) }, status: :accepted
         end
         existing = link.user
         m = Membership.transaction do
           user = existing || User.create!(name: params.require(:name), phone: phone, email: email, password: params[:password].presence)
           created = Membership.create!(user: user, role: role, status: "active", all_branches: all_branches,
-                                       branch_ids: Array(params[:branch_ids]), invited_via: phone ? "whatsapp" : "email", staff_type: staff_type, cashier_role: cashier_role)
+                                       branch_ids: branch_ids, invited_via: phone ? "whatsapp" : "email", staff_type: staff_type, cashier_role: cashier_role)
           created.set_pin!(params[:pin]) if params[:pin].present?
           Riders::Profile.ensure_for!(created) # on the Rider role: the rider app needs the profile POST /riders makes
           created
@@ -68,16 +72,25 @@ module Api
       def update
         read_only_guard!
         m = Membership.includes(:user, :role).find(params[:id])
+        guard_member!(m)
         before = Serializers.membership(m, include_user: false)
         rename = params[:name].present? && params[:name] != m.user.name
         raise Api::Errors::Forbidden.new("staff.linked_user", "#{m.user.name} signs in with their own EasAlpha account; only they can change its name") if rename && !own_login?(m)
         if params[:role_id].present?
           role = Role.active.find(params[:role_id])
           raise Api::Errors::Forbidden.new("staff.last_owner", "The last owner cannot lose the owner role") if m.owner? && !role.owner? && Membership.active.joins(:role).where(roles: { system_key: "owner" }).count <= 1
+          guard_role!(role) if role.id != m.role_id # the Edit dialog sends the role with every save; only a new one is given
           m.role = role
         end
+        was_all = m.all_branches
+        was_ids = m.branch_ids.dup
         m.all_branches = ActiveModel::Type::Boolean.new.cast(params[:all_branches]) unless params[:all_branches].nil?
-        m.branch_ids = Array(params[:branch_ids]) if params.key?(:branch_ids)
+        m.branch_ids = open_branch_ids(params[:branch_ids]) if params.key?(:branch_ids)
+        # Only when this save changes the branches: a member already left with none still takes other edits.
+        if m.all_branches_changed? || m.branch_ids_changed?
+          no_branch! if !m.all_branches && m.branch_ids.empty?
+          guard_branches!(m.all_branches, m.branch_ids, was_all: was_all, was_ids: was_ids)
+        end
         m.staff_type = params[:staff_type] if params[:staff_type].present?
         m.cashier_role = params[:cashier_role] if params.key?(:cashier_role)
         role_changed = m.role_id_changed?
@@ -93,6 +106,7 @@ module Api
       def set_pin
         read_only_guard!
         m = Membership.find(params[:id])
+        guard_member!(m) # a PIN signs in as its holder on any till, and approves as them
         m.set_pin!(params.require(:pin))
         audit!("update", record: m, after: { pin: "changed" })
         render json: Serializers.membership(m)
@@ -100,6 +114,7 @@ module Api
 
       def deactivate
         m = Membership.includes(:role).find(params[:id])
+        guard_member!(m)
         raise Api::Errors::Forbidden.new("staff.last_owner", "The last owner cannot be deactivated") if m.owner? && Membership.active.joins(:role).where(roles: { system_key: "owner" }).count <= 1
         raise Api::Errors::Forbidden.new("staff.self", "You cannot deactivate yourself") if m.id == current_membership.id
         m.deactivate!
@@ -121,6 +136,7 @@ module Api
       # POST /staff/sessions/:id/revoke  signs that session out everywhere it is used
       def revoke_session
         rt = RefreshToken.where(membership_id: Membership.select(:id)).find(params[:id])
+        guard_member!(Membership.includes(:user, :role).find(rt.membership_id)) # a manager signed the owner out (29 Dec 2026 check)
         rt.revoke! unless rt.revoked_at
         audit!("logout", table_name: "refresh_tokens", record_id: rt.id, after: { revoked_by: current_user.id, membership_id: rt.membership_id })
         render json: Serializers.user_session(rt)
@@ -137,8 +153,10 @@ module Api
       def set_permissions
         read_only_guard!
         m = Membership.includes(:role, :user).find(params[:id])
+        guard_member!(m)
         before = permissions_payload(m)
         if ActiveModel::Type::Boolean.new.cast(params[:reset])
+          guard_escalation!(m.role.permission_codes) # back to the role is giving what the role holds
           m.reset_permissions_to_role!
         else
           codes = if ActiveModel::Type::Boolean.new.cast(params[:select_all]) then Permission.spec_codes
@@ -175,6 +193,7 @@ module Api
       def reactivate
         read_only_guard!
         m = Membership.find(params[:id])
+        guard_member!(m) # bringing a member back gives them their access again
         raise Api::Errors::Conflict.new("pin.taken", "#{m.user.name}'s PIN is now used by another active member. Set a new PIN for #{m.user.name} first.") if m.pin_clashes?
         m.update!(status: "active", deactivated_at: nil)
         audit!("permission_change", record: m, after: { status: "active" })
@@ -182,6 +201,45 @@ module Api
       end
 
       private
+
+      # 29 Dec 2026 review: staff.manage alone (the default Manager) was enough to become Owner. PATCH /staff/:id took
+      # the Owner role or a copy of it, POST /staff/:id/set_pin set the owner's PIN (which then signed in as the owner
+      # on a till), and PATCH /staff/<owner> with no branches locked the owner out. Two rules close it, as PUT
+      # /staff/:id/permissions already had for its codes. Giving a role is giving what it holds:
+      def guard_role!(role)
+        raise Api::Errors::Forbidden.new("staff.owner_role", "Only an owner can make someone an owner") if role.owner? && !current_membership.role.owner?
+        guard_escalation!(role.permission_codes)
+      end
+
+      # ... and a member who holds more than you is not yours to change: guard_member! in the base controller, which
+      # the sign-out actions use too.
+
+      # 29 Dec 2026 check: the two rules above compare permissions only. A Manager limited to Branch Two sent PATCH
+      # /staff/<himself> { all_branches: true } and worked at every branch, or placed a cashier at branches he may not
+      # work at: the branch limit that the order, purchasing and stock guards hold him to was his own to lift. Branches
+      # are given like permissions, only the ones the giver works at. What the member already has stays (the Edit
+      # dialog sends the branches with every save) and taking a branch away is not giving. An owner, and a member who
+      # works at every branch, place anyone anywhere.
+      def guard_branches!(all, ids, was_all: false, was_ids: [])
+        me = current_membership
+        return if me.role.owner? || me.all_branches || was_all
+        raise Api::Errors::Forbidden.new("staff.branch_not_yours", "You work at some branches only, so you cannot give All branches. Choose from your own branches, or ask an owner.") if all
+        extra = ids - was_ids - me.branch_ids
+        return if extra.empty?
+        names = Branch.where(id: extra).order(:created_at).pluck(:name).to_sentence
+        raise Api::Errors::Forbidden.new("staff.branch_not_yours", "You do not work at #{names}, so you cannot place staff there. Ask an owner to make this change.")
+      end
+
+      # "All branches" off with no branch ticked made a member who could work nowhere: every request of theirs answered
+      # 403 "You cannot work at this branch" (29 Dec 2026 review).
+      def no_branch! = raise(Api::Errors::Unprocessable.new("staff.no_branch", "Tick at least one branch, or All branches."))
+
+      # The branches a request names that are open branches of this business, in the order given. An id that is no
+      # branch, or a branch closed since, was saved as it came: a member limited to it could work nowhere.
+      def open_branch_ids(raw)
+        ids = Array(raw).map { |id| id.to_s.strip.downcase }.uniq
+        ids & Branch.active.where(id: ids).pluck(:id)
+      end
 
       # Every invitation for staff.manage; for a rider adder without it, only the invitations for the Rider role.
       def invitation_scope

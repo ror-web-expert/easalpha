@@ -24,7 +24,8 @@ module Api
 
       def aging
         as_of = params[:as_of].present? ? Date.parse(params[:as_of]) : today
-        render json: Customers::Ledger.aging_report(as_of: as_of)
+        # today: the branch's business day, so the report knows a day in the past from today (29 Dec 2026 review).
+        render json: Customers::Ledger.aging_report(as_of: as_of, today: today)
       end
 
       def summary

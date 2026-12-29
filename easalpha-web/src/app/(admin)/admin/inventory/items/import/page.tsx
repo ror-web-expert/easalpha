@@ -10,6 +10,8 @@ import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Field, Table, TBo
 import { toast } from "@/store/toast";
 
 const TEMPLATE = "name,sku,category,unit,purchase_unit,minimum,reorder,opening_qty,cost,section\n";
+// A row's message can be a whole sentence: let it wrap instead of stretching the table.
+const LONG = "h-auto min-w-48 max-w-sm whitespace-normal rounded-md py-0.5";
 
 export default function StockImportPage() {
   const qc = useQueryClient();
@@ -36,7 +38,7 @@ export default function StockImportPage() {
   const hasRows = csv.trim().split("\n").length >= 2;
   return (
     <>
-      <PageHeader icon={Upload} title="Import stock items" description="CSV with headers: name, sku, category, unit, purchase_unit, minimum, reorder, opening_qty, cost, section. Unit codes must exist (g, kg, ml, l, pcs, dz or your own). Opening quantities post as an adjustment document per section; cost is in rupees per unit. Existing SKUs or names are updated." actions={<Link href="/admin/inventory/items"><Button variant="ghost"><ArrowLeft className="h-4 w-4" /> Items</Button></Link>} />
+      <PageHeader icon={Upload} title="Import stock items" description="CSV with headers: name, sku, category, unit, purchase_unit, minimum, reorder, opening_qty, cost, section. Unit codes must exist (g, kg, ml, l, pcs, dz or your own). Opening quantities post as an Opening Balance document per section, once: an item that already has stock movements in a section keeps its stock there. Cost is in rupees per unit. Existing SKUs or names are updated; an empty unit, minimum or reorder leaves what the item has, and a unit cannot change once the item has stock, recipes or orders." actions={<Link href="/admin/inventory/items"><Button variant="ghost"><ArrowLeft className="h-4 w-4" /> Items</Button></Link>} />
       <Card>
         <CardBody className="space-y-3">
           <input type="file" accept=".csv,text/csv" onChange={(e) => onFile(e.target.files?.[0])} className="text-sm" />
@@ -57,7 +59,8 @@ export default function StockImportPage() {
                 <TR key={r.line} className={r.error ? "bg-danger-soft/30" : ""}>
                   <TD className="text-fg-muted">{r.line}</TD><TD className="font-medium">{r.name || <span className="text-fg-muted">(blank)</span>}</TD><TD className="font-mono text-xs">{r.sku ?? ""}</TD><TD>{r.category ?? ""}</TD><TD>{r.unit}</TD><TD>{r.purchase_unit ?? ""}</TD>
                   <TD right>{r.minimum ?? ""}</TD><TD right>{r.reorder ?? ""}</TD><TD right>{r.opening_qty ?? ""}</TD><TD right>{r.cost ?? ""}</TD><TD>{r.section ?? ""}</TD>
-                  <TD>{r.error ? <Badge variant="danger">{r.error}</Badge> : <Badge variant="success">ok</Badge>}</TD>
+                  {/* 29 Dec 2026 review: a row can be imported with its opening quantity left out (the item already has stock there); the note says so before the import runs. */}
+                  <TD>{r.error ? <Badge variant="danger" className={LONG}>{r.error}</Badge> : r.note ? <Badge variant="warning" className={LONG}>{r.note}</Badge> : <Badge variant="success">ok</Badge>}</TD>
                 </TR>
               ))}
             </TBody>
@@ -70,6 +73,7 @@ export default function StockImportPage() {
           <CardBody className="space-y-2">
             <p className="text-sm">Created <b>{result.created}</b>, updated <b>{result.updated}</b>, skipped <b>{result.skipped}</b>.</p>
             {result.opening_documents.length ? <p className="text-sm text-fg-secondary">Opening stock posted as {result.opening_documents.join(", ")}. <Link href="/admin/inventory/stock-actions" className="text-primary hover:underline">View documents</Link></p> : null}
+            {result.opening_skipped ? <p className="text-sm text-warning-ink">{result.opening_skipped} opening quantit{result.opening_skipped === 1 ? "y was" : "ies were"} left out, because the item already has stock movements in that section. If it is opening stock that was never entered, post it as an <Link href="/admin/inventory/stock-actions/new?kind=opening_balance" className="text-primary hover:underline">Opening Balance</Link> in Stock Actions. A Stock Count or an Adjustment would count it as profit.</p> : null}
             <Link href="/admin/inventory/items" className="text-sm text-primary hover:underline">Go to items</Link>
           </CardBody>
         </Card>

@@ -1,24 +1,26 @@
 module Api
   module V1
     class ReceiptsController < BaseController
+      include OrderBranchGuard # a receipt is read, reprinted and sent only for an order of a branch the member works at
+
       before_action :authenticate!
 
       def show
-        order = Order.includes(items: :modifiers).find(params[:id])
+        order = find_order!(params[:id], Order.includes(items: :modifiers))
         render json: Receipts::Builder.build(order)
       end
 
       # POST /orders/:order_id/receipt/reprint  marks the receipt DUPLICATE and logs it
       def reprint
         require_permission!("receipts.reprint")
-        order = Order.includes(items: :modifiers).find(params[:id])
+        order = find_order!(params[:id], Order.includes(items: :modifiers))
         ReceiptEvent.create!(order: order, kind: "reprint", membership_id: current_membership.id, device_id: current_device&.id, channel: "print")
         audit!("update", record: order, after: { reprint: true })
         render json: Receipts::Builder.build(order, duplicate: true)
       end
 
       def printed
-        order = Order.find(params[:id])
+        order = find_order!(params[:id])
         ReceiptEvent.create!(order: order, kind: "print", membership_id: current_membership.id, device_id: current_device&.id, channel: "print")
         head :no_content
       end
@@ -26,7 +28,7 @@ module Api
       # POST /orders/:order_id/receipt/send  phone?  sends the digital receipt by WhatsApp
       def send_receipt
         require_permission!("orders.create", "payments.take", "receipts.reprint")
-        order = Order.includes(:customer).find(params[:id])
+        order = find_order!(params[:id], Order.includes(:customer))
         phone = User.normalize_phone(params[:phone].presence || order.customer&.phone)
         raise Api::Errors::BadRequest.new("receipt.no_phone", "No phone number for this order") if phone.blank?
         msg = Whatsapp::Sender.deliver(phone: phone, template: "digital_receipt", customer_id: order.customer_id,

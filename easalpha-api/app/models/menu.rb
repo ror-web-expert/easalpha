@@ -3,7 +3,9 @@ class Menu < ApplicationRecord
   has_many :categories, -> { where(archived_at: nil).order(:sort_order) }, dependent: :destroy
   validates :name, presence: true
   scope :active, -> { where(archived_at: nil) }
-  after_save { Menu.where.not(id: id).update_all(is_default: false) if is_default }
+  # The menu that stops being the default is stamped as changed, so the change feed sends it to the tills too: without
+  # the stamp a paired till kept two default menus (29 Dec 2026 check, sync-offline-till-5).
+  after_save { Menu.where.not(id: id).where(is_default: true).update_all(is_default: false, updated_at: Time.current) if is_default }
 
   DEFAULT_NAME = "Main menu".freeze
 

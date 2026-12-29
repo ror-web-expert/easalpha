@@ -1,11 +1,12 @@
 module Api
   module V1
     class PurchaseOrdersController < BaseController
+      include PurchasingBranchGuard # an order is loaded with find_purchase_order!, which refuses one of a branch the member does not work at
       before_action :authenticate!
       # SPEC Purchase Orders (9): each step of create, receive and pay has its own permission.
       before_action -> { require_permission!("PURCHASE_ORDERS", "stock.view") }, only: %i[index show summary]
       before_action -> { require_permission!("PO_CREATE") }, only: :create
-      before_action -> { require_permission!("PO_EDIT") }, only: %i[update send_order cancel]
+      before_action -> { require_permission!("PO_EDIT") }, only: %i[update send_order cancel close]
       before_action -> { require_permission!("PO_DELETE") }, only: :destroy
       before_action -> { require_permission!("PO_RECEIVE") }, only: :receive
       before_action -> { require_permission!("PO_PAYMENT") }, only: :pay
@@ -20,11 +21,13 @@ module Api
         scope = scope.where(id: searched_ids(params[:q])) if params[:q].present? # SPEC: search PO number, product or SKU
         scope = scope.where(created_at: Date.parse(params[:from]).beginning_of_day..) if params[:from].present?
         scope = scope.where(created_at: ..Date.parse(params[:to]).end_of_day) if params[:to].present?
-        scope = scope.where("paid_minor <= 0") if params[:payment] == "unpaid"
-        scope = scope.where("paid_minor > 0 AND paid_minor < total_minor") if params[:payment] == "partial"
-        scope = scope.where("paid_minor >= total_minor AND total_minor > 0") if params[:payment] == "paid"
+        # Against what the order's receipts billed, the same figure its Payment badge uses (PurchaseOrder::PAYABLE_SQL).
+        scope = scope.where("purchase_orders.paid_minor <= 0") if params[:payment] == "unpaid"
+        scope = scope.where("purchase_orders.paid_minor > 0 AND purchase_orders.paid_minor < #{PurchaseOrder::PAYABLE_SQL}") if params[:payment] == "partial"
+        scope = scope.where("purchase_orders.paid_minor > 0 AND purchase_orders.paid_minor >= #{PurchaseOrder::PAYABLE_SQL}") if params[:payment] == "paid"
         rows, cursor = paginate(scope)
-        render_page(rows, cursor) { |po| SupplierSerializers.purchase_order(po) }
+        payables = PurchaseOrder.payable_by_id(rows.map(&:id))
+        render_page(rows, cursor) { |po| SupplierSerializers.purchase_order(po, payables: payables) }
       end
 
       # GET /purchase_orders/summary  SPEC KPI tiles: total POs, drafts, received and total value
@@ -40,7 +43,7 @@ module Api
 
       # POST /purchase_orders/:id/pay { amount_minor, method_code, reference?, note? }  (SPEC: create -> receive -> pay)
       def pay
-        po = PurchaseOrder.includes(:supplier).find(params[:id])
+        po = find_purchase_order!(params[:id], PurchaseOrder.includes(:supplier))
         raise Api::Errors::Conflict.new("purchase_order.status", "A #{po.status} order cannot be paid") if po.status.in?(%w[draft cancelled])
         sp = Purchasing::Payments.record!(po.supplier, amount_minor: params.require(:amount_minor).to_i, method_code: params.require(:method_code), actor: current_membership, branch: current_branch,
                                           shift: current_shift, reference: params[:reference], note: params[:note], purchase_order_id: po.id, paid_on: params[:paid_on].present? ? Date.parse(params[:paid_on]) : nil)
@@ -48,7 +51,7 @@ module Api
       end
 
       def show
-        render json: SupplierSerializers.purchase_order(PurchaseOrder.includes(:supplier, lines: %i[stock_item unit], goods_receipts: %i[supplier lines]).find(params[:id]), full: true)
+        render json: SupplierSerializers.purchase_order(find_purchase_order!(params[:id], PurchaseOrder.includes(:supplier, lines: %i[stock_item unit], goods_receipts: %i[supplier lines])), full: true)
       end
 
       # POST /purchase_orders { supplier_id, expected_on, note, lines: [{stock_item_id, unit_id, quantity, unit_cost_minor}], send: true }
@@ -60,7 +63,7 @@ module Api
       end
 
       def update
-        po = PurchaseOrder.find(params[:id])
+        po = find_purchase_order!(params[:id])
         raise Api::Errors::Conflict.new("purchase_order.status", "Only a draft can be edited") unless po.draft?
         po.update!(po_params.except(:supplier_id))
         Purchasing::Orders.replace_lines!(po, lines_param) if params.key?(:lines)
@@ -68,28 +71,37 @@ module Api
       end
 
       def send_order
-        po = PurchaseOrder.find(params[:id])
+        po = find_purchase_order!(params[:id])
         Purchasing::Orders.send!(po)
         render json: SupplierSerializers.purchase_order(po.reload, full: true)
       end
 
       def cancel
-        po = PurchaseOrder.find(params[:id])
+        po = find_purchase_order!(params[:id])
         Purchasing::Orders.cancel!(po, reason: params[:reason])
         render json: SupplierSerializers.purchase_order(po.reload, full: true)
       end
 
+      # POST /purchase_orders/:id/close { reason? }  ends a partly received order whose rest will not come
+      def close
+        po = find_purchase_order!(params[:id])
+        Purchasing::Orders.close!(po, reason: params[:reason])
+        render json: SupplierSerializers.purchase_order(po.reload, full: true)
+      end
+
       # POST /purchase_orders/:id/receive { section_id?, invoice_ref?, received_on?, lines?: [{purchase_order_line_id, quantity, unit_cost_minor, batch_no, expires_on}] }
+      # The receipt belongs to the order's own branch, whichever branch the request works in: it was filed under the
+      # session's branch before, so an order of one branch opened from the supplier ledger while working in another
+      # put its goods into the other branch's default section (29 Dec 2026 review).
       def receive
-        po = PurchaseOrder.includes(lines: %i[stock_item unit]).find(params[:id])
-        section = params[:section_id].present? ? StockSection.active.find(params[:section_id]) : StockSection.default_for(current_branch)
-        grn = Purchasing::Orders.receive!(po, actor: current_membership, branch: current_branch, section: section, lines: params[:lines].present? ? lines_param : nil, invoice_ref: params[:invoice_ref],
-                                          received_on: params[:received_on].present? ? Date.parse(params[:received_on]) : today, note: params[:note])
+        po = find_purchase_order!(params[:id], PurchaseOrder.includes(:branch, lines: %i[stock_item unit]))
+        grn = Purchasing::Orders.receive!(po, actor: current_membership, branch: po.branch, section: purchasing_section!(po.branch), lines: params[:lines].present? ? lines_param : nil, invoice_ref: params[:invoice_ref],
+                                          received_on: params[:received_on].present? ? Date.parse(params[:received_on]) : nil, note: params[:note])
         render json: { receipt: SupplierSerializers.goods_receipt(grn, full: true), purchase_order: SupplierSerializers.purchase_order(po.reload, full: true) }, status: :created
       end
 
       def destroy
-        po = PurchaseOrder.find(params[:id])
+        po = find_purchase_order!(params[:id])
         raise Api::Errors::Conflict.new("purchase_order.status", "Only a draft can be deleted") unless po.draft?
         po.destroy!
         head :no_content

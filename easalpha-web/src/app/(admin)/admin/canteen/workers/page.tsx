@@ -77,7 +77,7 @@ function Workers() {
         </>
       )}
       <Dialog open={!!enrol} onClose={() => setEnrol(null)} title={enrol ? `Enrol ${enrol.name}` : ""} description="Put the worker's finger on the reader; it types its id here. Or type the id your biometric device shows for this worker." size="sm"
-        footer={<><Button variant="secondary" onClick={() => setEnrol(null)}>Cancel</Button><Button loading={busy === "fid"} disabled={fid.trim().length < 2} onClick={saveFingerprint}>Save</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setEnrol(null)}>Cancel</Button><Button loading={busy === "fid"} disabled={!fid.trim()} onClick={saveFingerprint}>Save</Button></>}>
         <Field label="Fingerprint id"><Input autoFocus value={fid} onChange={(e) => setFid(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void saveFingerprint(); }} placeholder="e.g. 1042 or FP-001" /></Field>
       </Dialog>
     </>

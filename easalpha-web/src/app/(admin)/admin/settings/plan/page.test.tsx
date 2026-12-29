@@ -13,7 +13,7 @@ import PlanPage from "./page";
 // L2, 7 Nov 2026: the Open invoices card added every open invoice up as rupees, so a business billed in dollars read
 // "Rs 39 due" for a $39 invoice.
 const invoice = (over: Partial<BillingInvoice>): BillingInvoice => ({
-  id: "inv-1", number: "INV-0001", amount_minor: 39_00, currency: "USD", due_on: "2026-11-14", status: "unpaid", period_label: "Nov 2026", lines: [], payment_method: null, payment_reference: null,
+  id: "inv-1", number: "INV-0001", amount_minor: 39_00, currency: "USD", due_on: "2026-11-14", status: "open", period_label: "Nov 2026", lines: [], payment_method: null, payment_reference: null,
   reported_at: null, confirmed_at: null, created_at: "2026-11-07T08:00:00Z", ...over,
 });
 const billing = (invoices: BillingInvoice[]): Billing => ({
