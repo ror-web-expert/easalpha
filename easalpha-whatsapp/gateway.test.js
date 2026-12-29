@@ -107,11 +107,13 @@ test("after a scan the link restarts once and the session stays connecting until
   const first = h.last();
   first.ev.emit("connection.update", { qr: "code-1" });
   await tick();
-  first.user = { id: ME };
+  // first.user stays empty, as with the real library: it copies the socket when it makes it, so the socket that
+  // showed the code never learns who scanned it. Only the reopened one knows.
   first.ev.emit("connection.update", { isNewLogin: true, qr: undefined });
   first.ev.emit("connection.update", closeWith(515, "Stream Errored (restart required)"));
   await tick(2);
   assert.deepEqual([h.gw.view(s).status, h.gw.view(s).linked, h.gw.view(s).last_error], ["connecting", true, null], "never disconnected in between");
+  assert.equal(fs.existsSync(path.join(h.root, "biz1")), true, "the link the phone just made is kept");
   await tick(40);
   assert.equal(h.socks.length, 2, "opened again by itself");
   h.last().user = { id: ME };

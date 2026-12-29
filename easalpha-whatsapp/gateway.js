@@ -205,7 +205,10 @@ export function createGateway({ root, token = "", apiUrl = "", log, connect = ba
 
   function closed(s, sock, error) {
     const code = error?.output?.statusCode;
-    const scanned = !!sock.user?.id;
+    // s.linked, not only sock.user: the library copies the socket when it makes it, so on the socket that showed
+    // the code user stays empty after the scan. Read alone it called every scan "not scanned", and the link the
+    // phone had just made was thrown away at the restart WhatsApp asks for (515).
+    const scanned = s.linked || !!sock.user?.id;
     s.sock = null;
     s.qr = null;
     log.warn({ id: s.id, code, scanned }, "closed");
