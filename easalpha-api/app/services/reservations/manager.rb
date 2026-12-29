@@ -13,9 +13,16 @@ module Reservations
       check_conflict!(r)
       # A deposit is held on the customer's khata, which only exists while customer accounts are on.
       BusinessModules.require!(branch.business, "customer_accounts") if r.deposit_minor.positive?
+      # 29 Dec 2026 review: a deposit typed with no customer picked (or no method) was saved on the booking and counted
+      # under "Deposits held" while no payment was recorded anywhere. A deposit is refused unless it can be recorded.
+      raise Api::Errors::BadRequest.new("reservation.deposit", "A deposit cannot be less than zero") if r.deposit_minor.negative?
+      if r.deposit_minor.positive?
+        raise Api::Errors::BadRequest.new("reservation.deposit_customer", "Pick a customer to take a deposit: it is recorded on the customer's account. Or book without a deposit.") unless customer
+        raise Api::Errors::BadRequest.new("reservation.deposit_method", "Choose how the deposit was paid") if attrs[:deposit_method_code].blank?
+      end
       Reservation.transaction do
         r.save!
-        if r.deposit_minor.positive? && customer && attrs[:deposit_method_code].present?
+        if r.deposit_minor.positive?
           cp = Payments::Khata.receive!(customer, amount_minor: r.deposit_minor, method_code: attrs[:deposit_method_code], reference: "Reservation deposit", actor: actor, branch: branch, direction: "received")
           r.update!(deposit_payment_id: cp.id)
         end
@@ -34,8 +41,12 @@ module Reservations
 
     def update!(r, attrs)
       raise Api::Errors::Conflict.new("reservation.status", "Reservation is #{r.status}") unless r.status.in?(%w[booked confirmed])
-      r.assign_attributes(attrs.slice(:guest_name, :phone, :party_size, :notes, :table_id, :deposit_minor))
-      BusinessModules.require!(r.branch.business, "customer_accounts") if r.deposit_minor_changed? && r.deposit_minor.positive?
+      # 29 Dec 2026 review: the deposit is the payment recorded when the table was booked. A new figure here moved no
+      # money, so the booking showed a deposit the customer's account did not hold. The same figure sent back is fine.
+      if attrs.key?(:deposit_minor) && attrs[:deposit_minor].to_i != r.deposit_minor
+        raise Api::Errors::BadRequest.new("reservation.deposit_fixed", "The deposit is taken when the table is booked and cannot be changed here. Record more money, or money given back, under Customers, Customer Payments.")
+      end
+      r.assign_attributes(attrs.slice(:guest_name, :phone, :party_size, :notes, :table_id))
       r.starts_at = Time.iso8601(attrs[:starts_at].to_s) if attrs[:starts_at].present?
       r.ends_at = Time.iso8601(attrs[:ends_at].to_s) if attrs[:ends_at].present?
       check_conflict!(r)

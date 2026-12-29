@@ -1,4 +1,4 @@
-import type { StorefrontOrderStage } from "@/lib/types";
+import type { StorefrontOrderStage, StorefrontPrices, StorefrontProduct } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 
 // Pure helpers for the public storefront cart and order tracking. No React, no store: everything here is unit-tested in
@@ -29,6 +29,38 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 /** One cart line per product + variant; the same variant tapped twice bumps the quantity instead of adding a row. */
 export function lineKey(productId: string, variantId?: string | null): string {
   return variantId ? `${productId}:${variantId}` : productId;
+}
+
+/** A dish or a size as the storefront sends it. */
+export interface PricedItem { price_minor: number; prices?: StorefrontPrices | null }
+
+/**
+ * What an order of this type is charged for a dish or a size. The server prices a line by its order type (a Rs 450
+ * burger can be Rs 500 delivered), so the menu and the cart must show that price, not the menu's base price (29 Dec
+ * 2026 review). Falls back to the base price when the page carries no order-type prices.
+ */
+export function priceFor(item: PricedItem, orderType: StorefrontOrderType): number {
+  const price = item.prices?.[orderType];
+  return typeof price === "number" ? price : item.price_minor;
+}
+
+/** The order type the menu and the cart are priced for: the guest's choice, or pickup when the restaurant does not deliver. */
+export function pricedOrderType(orderType: StorefrontOrderType, deliveryOn: boolean): StorefrontOrderType {
+  return orderType === "delivery" && !deliveryOn ? "takeaway" : orderType;
+}
+
+/**
+ * The cart's lines at the prices of the chosen order type, read from the menu as it is now: the cart keeps the price a
+ * line was added at, which is the other order type's once the guest switches, or an old one after a price change. A
+ * line whose dish or size is no longer on the menu keeps the price it was added at; the server answers for it.
+ */
+export function pricedLines(lines: StorefrontCartLine[], products: StorefrontProduct[], orderType: StorefrontOrderType): StorefrontCartLine[] {
+  return lines.map((l) => {
+    const product = products.find((p) => p.id === l.product_id);
+    const item = l.variant_id ? product?.variants.find((v) => v.id === l.variant_id) : product;
+    const unit = item ? priceFor(item, orderType) : l.unit_minor;
+    return unit === l.unit_minor ? l : { ...l, unit_minor: unit };
+  });
 }
 
 export function subtotal(lines: StorefrontCartLine[]): number {

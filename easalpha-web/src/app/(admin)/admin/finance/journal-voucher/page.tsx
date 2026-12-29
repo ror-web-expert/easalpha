@@ -6,7 +6,7 @@ import { api, errorMessage } from "@/lib/api";
 import type { JournalEntry } from "@/lib/types";
 import type { JournalSummary } from "@/lib/types-finance";
 import { formatMoney } from "@/lib/money";
-import { formatDate, isoDay } from "@/lib/dates";
+import { formatDate } from "@/lib/dates";
 import { useDebounced, usePagedList } from "@/lib/hooks";
 import { useCan } from "@/store/auth";
 import { toast } from "@/store/toast";
@@ -45,7 +45,9 @@ export default function JournalVoucherPage() {
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [reverse, setReverse] = useState<{ entry: JournalEntry; reason: string } | null>(null);
   const [newOpen, setNewOpen] = useState(false);
-  const [header, setHeader] = useState<Header>({ business_day: isoDay(), description: "" });
+  // The voucher's day starts as the business day, which is also the latest day the API takes. 29 Dec 2026 review: it
+  // was the browser's calendar date, so after midnight a new voucher was refused as dated after today.
+  const [header, setHeader] = useState<Header>({ business_day: today, description: "" });
   const [lines, setLines] = useState<VoucherLine[]>(freshLines);
   const [error, setError] = useState<string | null>(null);
   // Equity and Liabilities link here with ?new=1 to open the form straight away.
@@ -68,7 +70,7 @@ export default function JournalVoucherPage() {
   const post = useAction<void, JournalEntry>(["journal", "journal_summary", "gl_accounts", "gl_ledger"], () => api<JournalEntry>("/finance/journal", { method: "POST", body: { business_day: header.business_day, description: header.description.trim(), lines: filledLines(lines).map((l) => ({ gl_account_id: l.gl_account_id, debit_minor: l.debit_minor, credit_minor: l.credit_minor, description: l.description || null })) } }));
   const reverseM = useAction<{ id: string; reason: string }, JournalEntry>(["journal", "journal_summary", "gl_accounts", "gl_ledger"], ({ id, reason }) => api<JournalEntry>(`/finance/journal/${id}/reverse`, { method: "POST", body: { reason } }));
   const update = (key: string, patch: Partial<VoucherLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
-  const resetForm = () => { setHeader({ business_day: isoDay(), description: "" }); setLines(freshLines()); setError(null); };
+  const resetForm = () => { setHeader({ business_day: today, description: "" }); setLines(freshLines()); setError(null); };
   const submit = () => {
     setError(null);
     post.mutate(undefined, {
@@ -133,7 +135,7 @@ export default function JournalVoucherPage() {
         footer={<><Button variant="secondary" onClick={() => { resetForm(); }} disabled={!canPost}>Clear</Button><Button variant="secondary" onClick={() => setNewOpen(false)}>Cancel</Button><Button onClick={submit} loading={post.isPending} disabled={!canPost || !ready}>Post voucher</Button></>}>
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-[180px_1fr]">
-            <Field label="Business day"><Input type="date" value={header.business_day} max={isoDay()} onChange={(e) => setHeader({ ...header, business_day: e.target.value })} disabled={!canPost} /></Field>
+            <Field label="Business day"><Input type="date" value={header.business_day} max={today} onChange={(e) => setHeader({ ...header, business_day: e.target.value })} disabled={!canPost} /></Field>
             <Field label="Description"><Input value={header.description} placeholder="Why this entry exists" onChange={(e) => setHeader({ ...header, description: e.target.value })} disabled={!canPost} autoFocus /></Field>
           </div>
           <Table>

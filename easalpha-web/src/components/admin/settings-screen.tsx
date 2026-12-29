@@ -52,8 +52,10 @@ const SELECT_OPTIONS: [suffix: string, options: ControlSpec["options"]][] = [
 export const DEFAULT_METHODS: { value: string; label: string }[] = [
   { value: "cash", label: "Cash" }, { value: "card", label: "Card" }, { value: "easypaisa", label: "Easypaisa" }, { value: "jazzcash", label: "JazzCash" }, { value: "bank", label: "Bank transfer" }, { value: "khata", label: "Khata (account)" },
 ];
-/** String keys whose value is a secret the API masks as "set"; shown as a password field like a pin, any length. */
-const SECRET_SUFFIXES = [".access_code", ".bearer_token", ".token", ".access_token"];
+/** String keys whose value is a secret the API masks as "set"; shown as a password field like a pin, any length.
+ *  Only the keys the API masks: ".token" was here too and caught pos.print_server.token, which the API returns as it
+ *  is (tablets read it), so its badge said "not set" after a save and it could not be cleared (29 Dec 2026 review). */
+const SECRET_SUFFIXES = [".access_code", ".bearer_token", ".access_token"];
 
 /** Which control a key gets. Pure, so screens stay predictable and the mapping can be tested. */
 export function controlFor(key: Pick<SettingKey, "key" | "type">): ControlSpec {

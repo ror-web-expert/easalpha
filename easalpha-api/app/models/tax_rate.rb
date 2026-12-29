@@ -5,6 +5,10 @@ class TaxRate < ApplicationRecord
   validates :name, presence: true
   validates :rate, numericality: { greater_than_or_equal_to: 0, less_than: 100 }
   validates :authority, inclusion: { in: AUTHORITIES }
+  # No authority is the word "none". The tax rate form sent its None as a blank and was refused with "Authority is not
+  # included in the list" (29 Dec 2026 review); the form now sends "none", and a blank from a page loaded before that
+  # means the same.
+  before_validation { self.authority = "none" if authority.blank? }
   scope :active, -> { where(active: true) }
 
   # Settings, Charges & Tax, Tax: the owner can stop charging tax without deleting the rates.

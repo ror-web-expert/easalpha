@@ -163,7 +163,12 @@ module Loyalty
     s = settings
     sent = 0
     Customer.active.where(whatsapp_opt_in: true, opted_out_at: nil).where.not(phone: nil).where("EXTRACT(MONTH FROM birthday) = ? AND EXTRACT(DAY FROM birthday) = ?", today.month, today.day).find_each do |c|
-      code = "BDAY#{today.strftime('%d%m')}#{c.khata_no}"
+      # The year is in the code. 29 Dec 2026 review: the code was BDAY + day + month + khata number, the same every
+      # year, so from the second birthday on last year's coupon was found here and the customer got no offer again.
+      # Year first, in four digits: such a code can never read as one of the old ones (their fifth and sixth
+      # characters are a month), so a coupon made before this change stops nobody. The check below is still what
+      # keeps a second run on the same day from sending a second coupon.
+      code = "BDAY#{today.strftime('%Y%d%m')}#{c.khata_no}"
       next if Promotion.where(coupon_code: code).exists?
       Promotion.create!(name: "Birthday offer for #{c.name}", kind: "coupon", value: s["birthday_discount_percent"].to_i, coupon_code: code, valid_from: Time.current, valid_to: s["birthday_offer_days"].to_i.days.from_now, unit_limit: 1)
       Whatsapp::Sender.deliver(phone: c.phone, template: "birthday_offer", kind: "marketing", customer_id: c.id, variables: { name: c.name, code: code, percent: s["birthday_discount_percent"], days: s["birthday_offer_days"] })

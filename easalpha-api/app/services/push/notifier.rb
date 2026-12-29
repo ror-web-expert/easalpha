@@ -22,7 +22,7 @@ module Push
       when :tills then PushSubscription.where(app: %w[pos kitchen]).or(PushSubscription.where(membership_id: manager_ids))
       else PushSubscription.where(membership_id: manager_ids)
       end
-      deliver(subs, title: n.title, body: n.body, url: admin_url(n.link), kind: n.kind, tag: n.kind)
+      deliver(subs, title: n.title, body: n.body, url: n.admin_path || "/admin", kind: n.kind, tag: n.kind)
     end
 
     def manager_ids = Membership.active.includes(:role).select { |m| MANAGER_CODES.any? { |c| m.can?(c) } }.map(&:id)
@@ -45,8 +45,5 @@ module Push
       Rails.logger.warn("[push] enqueue failed: #{e.message}")
       0
     end
-
-    # Admin notifications link to the old admin paths; the sidebar redirects keep them working.
-    def admin_url(link) = link.to_s.start_with?("/admin") || link.blank? ? (link.presence || "/admin") : "/admin#{link}"
   end
 end

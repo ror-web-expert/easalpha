@@ -70,7 +70,7 @@ const API_NEEDS: Record<string, string[][]> = {
   "/admin/customers/ar-aging": [["customers.view", "customers.manage", "khata.collect", "reports.view_all", "finance.view"]],
   "/admin/customers/campaigns": [["MARKETING", "MARKETING_CAMPAIGN", "MARKETING_CAMPAIGN_LOG", "settings.manage"]],
   "/admin/customers/reservations": [["orders.create", "tables.manage", "customers.manage"], ["orders.create", "tables.manage", "kitchen.view"]],
-  "/admin/orders/qr": [["orders.create", "kitchen.view"]],
+  "/admin/orders/qr": [["orders.create"]], // 29 Dec 2026 review: kitchen.view no longer opens the accept-or-reject queue
   "/admin/staff/cashiers": [],
   "/admin/staff/sessions": [["staff.manage"]],
   "/admin/staff/order-takers": [],

@@ -12,6 +12,7 @@ import { useModules } from "@/lib/modules";
 import { Cards, FilterBar, LoadMore, PageHeader } from "@/components/admin/page";
 import { useList } from "@/components/admin/crud";
 import { CustomerPicker, fromLocalInput, reservationStatusVariant, toLocalInput } from "@/components/admin/phase3";
+import { depositNeedsCustomer, depositRecorded, depositsHeld } from "@/components/admin/reservation-deposits";
 import { Badge, Button, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, SummaryCard, Table, TBody, TD, TH, THead, TR, Tabs, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
 
@@ -46,7 +47,7 @@ export default function ReservationsPage() {
   });
   useEffect(() => { if (form && !form.deposit_method_code && methods.data?.length) setForm({ ...form, deposit_method_code: methods.data.find((m) => m.kind === "cash")?.code ?? methods.data[0].code }); }, [form, methods.data]);
   const rows = list.rows;
-  const counts = useMemo(() => ({ live: rows.filter((r) => r.status === "booked" || r.status === "confirmed").length, seated: rows.filter((r) => r.status === "seated").length, covers: rows.filter((r) => r.status !== "cancelled" && r.status !== "no_show").reduce((a, r) => a + r.party_size, 0), deposits: rows.reduce((a, r) => a + (r.status === "cancelled" ? 0 : r.deposit_minor), 0) }), [rows]);
+  const counts = useMemo(() => ({ live: rows.filter((r) => r.status === "booked" || r.status === "confirmed").length, seated: rows.filter((r) => r.status === "seated").length, covers: rows.filter((r) => r.status !== "cancelled" && r.status !== "no_show").reduce((a, r) => a + r.party_size, 0), deposits: depositsHeld(rows) }), [rows]);
   const openNew = () => { const d = new Date(); d.setMinutes(0, 0, 0); d.setHours(d.getHours() + 1); setForm({ customer: null, guest_name: "", phone: "", party_size: "2", starts_at: mode === "day" && day !== isoDay() ? `${day}T19:00` : toLocalInput(d), duration: "90", table_id: "", deposit_minor: 0, deposit_method_code: "", notes: "" }); };
   return (
     <>
@@ -75,7 +76,7 @@ export default function ReservationsPage() {
                   <TD right>{r.party_size}</TD>
                   <TD>{r.table_code ? <Badge variant="outline">{r.table_code}</Badge> : <span className="text-xs text-fg-muted">unassigned</span>}</TD>
                   <TD><Badge variant={reservationStatusVariant(r.status)}>{titleCase(r.status)}</Badge>{r.reminder_sent_at ? <div className="text-[11px] text-fg-muted">reminded</div> : null}</TD>
-                  <TD right>{r.deposit_minor ? formatMoney(r.deposit_minor) : "-"}</TD>
+                  <TD right>{r.deposit_minor ? formatMoney(r.deposit_minor) : "-"}{r.deposit_minor && !depositRecorded(r) ? <div className="text-[11px] text-fg-muted">not recorded</div> : null}</TD>
                   <TD className="max-w-xs truncate text-fg-secondary">{r.notes ?? ""}</TD>
                   <TD right>
                     <div className="flex justify-end gap-0.5">
@@ -94,7 +95,7 @@ export default function ReservationsPage() {
       )}
       <LoadMore cursor={list.nextCursor} onLoad={() => list.fetchNextPage()} loading={list.isFetchingNextPage} />
       <Dialog open={!!form} onClose={() => setForm(null)} title="New reservation" description="Pick a customer or type a guest name. The table list shows only tables free for that time." size="lg"
-        footer={<><Button variant="secondary" onClick={() => setForm(null)}>Cancel</Button><Button loading={create.isPending} disabled={!form || (!form.customer && !form.guest_name.trim()) || !fromLocalInput(form.starts_at)} onClick={() => form && create.mutate(form)}>Book</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setForm(null)}>Cancel</Button><Button loading={create.isPending} disabled={!form || (!form.customer && !form.guest_name.trim()) || !fromLocalInput(form.starts_at) || depositNeedsCustomer(form)} onClick={() => form && create.mutate(form)}>Book</Button></>}>
         {form ? (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Customer" hint={khata ? "Optional; needed to hold a deposit on khata" : "Optional"} className="sm:col-span-2"><CustomerPicker value={form.customer} onPick={(c) => setForm({ ...form, customer: c, guest_name: form.guest_name || c.name, phone: form.phone || c.phone || "" })} onClear={() => setForm({ ...form, customer: null })} /></Field>
@@ -112,7 +113,7 @@ export default function ReservationsPage() {
             {/* Deposits sit on the customer's khata, so the fields only show while the Customer accounts module is on. */}
             {khata ? (
               <>
-                <Field label="Deposit" hint={form.deposit_minor && !form.customer ? "Pick a customer to record a deposit" : "Recorded as a khata payment; applied at the bill"}><MoneyInput value={form.deposit_minor} onChange={(v) => setForm({ ...form, deposit_minor: v })} /></Field>
+                <Field label="Deposit" hint={depositNeedsCustomer(form) ? "Pick a customer above to take a deposit, or clear it to book without one" : "Recorded as a khata payment; applied at the bill"}><MoneyInput value={form.deposit_minor} onChange={(v) => setForm({ ...form, deposit_minor: v })} /></Field>
                 <Field label="Deposit method"><Select value={form.deposit_method_code} onChange={(e) => setForm({ ...form, deposit_method_code: e.target.value })} disabled={!form.deposit_minor}>{methods.data?.filter((m) => m.active && m.kind !== "khata").map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}</Select></Field>
               </>
             ) : null}

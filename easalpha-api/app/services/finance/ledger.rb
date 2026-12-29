@@ -15,33 +15,45 @@ module Finance
       { business_day: day, rows: rows, by_kind: by_kind, by_account: by_account, in_minor: entries.where("amount_minor > 0").sum(:amount_minor), out_minor: entries.where("amount_minor < 0").sum(:amount_minor) }
     end
 
+    # The internal methods (the canteen's company subsidy, the payroll's salary deduction): they move no money and
+    # have no payment account, their postings go to the journal only (PaymentMethod#ensure_account!). The checks
+    # below leave them out as they leave out khata. 29 Dec 2026 review: they left out khata alone, so every
+    # subsidised canteen meal read as a payment that was never posted. Not a khata-kind one, which is already left
+    # out as khata and must not be taken off twice.
+    def internal_methods = PaymentMethod.where(internal: true).where.not(kind: "khata")
+
     # Paid orders versus what the account ledger recorded for the day, by payment method and in total. Sales and
-    # refunds on account (any khata-kind method) move no money account, so neither is expected in the ledger.
+    # refunds on account (any khata-kind method) and by an internal method move no money account, so none of them
+    # is expected in the ledger.
     def reconciliation(branch:, day:)
       payments = Payment.where(branch_id: branch.id, business_day: day, status: "captured")
       by_method = payments.group(:method_code).sum(:amount_minor)
       posted = AccountEntry.where(branch_id: branch.id, business_day: day, kind: "order_payment").sum(:amount_minor)
       refunds = Refund.where(branch_id: branch.id, business_day: day)
       khata_refunds = refunds.by_method_kind("khata").sum(:amount_minor)
+      internal_refunds = refunds.where(payment_method_id: internal_methods.select(:id)).sum(:amount_minor)
       refunds = refunds.sum(:amount_minor)
       posted_refunds = -AccountEntry.where(branch_id: branch.id, business_day: day, kind: "refund").sum(:amount_minor)
       khata = payments.by_method_kind("khata").sum(:amount_minor)
-      expected = payments.sum(:amount_minor) - khata
-      expected_refunds = refunds - khata_refunds
+      internal = payments.where(payment_method_id: internal_methods.select(:id)).sum(:amount_minor)
+      expected = payments.sum(:amount_minor) - khata - internal
+      expected_refunds = refunds - khata_refunds - internal_refunds
       paid_orders = Order.where(branch_id: branch.id, business_day: day, status: %w[paid closed refunded])
       { business_day: day, paid_orders: paid_orders.count, sales_minor: paid_orders.sum(:total_minor), payments_minor: payments.sum(:amount_minor), by_method: by_method, khata_minor: khata,
-        expected_posted_minor: expected, posted_minor: posted, difference_minor: posted - expected, refunds_minor: refunds, khata_refunds_minor: khata_refunds, posted_refunds_minor: posted_refunds,
+        internal_minor: internal, expected_posted_minor: expected, posted_minor: posted, difference_minor: posted - expected, refunds_minor: refunds, khata_refunds_minor: khata_refunds,
+        internal_refunds_minor: internal_refunds, posted_refunds_minor: posted_refunds,
         refund_difference_minor: posted_refunds - expected_refunds, balanced: (posted - expected).zero? && (posted_refunds - expected_refunds).zero? }
     end
 
     # Integrity: every paid order fully paid, every captured payment posted once, no unreversed negative drawer, ledger rows never edited.
+    # "Posted once" is asked of money methods only: a payment on account or by an internal method has no ledger row.
     def integrity(branch:, from:, to:)
       issues = []
       Order.where(branch_id: branch.id, business_day: from..to, status: %w[paid closed]).find_each do |o|
         paid = Payment.where(order_id: o.id, status: "captured").sum(:amount_minor)
         issues << { kind: "order_underpaid", order_id: o.id, label: o.label, business_day: o.business_day, detail: "paid #{paid} of #{o.total_minor}" } if paid < o.total_minor
       end
-      Payment.joins(:payment_method).where(branch_id: branch.id, business_day: from..to, status: "captured").where.not(payment_methods: { kind: "khata" }).find_each do |p|
+      Payment.joins(:payment_method).where(branch_id: branch.id, business_day: from..to, status: "captured").where.not(payment_methods: { kind: "khata" }).where(payment_methods: { internal: false }).find_each do |p|
         n = AccountEntry.where(ref_table: "payments", ref_id: p.id, kind: "order_payment").count
         issues << { kind: n.zero? ? "payment_not_posted" : "payment_posted_twice", payment_id: p.id, order_id: p.order_id, business_day: p.business_day, detail: "#{n} ledger rows" } if n != 1
       end

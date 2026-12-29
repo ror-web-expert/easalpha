@@ -800,6 +800,56 @@ Also to do by hand after that deploy:
 - AI Pricing keeps the insights stored before the deploy until the 05:00 job runs or someone presses Refresh on the
   page.
 
+**After the deploy of the second part of the 29 Dec 2026 review.** That deploy runs no migration and rewrites no
+stored row. Deploy it when no campaign is due. These checks change nothing; run them as the ones above.
+
+```sql
+-- Shifts still open from an earlier day. Each one holds up the lock of every later day at its branch: Day close
+-- reads "Not ready (1 open shift)". Ask the owner to close it at its till, so the real count is recorded; a forced
+-- lock closes it at its expected cash with no count. A shift opened yesterday evening is normal until the day end.
+SELECT business_id, branch_id, business_day, opened_at FROM shifts
+WHERE status = 'open' AND business_day < CURRENT_DATE ORDER BY business_day;
+
+-- Reservations that show a deposit for which no payment was recorded. The page shows "not recorded" under the
+-- figure and no longer counts it in Deposits held. The money is in no drawer, account or ledger: check each by hand.
+SELECT business_id, guest_name, starts_at, status, deposit_minor FROM reservations
+WHERE deposit_minor > 0 AND deposit_payment_id IS NULL;
+
+-- Campaigns that will still go out by themselves, or that an older version left half sent. A Scheduled one may be
+-- a draft the old Save draft stored with a time: confirm each with its owner. One left at Sending is not resumed
+-- and can only be deleted.
+SELECT business_id, name, status, scheduled_at FROM campaigns WHERE status IN ('scheduled', 'sending');
+```
+
+What was read from the live server on 29 Dec 2026, before that deploy: the Demo Cafe had one shift open since 26 Nov
+2026 and no other business had a shift open from an earlier day; no reservation carried a deposit; no campaign
+existed.
+
+What changes on the live server with that deploy, and what to do by hand:
+
+- Day close reads "Not ready (1 open shift)" for every unlocked day after an earlier day's shift was left open,
+  where it read Ready before. For the Demo Cafe: close the shift of 26 Nov 2026 at its till, or lock a day with
+  Force lock.
+- A day that has not started can no longer be locked. A day that was locked ahead by mistake before the deploy can
+  still be picked on Day close and reopened.
+- Entries from the Customer Feedback QR leave the public store page and its rating. The restaurant still reads them
+  under Customer Feedback and Customer Reviews.
+- A delivery zone, a regular discount tier or a loyalty redemption option that was switched off earlier comes back
+  on its admin page as Inactive. It was hidden, never archived. It stays unused until it is switched on, and can be
+  deleted there.
+- A Kitchen role login, or a custom role with `kitchen.view` and without `orders.create`, no longer has the Online
+  & QR orders page and its queue.
+- The reports read old days by the new rules from the first request: Order Taker Reports rise by the online and QR
+  orders that nobody took, to the Sales report's figure; Discount Rate drops where many small orders are
+  discounted; the Sales Calendar day popup takes money handed back off the line it went back through.
+- A Trial Balance that read Balanced over a one-sided opening balance on a chart account now reads Out of balance,
+  as the Balance Sheet already did. Enter the other side, usually on Owner's Capital.
+- Do not run `BirthdayOffersJob` by hand on the day of the deploy. Coupons made that morning carry the old code
+  (without the year), so a second run would not find them and would send those customers a second coupon. The
+  job's own run at 09:00 is safe.
+- AI Pricing: as after the first part, the stored insights keep their old figures until the 05:00 job runs or
+  someone presses Refresh.
+
 ### 8.5 Mail, WhatsApp, Paddle, errors
 
 - **Mail.** Set `SMTP_ADDRESS`, `SMTP_USERNAME`, `SMTP_PASSWORD` and `MAIL_FROM` in `.env`, then
@@ -1193,7 +1243,8 @@ it in Printers).
 1. On the till: EasAlpha, Printers shows "Tablets print through http://LAN-IP:PORT/print" and the install's
    token.
 2. In the admin panel: Settings, Print Server. Enter that IP, the port and the token. Tablets pick it up on
-   their next sync.
+   their next sync. The page shows the saved token as it is, so it can be compared with the till's, changed or
+   cleared.
 3. Give the till computer a fixed IP on the router.
 4. On Windows, allow the port through the firewall when asked on first run.
 
@@ -1424,6 +1475,14 @@ cd deploy && docker compose --env-file .env -f docker-compose.yml -f docker-comp
 | 29 Dec 2026 | Same review: PIN guessing was never locked out. A right PIN typed between guesses cleared the count of wrong ones, so every PIN of a business could be tried on a till. And the answer "this PIN is already in use" told a member who sets PINs which PINs exist | Wrong PINs have a second count that a right PIN does not clear: 20 in an hour lock the till, or the member's approvals, for 15 minutes. Each PIN a member who is not an owner tries to set is counted too. The counts live in the Rails cache, which is the file store of the one server |
 | 29 Dec 2026 | Same review: every signed-in member read the business-wide alerts, so a kitchen or rider session saw the day's sales in the daily summary and each shift's cash short | The alerts that carry money (`Notification::MONEY_KINDS`) are shown only to members who are also sent them as a push. The list, the bell count, mark as read and delete all use `Notification.visible_to` |
 | 29 Dec 2026 | Same review: the branch limit of a member held only for the branch a request worked at. A member limited to one branch opened, changed and paid another branch's orders, purchase orders, stock documents, drawers and expenses by their ids. Such a member also signed in at the main branch and then got 403 on every request | A record that belongs to a branch is loaded through a branch guard (`OrderBranchGuard`, `PurchasingBranchGuard`, `StockBranchGuard`, `CashBranchGuard`). A member limited to some branches signs in at one of their own |
+| 29 Dec 2026 | Whole-app review, second part: entries from the Customer Feedback QR are private and carry the guest's name, phone and table in the comment. The public store page listed them as reviews and counted them in its rating | The public store page reads only reviews whose source is not `qr`, for the list and for the rating (`StorefrontController#show`). Private text never goes on a page that needs no login |
+| 29 Dec 2026 | Same part: both guest order endpoints (the storefront and the QR table page) took any active product by its id. A dish hidden from online, or one of a staff menu, could be ordered with a hand-made request, and a dish with sizes sent with no size was charged its base price, which is nothing on a dish priced by its sizes | A guest's lines pass `Orders::GuestMenu.check!` before the order is built: only the dishes and deals the guest menus show, a size of the dish's own (and always a size for a dish priced only by its sizes), and the menu's hours where no cashier stands in between. The till keeps its own rules |
+| 29 Dec 2026 | Same part: the store page listed dishes and added up the cart at the base price, while the order was charged the price of its order type at the branch, so a guest could be charged another amount than the page showed | The store page shows, for each dish and size, what a delivery and a pickup order pay, from `Product#price_for`, the call the order is charged by |
+| 29 Dec 2026 | Same part: a login that held only `kitchen.view` (the Kitchen role, or `KDS` alone) read online and QR guests' phone numbers and addresses in the queue of online and QR orders, could accept or reject their orders, and heard the till's live feed | The queue (`QrOrdersController`) and `OrdersChannel` ask for `orders.create`. The kitchen display's cards carry no customer name or phone |
+| 29 Dec 2026 | Same part: with cashier accept on, a guest's round that still waited for the cashier was already on the kitchen display as a line of the running order, so it could be cooked before it was accepted, or although it was rejected. The first fix hid every line not yet sent, which would also have hidden the lines moved by a table merge | The display leaves out only the round that waits for the cashier (`Qr::Ordering.waiting_round`, while `qr_status` is `pending`). A table merge sends the moved unsent lines to the kitchen with a `changed` ticket |
+| 29 Dec 2026 | Same part: a campaign sent while WhatsApp could not send was marked Sent with a count, although every message was only stored, and a sent campaign cannot be sent again. A send that stopped part-way began again from the first customer. No campaign existed on the live server, so nobody was affected | `Campaigns::Sender.send!` asks `Whatsapp::Provider.require_live!` before it changes anything. Send now answers 409 `whatsapp.not_connected`; a scheduled campaign that is due stays Scheduled and the owner is told once. The send is one transaction that holds the campaign's row, and its delivery jobs go to the queue inside it |
+| 29 Dec 2026 | Same part: `PreorderDueJob` looked at open orders only, so a pre-order paid in full, whose status is paid, was never announced to anyone. The first fix had no limit on the past and would have announced every old paid pre-order on its first run | The job takes open orders and orders the kitchen still has lines to make, due from two hours ahead back to twelve hours ago |
+| 29 Dec 2026 | Same part: a shift left open from an earlier day did not hold up the lock of a later day and was not closed by a forced lock, so its close later wrote its count on a locked day. The Day close page also offered the calendar date, so after midnight a day that had not started could be locked, and every sale was refused the next morning. The Demo Cafe had a shift open since 26 Nov 2026 | A day answers for its own shifts and for any earlier shift that is still open (`Shifts::DayCloser.shifts_for`). A day later than the branch's business day cannot be locked (`day.not_started`, 400). After the deploy, run the open-shift check in section 8.4 |
 | 26 Nov 2026 | Tailscale SSH does not admit `tag:ci` | Tailscale SSH stays off on the server. Key expiry stays disabled |
 | 6 Dec 2026 | `easalpha-web/next.config.ts` imported from `src/`. The web image's runtime stage copies only `next.config.ts`, `.next`, `public` and `node_modules`, so `next start` crashed and the site answered 502. The deploy still reported success because it only checks the API | `next.config.ts` must never import from `src/`. A new guide page's slug goes in **both** `GUIDES` (`src/components/site/guides.ts`) and `GUIDE_SLUGS` in `next.config.ts`; the test `src/test/next-config-guides.test.ts` guards this. After every deploy, curl the home page too |
 | Dec 2026 | No page hydrated on `next dev` | The Content-Security-Policy in `next.config.ts` adds `'unsafe-eval'` only when `NODE_ENV` is `development`. Do not remove it, and do not add it for production |

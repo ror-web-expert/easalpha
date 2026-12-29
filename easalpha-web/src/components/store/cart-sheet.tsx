@@ -9,7 +9,7 @@ import { cn, uuid } from "@/lib/utils";
 import { Button, Field, Input, Sheet, Spinner, Textarea } from "@/components/ui";
 import { useStorefrontCart } from "@/store/storefront-cart";
 import {
-  canDeliver, checkoutProblems, count, deliveryEnabled, deliveryLine, isFinalStage, stageLabel, subtotal, trackingSteps, type DeliverySettings,
+  canDeliver, checkoutProblems, count, deliveryEnabled, deliveryLine, isFinalStage, pricedLines, pricedOrderType, stageLabel, subtotal, trackingSteps, type DeliverySettings,
 } from "./cart-helpers";
 import { themeInk } from "./storefront-helpers";
 import { billRows } from "@/lib/bill";
@@ -50,9 +50,11 @@ export function QtyStepper({ quantity, onIncrement, onDecrement, theme, size = "
 }
 
 /** Sticky bottom bar: "N items · Rs total" with View cart, or Track my order when the basket is empty but an order is live. */
-export function CartBar({ currency, theme, onTheme, onOpen }: { currency: string; theme: string; onTheme: string; onOpen: (view: CartSheetView) => void }) {
+export function CartBar({ data, currency, theme, onTheme, onOpen }: { data: Storefront; currency: string; theme: string; onTheme: string; onOpen: (view: CartSheetView) => void }) {
   const hydrated = useStorefrontCart((s) => s.hydrated);
-  const lines = useStorefrontCart((s) => s.lines);
+  const orderType = useStorefrontCart((s) => s.order_type);
+  // At the prices of the chosen order type, as the server charges them (29 Dec 2026 review).
+  const lines = pricedLines(useStorefrontCart((s) => s.lines), data.products, pricedOrderType(orderType, deliveryEnabled(data.config.delivery as DeliverySettings | undefined)));
   const lastOrder = useStorefrontCart((s) => s.lastOrder);
   if (!hydrated) return null;
   const n = count(lines);
@@ -119,8 +121,12 @@ function CheckoutView({ slug, data, theme, onTheme, onViewChange, canOrder, clos
   const setOrderType = cart.setOrderType;
   useEffect(() => { if (!deliveryOn && orderType === "delivery") setOrderType("takeaway"); }, [deliveryOn, orderType, setOrderType]);
 
-  const sub = subtotal(cart.lines);
-  const problems = checkoutProblems({ lines: cart.lines, order_type: cart.order_type, customer: cart.customer, delivery, currency });
+  // 29 Dec 2026 review: the cart was totalled at the menu's base price while the order is charged the price of its
+  // order type, so a delivery guest saw Rs 450 and was charged Rs 500, and the delivery minimum was judged on the
+  // wrong sum. The lines are priced for the chosen order type from the menu the page carries.
+  const lines = pricedLines(cart.lines, data.products, pricedOrderType(orderType, deliveryOn));
+  const sub = subtotal(lines);
+  const problems = checkoutProblems({ lines, order_type: cart.order_type, customer: cart.customer, delivery, currency });
   const deliverable = cart.order_type === "delivery" ? canDeliver(delivery, sub, currency) : { ok: true, reason: null };
   const place = useMutation({
     mutationFn: () => api<StorefrontOrder>(`/public/storefront/${encodeURIComponent(slug)}/orders`, {
@@ -161,7 +167,7 @@ function CheckoutView({ slug, data, theme, onTheme, onViewChange, canOrder, clos
   return (
     <form className="space-y-5 pb-4" onSubmit={(e) => { e.preventDefault(); if (canPlace) place.mutate(); }}>
       <ul className="divide-y rounded-xl border bg-card">
-        {cart.lines.map((l) => (
+        {lines.map((l) => (
           <li key={l.key} className="flex items-center gap-3 px-4 py-3">
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{l.name}{l.variant_name ? <span className="text-fg-secondary"> · {l.variant_name}</span> : null}</div>

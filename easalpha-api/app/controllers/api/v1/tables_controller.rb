@@ -92,6 +92,9 @@ module Api
         raise Api::Errors::Conflict.new("table.empty", "#{into.code} has no open order to merge into") unless into_order
         DiningTable.transaction do
           if from_order
+            # Lines of the absorbed order the kitchen has not had yet. A guest's round on it that waits for the cashier
+            # is not ours to send.
+            unsent = from_order.qr_status == "pending" ? [] : from_order.items.where(status: "pending").pluck(:id)
             from_order.items.where.not(status: "cancelled").update_all(order_id: into_order.id)
             from_order.discounts.update_all(order_id: into_order.id)
             # What those discounts consumed moves with them, so a void of the merged order gives it back.
@@ -102,6 +105,11 @@ module Api
             into_order.items.reset
             Orders::Pricing.recalculate!(into_order.reload)
             Orders::Pricing.save_all!(into_order)
+            # 29 Dec 2026 check: the unsent lines of a held order merged onto an order the kitchen already has stayed
+            # "pending" with no ticket, and nothing sent them later, so they were billed and never made. They go to the
+            # kitchen now, as lines added to a sent order do (a "changed" ticket). An order not sent yet sends them
+            # with the rest.
+            Orders::Transitions.after_edit!(into_order, added: into_order.items.select { |i| unsent.include?(i.id) }, removed: []) if unsent.any?
           end
           from.update!(merged_into_table_id: into.id, status: "occupied", current_order_id: into_order.id)
         end

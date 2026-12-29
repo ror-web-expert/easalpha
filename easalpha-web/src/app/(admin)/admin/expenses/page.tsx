@@ -11,7 +11,7 @@ import { Banknote, Plus, Ban, Gauge, Download, FileText, SlidersHorizontal, List
 import { api, errorMessage } from "@/lib/api";
 import type { Expense, ExpenseSummary, PaymentMethod } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { formatDate, isoDay } from "@/lib/dates";
+import { formatDate } from "@/lib/dates";
 import { cn, titleCase } from "@/lib/utils";
 import { usePagedList, useDebounced } from "@/lib/hooks";
 import { exportTablePdf } from "@/lib/pdf";
@@ -25,7 +25,7 @@ import { ExpenseCategoriesManager } from "@/components/admin/expenses-categories
 import { EXPENSE_SOURCES, pdfRow, sourceLabel, splitCategory, subcategoriesOf, totalsFooter } from "@/components/admin/expenses-helpers";
 import { useApproval } from "@/components/approval";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Checkbox, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, SummaryCard, Table, Tabs, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
-import { expenseTotals } from "@/components/admin/expenses-helpers";
+import { expenseTotals, statementLabels } from "@/components/admin/expenses-helpers";
 import { toast } from "@/store/toast";
 
 interface Form { category_id: string; amount_minor: number; method_code: string; spent_on: string; paid_to: string; note: string }
@@ -101,13 +101,17 @@ export default function ExpensesPage() {
   const filtersOn = [category, method, source, voided ? "v" : ""].filter(Boolean).length;
   const byCategory = useMemo(() => (s?.by_category ?? []).map((r) => ({ category: r.category, amount: r.amount_minor })), [s]);
   const docTotals = expenseTotals(list.rows);
+  // The statement is headed with the whole period, so while pages are still to be loaded its total is named for
+  // what it is: the rows so far (29 Dec 2026 review).
+  const docLabels = statementLabels(docTotals, !!list.nextCursor);
   return (
     <>
       <PageHeader icon={Banknote} title="Expense Management" description="Expense entry and analysis with list, document and chart views. Spending by category and sub-category, entered at the till or here; voiding reverses the amount on the payment account." actions={<>
         <Button variant="danger-outline" onClick={exportPdf} disabled={!list.rows.length}><FileText className="h-4 w-4" /> Export PDF</Button>
         <Button variant="success-outline" onClick={exportCsv} loading={exporting}><Download className="h-4 w-4" /> Export CSV</Button>
         <Button variant={tab === "categories" ? "soft" : "secondary"} aria-pressed={tab === "categories"} onClick={() => setTab(tab === "categories" ? "expenses" : "categories")}><LayoutGrid className="h-4 w-4" /> Categories{cats.data?.length ? <span className="text-xs opacity-70">{cats.data.length}</span> : null}</Button>
-        <Button onClick={() => setForm({ category_id: "", amount_minor: 0, method_code: "", spent_on: isoDay(), paid_to: "", note: "" })}><Plus className="h-4 w-4" /> Add Expense</Button>
+        {/* Spent on starts as the business day, like the page's own range and totals. 29 Dec 2026 review: it was the browser's calendar date, so an expense entered after midnight was filed under tomorrow and missing from today. */}
+        <Button onClick={() => setForm({ category_id: "", amount_minor: 0, method_code: "", spent_on: today, paid_to: "", note: "" })}><Plus className="h-4 w-4" /> Add Expense</Button>
         <Link href="/admin/expenses/overheads"><Button variant="secondary"><Gauge className="h-4 w-4" /> Overheads</Button></Link>
       </>} />
       {tab === "categories" ? (
@@ -158,9 +162,9 @@ export default function ExpensesPage() {
                     <div className="text-sm text-fg-secondary">Expense statement · {formatDate(range.from)} to {formatDate(range.to)}</div>
                   </div>
                   <div className="text-right text-sm">
-                    <div className="text-xs text-fg-muted">Total</div>
+                    <div className="text-xs text-fg-muted">{docLabels.heading}</div>
                     <div className="text-xl font-bold text-heading tabular">{formatMoney(docTotals.total_minor)}</div>
-                    <div className="text-xs text-fg-muted">{docTotals.count} expenses{docTotals.voided_count ? ` · ${docTotals.voided_count} voided` : ""}</div>
+                    <div className="text-xs text-fg-muted">{docLabels.count}</div>
                   </div>
                 </div>
                 {list.isLoading ? <Loading /> : (
@@ -173,7 +177,7 @@ export default function ExpensesPage() {
                         </tr>
                       )) : <tr><td colSpan={6} className="py-8 text-center text-fg-muted">No expenses match these filters.</td></tr>}
                     </tbody>
-                    <tfoot><tr className="border-t-2 font-semibold"><td colSpan={5} className="py-2">Total ({docTotals.count})</td><td className="py-2 text-right tabular">{formatMoney(docTotals.total_minor)}</td></tr></tfoot>
+                    <tfoot><tr className="border-t-2 font-semibold"><td colSpan={5} className="py-2">{docLabels.row}</td><td className="py-2 text-right tabular">{formatMoney(docTotals.total_minor)}</td></tr></tfoot>
                   </table>
                 )}
                 <LoadMore cursor={list.nextCursor} onLoad={() => list.fetchNextPage()} loading={list.isFetchingNextPage} />

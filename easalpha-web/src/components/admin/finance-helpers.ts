@@ -1,7 +1,7 @@
 // Pure helpers for the SPEC finance screens (Journal Voucher, Chart of Accounts, Fixed Assets, Balance Sheet).
 // Money is integer minor units (paisa). Kept free of React so the rules can be unit tested.
 import type { BadgeVariant } from "@/components/ui";
-import type { BalanceSheet, GlAccount, GlAccountKind, JournalKind } from "@/lib/types";
+import type { BalanceSheet, GlAccount, GlAccountKind, JournalKind, TrialBalance } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 
 // ---- Journal Voucher ----
@@ -159,6 +159,21 @@ export function paidFromLabel(v: PaidFrom, accountName?: string): string {
 export function straightLineMonthly(cost_minor: number, salvage_minor: number, months: number): number {
   if (!months || months <= 0) return 0;
   return Math.max(0, Math.round((cost_minor - Math.max(0, salvage_minor)) / months));
+}
+
+// ---- Trial Balance ----
+/** What the Trial Balance says beside its totals. The API's balanced needs the opening and closing pairs to agree as
+ *  well as the period's (29 Dec 2026 review: only the period was compared, so the badge read Balanced over closing
+ *  totals that differed). The Total Credit card speaks of the period alone, so it follows the period's own pair; when
+ *  the period balances and the closing totals do not, the cause is an opening balance typed on a chart account with
+ *  no other side, and the note says what to do about it. */
+export function trialBalanceCheck(t: TrialBalance["totals"]): { periodBalanced: boolean; note: string | null } {
+  const periodBalanced = t.debit_minor === t.credit_minor;
+  const gap = Math.abs(t.closing_debit_minor - t.closing_credit_minor);
+  const note = periodBalanced && gap
+    ? `The closing debits and credits differ by ${formatMoney(gap)}. An opening balance in Chart of Accounts has no other side: enter the same amount on the matching account, usually Owner's Capital.`
+    : null;
+  return { periodBalanced, note };
 }
 
 // ---- Balance Sheet ----

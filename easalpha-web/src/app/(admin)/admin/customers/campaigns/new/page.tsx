@@ -34,10 +34,13 @@ export default function NewCampaignPage() {
   const audience = useQuery({ queryKey: ["campaign_audience", dseg], queryFn: () => api<CampaignAudience>("/campaigns/audience", { query: dseg }), enabled: f.kind !== "group" || !!f.group_id });
   const promo = coupons.find((p) => p.id === f.promotion_id);
   const preview = f.body.replace("{name}", "Ahmed").replace("{code}", promo?.coupon_code ?? "").replace("{balance}", "Rs 1,500");
+  // The time goes only with Schedule. 29 Dec 2026 review: Save draft sent it too, the server stores a campaign that has a
+  // time as scheduled, and the unfinished text went out by itself at that time after a toast that said "Draft saved".
   const create = useMutation({
-    mutationFn: (sendNow: boolean) => api<Campaign>("/campaigns", { method: "POST", body: { name: f.name, body: f.body, segment, promotion_id: f.promotion_id || null, scheduled_at: f.when === "schedule" ? fromLocalInput(f.scheduled_at) : null, send_now: sendNow } }),
+    mutationFn: (sendNow: boolean) => api<Campaign>("/campaigns", { method: "POST", body: { name: f.name, body: f.body, segment, promotion_id: f.promotion_id || null, scheduled_at: sendNow && f.when === "schedule" ? fromLocalInput(f.scheduled_at) : null, send_now: sendNow } }),
     onSuccess: (c, sendNow) => { qc.invalidateQueries({ queryKey: ["campaigns"] }); toast.success(sendNow ? (c.status === "scheduled" ? "Campaign scheduled" : `Campaign sent to ${c.sent_count}`) : "Draft saved"); router.replace(`/admin/customers/campaigns/${c.id}`); },
-    onError: (e) => toast.error("Could not save campaign", errorMessage(e)),
+    // A send the server refused (WhatsApp is not connected) saves nothing: say so, the form stays to send again or save as a draft.
+    onError: (e, sendNow) => toast.error(sendNow && f.when === "now" ? "Campaign not sent" : "Could not save campaign", errorMessage(e)),
   });
   const valid = f.name.trim() && f.body.trim() && (f.kind !== "group" || f.group_id) && (f.when === "now" || fromLocalInput(f.scheduled_at));
   const a = audience.data;

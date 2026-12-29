@@ -13,31 +13,16 @@ module Api
         scope = scope.on_day(params[:business_day].presence || current_branch.business_day_for(Time.current)) unless params[:all_days] == "true" || params[:preorders] == "true"
         scope = scope.open if params[:open] == "true"
         scope = scope.where.not(scheduled_for: nil).reorder(:scheduled_for) if params[:preorders] == "true"
-        # SPEC filters: status accepts the SPEC names (pending, preparing, ready, dispatched, completed, cancelled) or open;
-        # payment_status the SPEC names (paid, pending, unpaid, account, complimentary); payment_method; a date range.
-        scope = scope.where(status: Orders::SpecStatus.internal_for(params[:status])) if params[:status].present?
-        scope = Orders::SpecStatus.payment_scope(scope, params[:payment_status]) if params[:payment_status].present?
-        scope = scope.where(id: Payment.where(status: "captured", method_code: params[:payment_method]).select(:order_id)) if params[:payment_method].present?
+        # SPEC filters (status, payment status and method, type, source, rider, table, waiter) and, further down, the
+        # search box: Orders::ListFilters, which the orders export uses too, so the file holds the rows on screen.
+        scope = Orders::ListFilters.apply(scope, params)
         if params[:from].present? || params[:to].present?
           scope = scope.unscope(where: :business_day).where(business_day: (params[:from].presence || "2000-01-01")..(params[:to].presence || "2100-01-01"))
         end
-        %i[order_type source rider_id table_id waiter_membership_id].each { |f| scope = scope.where(f => params[f]) if params[f].present? }
         # A customer's orders: their own, and the group orders a share of which they paid (a split bill names each payer on their payment).
         scope = scope.where(customer_id: params[:customer_id]).or(scope.where(id: Payment.where(customer_id: params[:customer_id], status: "captured").select(:order_id))) if params[:customer_id].present?
         scope = scope.where(taken_by_membership_id: current_membership.id) if only_own?
-        if params[:q].present?
-          q = params[:q].to_s.strip
-          # A receipt number (yymmdd-BRANCH-serial, the barcode on the receipt) matches exactly, whatever day it is from:
-          # an equality, so a _ or % in it is a character, not a wildcard (R14). The branch part may be any code a
-          # branch was given before codes were limited to A-Z and 0-9 (R15), a space included.
-          scope = if q.match?(/\A#?\d+\z/) then scope.where(serial: q.delete("#").to_i)
-          elsif q.match?(/\A\d{6}-.+-\d+\z/) then scope.unscope(where: :business_day).where("lower(orders.receipt_number) = lower(?)", q)
-          # ... or the waiter's name, so the till finds a waiter's open orders to add the next round.
-          # ... the waiter's name (the till finds a waiter's open orders), or ARFAPOS Orders Management's table code and
-          # customer name or phone.
-          else scope.left_joins(waiter: :user).left_joins(:customer).left_joins(:dining_table).where("orders.till_serial ILIKE :q OR orders.guest_name ILIKE :q OR orders.notes ILIKE :q OR users.name ILIKE :q OR dining_tables.code ILIKE :q OR customers.name ILIKE :q OR customers.phone ILIKE :q", q: ApplicationRecord.contains_pattern(q))
-          end
-        end
+        scope = Orders::ListFilters.search(scope, params[:q])
         if params[:sort].present? && params[:sort] != "newest"
           # SPEC sorts other than newest use page and limit rather than a cursor.
           order_by = { "oldest" => "orders.created_at ASC", "serial_asc" => "orders.serial ASC NULLS LAST", "serial_desc" => "orders.serial DESC NULLS LAST",

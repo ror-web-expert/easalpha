@@ -15,7 +15,7 @@ import { toast } from "@/store/toast";
 import { Cards, DateRangePicker, FilterBar, LoadMore, PageHeader, SearchInput, useBusinessToday, type DateRange } from "@/components/admin/page";
 import { Badge, Button, Dialog, EmptyRow, KeyValue, Select, SummaryCard, Table, Tabs, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { accountLabel, accountOptionGroups, journalKindLabel, journalKindVariant, journalLineTotals } from "@/components/admin/finance-helpers";
-import { findDuplicateEntries, type DuplicateGroup } from "@/components/admin/finance-ledger-helpers";
+import { findDuplicateEntries, ledgerCompareSub, type DuplicateGroup } from "@/components/admin/finance-ledger-helpers";
 import { AccountCode, AccountLedgerPanel, useGlAccounts } from "@/components/admin/finance-widgets";
 import { useQuery } from "@tanstack/react-query";
 import type { PaymentAccount } from "@/lib/types";
@@ -105,7 +105,7 @@ function AccountLedger({ accountId, onAccount, tabs }: { accountId: string; onAc
         <SummaryCard label="Net Change" value={formatMoney(totals?.net_change_minor)} sub={`${totals?.entries ?? 0} entries`} tone={(totals?.net_change_minor ?? 0) < 0 ? "danger" : "info"} />
         <SummaryCard label="Order Payments (Ledger)" value={formatMoney(totals?.order_payments_minor)} sub="Payments and refunds posted" tone="neutral" />
         <SummaryCard label="Paid Orders (POS)" value={formatMoney(totals?.paid_orders_minor)} sub="Money methods only" tone="neutral" />
-        <SummaryCard label="Ledger minus Orders" value={formatMoney(diff)} sub={diff ? "Should be zero" : "Ledger and POS agree"} tone={diff ? "warning" : "success"} />
+        <SummaryCard label="Ledger minus Orders" value={formatMoney(diff)} sub={ledgerCompareSub(diff, !!(accountId || cashier || kind || q))} tone={diff ? "warning" : "success"} />
         <button type="button" onClick={runCheck} disabled={checking} className="text-left" aria-label="Check Duplicates & Integrity">
           <SummaryCard label="Check Duplicates & Integrity" value={checking ? "Checking…" : check ? (check.duplicates.length || (check.integrity && !check.integrity.ok) ? "Issues found" : "All clear") : "Run check"} sub={check ? `${check.duplicates.length} duplicate groups · ${check.integrity?.issues.length ?? "?"} integrity issues` : "Click to check the loaded rows and the range"} icon={ShieldCheck} tone={check ? (check.duplicates.length || (check.integrity && !check.integrity.ok) ? "danger" : "success") : "info"} className="h-full cursor-pointer hover:shadow-[var(--elev-1)]" />
         </button>

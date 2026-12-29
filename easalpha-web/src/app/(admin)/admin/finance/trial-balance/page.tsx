@@ -10,11 +10,13 @@ import { exportTablePdf } from "@/lib/pdf";
 import { Cards, DateRangePicker, FilterBar, PageHeader, type DateRange } from "@/components/admin/page";
 import { Button, EmptyRow, Loading, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { AccountCode, AccountLedgerPanel, BalancedBadge, KindBadge } from "@/components/admin/finance-widgets";
+import { trialBalanceCheck } from "@/components/admin/finance-helpers";
 
 // ARFAPOS Trial Balance (24 Dec 2026): Total Debit, Total Credit, Owner's Equity (derived from the balance sheet at
 // the range's end) and Net Profit (the period's income less expenses); the date defaults to this month as the spec
 // shows; Download PDF and Refresh; ACCOUNT, DEBIT and CREDIT first, then EasAlpha's code, type, opening and closing
-// columns. Period debits must equal period credits.
+// columns. Period debits must equal period credits, and so must the opening and the closing totals: the Balanced badge
+// is the API's verdict on all three pairs (29 Dec 2026 review), the Total Credit card speaks of the period only.
 const monthStart = () => { const d = new Date(); return isoDay(new Date(d.getFullYear(), d.getMonth(), 1)); };
 const cell = (v: number) => (v ? formatMoney(v) : "");
 
@@ -25,6 +27,7 @@ export default function TrialBalancePage() {
   const q = useQuery({ queryKey: ["trial_balance", range], queryFn: () => api<TrialBalance>("/finance/trial_balance", { query: { from: range.from, to: range.to } }) });
   const bs = useQuery({ queryKey: ["balance_sheet", range.to], queryFn: () => api<BalanceSheet>("/finance/balance_sheet", { query: { as_of: range.to } }) });
   const d = q.data;
+  const check = d ? trialBalanceCheck(d.totals) : null;
   const netProfit = (d?.rows ?? []).reduce((s, r) => s + (r.account.kind === "income" ? r.credit_minor - r.debit_minor : r.account.kind === "expense" ? -(r.debit_minor - r.credit_minor) : 0), 0);
   const refresh = () => { qc.invalidateQueries({ queryKey: ["trial_balance"] }); qc.invalidateQueries({ queryKey: ["balance_sheet"] }); };
   const exportPdf = () => d && exportTablePdf({
@@ -45,11 +48,11 @@ export default function TrialBalancePage() {
       </>} />
       <Cards>
         <SummaryCard label="Total Debit" value={formatMoney(d?.totals.debit_minor)} sub="Period debits" tone="primary" />
-        <SummaryCard label="Total Credit" value={formatMoney(d?.totals.credit_minor)} sub={d ? (d.balanced ? "Equal to the debits" : "Does not equal the debits") : "Period credits"} tone={d && !d.balanced ? "danger" : "info"} />
+        <SummaryCard label="Total Credit" value={formatMoney(d?.totals.credit_minor)} sub={check ? (check.periodBalanced ? "Equal to the debits" : "Does not equal the debits") : "Period credits"} tone={check && !check.periodBalanced ? "danger" : "info"} />
         <SummaryCard label="Owner's Equity (derived)" value={formatMoney(bs.data?.total_equity_minor)} sub={`Balance sheet equity as of ${formatDate(range.to)}`} tone="success" />
         <SummaryCard label="Net Profit (period)" value={formatMoney(netProfit)} sub="Income less expenses in the range" tone={netProfit < 0 ? "danger" : "success"} />
       </Cards>
-      <FilterBar><DateRangePicker value={range} onChange={setRange} /><BalancedBadge balanced={d?.balanced} /></FilterBar>
+      <FilterBar><DateRangePicker value={range} onChange={setRange} /><BalancedBadge balanced={d?.balanced} />{check?.note ? <span className="basis-full text-sm text-danger">{check.note}</span> : null}</FilterBar>
       {q.isLoading || !d ? <Loading /> : (
         <Table>
           <THead>

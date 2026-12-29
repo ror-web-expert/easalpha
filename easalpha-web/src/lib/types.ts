@@ -612,12 +612,14 @@ export interface ArfaCalendarDay {
 export interface ArfaFinancial {
   from: string; to: string; cards: { sales_minor: number; expenses_minor: number; cogs_minor: number; net_profit_minor: number; net_margin_percent: number | null };
   pnl: { sales_minor: number; tax_minor: number; net_minor: number; cogs_minor: number; waste_minor: number; gross_profit_minor: number; gross_margin_percent: number | null; expenses_minor: number; operating_minor: number; net_profit_minor: number };
-  daily: { date: string; revenue_minor: number; expenses_minor: number; profit_minor: number }[]; expenses_by_category: { category: string; count: number; amount_minor: number; percent: number }[];
+  /** revenue_minor: the day's sales with tax; income_minor: the same before tax and tips; cost_minor: cost of goods and waste; profit_minor = income - cost - expenses, so the days add up to Net Profit. */
+  daily: { date: string; revenue_minor: number; income_minor: number; cost_minor: number; expenses_minor: number; profit_minor: number }[]; expenses_by_category: { category: string; count: number; amount_minor: number; percent: number }[];
   by_payment_method: Record<string, number>; aging: Record<string, number>;
   receivables: { customer_id: ID; customer: string | null; khata_no: number | null; owed_minor: number; over_30_minor: number; over_90_minor: number }[];
-  orders_cogs: { order_id: ID; order: string; date: string; order_type: string; revenue_minor: number; kitchen_minor: number; recipe_minor: number; other_minor: number; cogs_minor: number; profit_minor: number; margin_percent: number | null }[];
+  /** revenue_minor: what the order keeps, tax included; net_minor: the same before tax and tips, which profit and margin are worked out on. */
+  orders_cogs: { order_id: ID; order: string; date: string; order_type: string; revenue_minor: number; net_minor: number; kitchen_minor: number; recipe_minor: number; other_minor: number; cogs_minor: number; profit_minor: number; margin_percent: number | null }[];
 }
-export interface ArfaProductRow { product_id: ID | null; deal_id: ID | null; name: string; kind: "product" | "deal"; category: string | null; quantity: number; orders: number; revenue_minor: number; avg_price_minor: number; percent: number; /** From the recipe's average costs; null without a recipe. */ cogs_minor: number | null; profit_minor: number | null; margin_percent: number | null; inventory: { item: string; per_unit: number; unit: string | null; used: number }[] }
+export interface ArfaProductRow { product_id: ID | null; deal_id: ID | null; name: string; kind: "product" | "deal"; category: string | null; quantity: number; orders: number; revenue_minor: number; /** The lines' total before tax: profit and margin are on this. */ net_minor: number; avg_price_minor: number; percent: number; /** What the sold lines took from stock (the ledger); null when they took none. */ cogs_minor: number | null; profit_minor: number | null; margin_percent: number | null; inventory: { item: string; per_unit: number; unit: string | null; used: number }[] }
 export interface ArfaProducts { from: string; to: string; cards: { products_sold: number; product_revenue_minor: number; deals_sold: number; deal_revenue_minor: number }; by_category: { category: string; revenue_minor: number }[]; products: ArfaProductRow[]; deals: ArfaProductRow[]; order_takers: { id: ID; name: string | null }[]; categories: { id: ID; name: string }[] }
 export interface ArfaCategories { from: string; to: string; cards: { revenue_minor: number; items_sold: number; categories: number; avg_per_category_minor: number }; rows: { category_id: ID | null; category: string; items_sold: number | null; quantities?: Record<string, number>; revenue_minor: number; share_percent: number; products: number }[] }
 export interface ArfaOrderTakerRow { membership_id: ID | null; name: string; completed: number; pending: number; cancelled: number; sales_minor: number; service_charge_minor: number; avg_order_minor: number; status: string; discounted_orders: number; discount_minor: number; gross_minor: number; net_minor: number; discount_percent: number; impact_percent: number; with_service_charge: number; without_service_charge: number; coverage_percent: number }
@@ -626,7 +628,7 @@ export interface ArfaCashiers { from: string; to: string; cards: { staff: number
 export interface ArfaCashierTillExtras { still_unpaid_minor: number; still_unpaid_orders: number; last_settled: Record<string, string> }
 export interface ArfaCustomerLedger { cards: { outstanding_minor: number; customers_with_due: number; unpaid_orders: number; customers: number }; rows: { customer_id: ID; customer: string | null; phone: string | null; khata_no: number | null; outstanding_minor: number; status: "due" | "overdue" | "over_limit"; last_payment_on: string | null }[]; unpaid: { order_id: ID; order: string; date: string; customer: string | null; phone: string | null; days_overdue: number; order_type: string; total_minor: number; paid_minor: number; due_minor: number; status: string }[] }
 /** GET /reports/arfapos/order_taker_daily?day= : the Order Taker popup's Daily Report tab. */
-export interface ArfaOrderTakerDaily { day: string; method_codes: string[]; cards: { orders: number; revenue_minor: number; staff_active: number }; rows: { membership_id: ID | null; name: string; orders: number; revenue_minor: number; methods: Record<string, number>; account_minor: number }[] }
+export interface ArfaOrderTakerDaily { day: string; method_codes: string[]; cards: { orders: number; revenue_minor: number; open_orders: number; open_minor: number; staff_active: number }; rows: { membership_id: ID | null; name: string; orders: number; revenue_minor: number; methods: Record<string, number>; account_minor: number; /** Orders still open, and what they still owe: not in orders or revenue. */ open_orders: number; open_minor: number }[] }
 export interface ArfaOperations { from: string; to: string; cards: { deliveries: number; tables: number; tables_occupied: number; occupancy_percent: number; cancelled: number; orders: number }; by_status: { status: string; orders: number }[]; riders: { rider_id: ID; name: string; total: number; completed: number; success_percent: number; revenue_minor: number; avg_order_minor: number; status: string }[]; tables: { table_id: ID; table: string; orders: number; revenue_minor: number; status: string }[]; suppliers: { supplier_id: ID; supplier: string; purchases_minor: number; payments_minor: number; balance_minor: number }[] }
 export interface ArfaOrderChanges {
   from: string; to: string; cards: { cancelled: number; value_lost_minor: number; modified: number; reopened: number; net_impact_minor: number; most_active: { name: string | null; events: number } | null };
@@ -909,6 +911,8 @@ export interface FinanceLedger { business_day: string; rows: FinanceLedgerRow[];
 export interface FinanceReconciliation {
   business_day: string; paid_orders: number; sales_minor: number; payments_minor: number; by_method: Record<string, number>; khata_minor: number; expected_posted_minor: number; posted_minor: number; difference_minor: number;
   refunds_minor: number; posted_refunds_minor: number; refund_difference_minor: number; balanced: boolean;
+  /** Paid and refunded by an internal method (the canteen's company subsidy): no money account, so not expected in the ledger, like khata. */
+  internal_minor: number; khata_refunds_minor: number; internal_refunds_minor: number;
 }
 export interface FinanceIssue { kind: string; detail: string; order_id?: ID; label?: string; business_day?: string; payment_id?: ID; account_id?: ID; entry_id?: ID }
 export interface FinanceIntegrity { from: string; to: string; ok: boolean; issues: FinanceIssue[]; checked_at: string }
@@ -1279,7 +1283,7 @@ export interface RegularDiscountsRow { tier_id: ID | null; tier: string; within_
 export interface RegularDiscountsReport { from: string; to: string; rows: RegularDiscountsRow[]; totals: { orders: number; amount_minor: number }; tiers: RegularDiscountTierRef[] }
 export type AiPricingSuggestion = "raise_price" | "promote" | "review_cost" | "ok";
 export interface AiPricingRow {
-  product_id: ID | null; name: string; quantity: number; revenue_minor: number; revenue_share: number; price_minor: number; cost_minor: number | null; margin_percent: number | null; discount_minor: number;
+  product_id: ID | null; name: string; quantity: number; revenue_minor: number; revenue_share: number; price_minor: number; /** The price before tax, which the margin is a share of; absent on an analysis stored before 29 Dec 2026. */ price_ex_tax_minor?: number; cost_minor: number | null; margin_percent: number | null; discount_minor: number;
   suggestion: AiPricingSuggestion; reason: string | null; suggested_price_minor: number | null;
 }
 export interface AiPricingPayload { from: string; to: string; rows: AiPricingRow[]; summary: { items_reviewed: number; flagged: number; underpriced: number; promote: number; review_cost: number; revenue_opportunity_minor: number } }
@@ -1375,7 +1379,10 @@ export interface Billing {
 // ---- Website Config and the public storefront (SPEC "The storefront is configured from Website Config") ----
 export type WebsiteSections = Record<string, Record<string, unknown>>;
 export interface WebsiteConfig { id: ID; slug: string | null; published: boolean; sections: WebsiteSections; section_names: string[]; updated_at: string }
-export interface StorefrontProduct { id: ID; name: string; description: string | null; category_id: ID; price_minor: number; image_key: string | null; variants: { id: ID; name: string; price_minor: number }[] }
+/** What a delivery and a pickup order are charged for a dish or a size (its order-type price at the branch, else the menu price). */
+export interface StorefrontPrices { delivery?: number; takeaway?: number }
+/** price_minor is the menu's base price; `prices` is what an order of each type pays (absent from an older server). */
+export interface StorefrontProduct { id: ID; name: string; description: string | null; category_id: ID; price_minor: number; prices?: StorefrontPrices | null; image_key: string | null; variants: { id: ID; name: string; price_minor: number; prices?: StorefrontPrices | null }[] }
 export interface Storefront {
   business: { name: string; slug: string; currency: string; logo_key: string | null; phone: string | null };
   branch: { id: ID; name: string; address: string | null; hours: string | null } | null;

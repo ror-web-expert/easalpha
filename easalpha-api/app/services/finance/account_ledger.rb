@@ -46,15 +46,20 @@ module Finance
       out_minor = -s.where("amount_minor < 0").sum(:amount_minor)
       orders_in_ledger = s.where(kind: ORDER_KINDS).sum(:amount_minor)
       paid_orders = pos_paid_orders(from, to, visible: visible)
+      # Ledger minus Orders compares the range, whatever narrows the register: the POS side knows no account, cashier,
+      # type or search. 29 Dec 2026 review: it took the filtered ledger from the whole range's POS total, so any
+      # filter turned books that agree into "Should be zero".
+      compared = [ account_id, cashier_id, kind, q ].any?(&:present?) ? everyone.where(kind: ORDER_KINDS).sum(:amount_minor) : orders_in_ledger
       names = PaymentAccount.where(id: s.distinct.pluck(:payment_account_id)).index_by(&:id)
       { total_balance_minor: accounts.sum(:current_balance_minor), total_in_minor: in_minor, total_out_minor: out_minor, net_change_minor: in_minor - out_minor,
-        order_payments_minor: orders_in_ledger, paid_orders_minor: paid_orders, ledger_minus_orders_minor: orders_in_ledger - paid_orders, entries: s.count,
+        order_payments_minor: orders_in_ledger, paid_orders_minor: paid_orders, ledger_minus_orders_minor: compared - paid_orders, entries: s.count,
         by_kind: s.group(:kind).sum(:amount_minor), by_account: s.group(:payment_account_id).sum(:amount_minor).map { |id, v| { account_id: id, account: names[id]&.name, net_minor: v } },
         cashiers: cashier_names(everyone.distinct.pluck(:by_membership_id)).map { |id, name| { id: id, name: name } }.sort_by { |c| c[:name] } }
     end
 
-    # What the POS took for orders in the range, money methods only: a sale or a refund on account moves no payment
-    # account, so neither is expected in the ledger (as Finance::Ledger.reconciliation).
+    # What the POS took for orders in the range, money methods only: a sale or a refund on account, or by an internal
+    # method (the canteen's company subsidy), moves no payment account, so none of them is expected in the ledger
+    # (as Finance::Ledger.reconciliation).
     # For a reader who sees only some accounts, the money that went into the others is left out here as it is in the
     # ledger, so the two still compare; a payment that names no account stays in, as for everyone.
     def pos_paid_orders(from, to, visible: nil)
@@ -64,7 +69,8 @@ module Finance
         payments = payments.where(payment_account_id: nil).or(payments.where(payment_account_id: visible.select(:id)))
         refunds = refunds.where(payment_account_id: nil).or(refunds.where(payment_account_id: visible.select(:id)))
       end
-      (payments.sum(:amount_minor) - payments.by_method_kind("khata").sum(:amount_minor)) - (refunds.sum(:amount_minor) - refunds.by_method_kind("khata").sum(:amount_minor))
+      money = ->(rows) { rows.sum(:amount_minor) - rows.by_method_kind("khata").sum(:amount_minor) - rows.where(payment_method_id: Ledger.internal_methods.select(:id)).sum(:amount_minor) }
+      money.call(payments) - money.call(refunds)
     end
 
     # The stored balance against what the ledger adds up to. A difference means an entry was posted around post!

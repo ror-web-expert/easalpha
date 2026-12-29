@@ -17,9 +17,14 @@ module Api
 
       # POST /campaigns { name, body, segment: {kind, group_id, days, month, limit}, promotion_id, scheduled_at, send_now }
       def create
-        c = Campaign.create!(campaign_params.merge(created_by_membership_id: current_membership.id, status: params[:scheduled_at].present? ? "scheduled" : "draft"))
-        c.update!(audience_count: Campaigns::Segments.audience(c.segment)[:reachable])
-        send_or_schedule(c) if ActiveModel::Type::Boolean.new.cast(params[:send_now])
+        # One transaction: a send that is refused (WhatsApp is not connected) saves no campaign either, so pressing Send
+        # again once the phone is linked does not leave a second copy behind.
+        c = Campaign.transaction do
+          c = Campaign.create!(campaign_params.merge(created_by_membership_id: current_membership.id, status: params[:scheduled_at].present? ? "scheduled" : "draft"))
+          c.update!(audience_count: Campaigns::Segments.audience(c.segment)[:reachable])
+          send_or_schedule(c) if ActiveModel::Type::Boolean.new.cast(params[:send_now])
+          c
+        end
         render json: serialize(c.reload), status: :created
       end
 

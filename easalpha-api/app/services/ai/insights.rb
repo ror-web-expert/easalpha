@@ -12,17 +12,29 @@ module Ai
       items = sales.items(limit: 500)
       total_rev = items.sum { |r| r[:revenue_minor] }
       products = Product.unscope(where: :archived_at).where(id: items.map { |r| r[:product_id] }.compact).index_by(&:id)
-      costs = Recipe.where(product_id: products.keys, variant_id: nil).index_by(&:product_id)
+      # Each row is costed as Product Analysis costs it (Catalog::Analysis): the size's own recipe else the product's
+      # shared one, active recipes only, against that size's price before tax (Recipes::Costing: the tax a sale really
+      # carries). 29 Dec 2026 review (recipes-analysis-screens-4, recipes-costing-server-1): every row took the shared
+      # recipe row, archived or not, and the base price with the tax in it, so a size with its own recipe read "No
+      # recipe cost" at the wrong price and an archived recipe still gave a cost. A sold row names its size only in
+      # the line's name, so the size is looked up from the lines.
+      size_of = sales.sold_lines.where.not(variant_id: nil).distinct.pluck(:product_id, :name_snapshot, :variant_id).to_h { |pid, name, vid| [ [ pid, name ], vid ] }
+      sizes = ProductVariant.where(id: size_of.values.uniq).index_by(&:id)
+      recipes = Recipe.active.for_products.where(product_id: products.keys).group_by(&:product_id)
+      sale_tax = Recipes::Costing.sale_tax_lookup(branch.business)
       rows = items.map do |r|
         p = r[:product_id] && products[r[:product_id]]
-        price = p&.base_price_minor.to_i
+        size = p && sizes[size_of[[ p.id, r[:name] ]]]
+        price = (size ? size.price_minor : p&.base_price_minor).to_i
+        ex_tax = p ? Recipes::Costing.ex_tax_minor(price, sale_tax.call(p)) : price
         # The cost of one serving (the batch over its yield), as Product Analysis and Food cost use. 29 Dec 2026 review:
         # this read the whole batch, so a pot of 12 plates made every plate look sold at a loss.
-        cost = (c = r[:product_id] && costs[r[:product_id]]) ? c.unit_cost_minor.to_i : nil
-        margin = price.positive? && cost ? ((price - cost) * 100.0 / price).round(1) : nil
+        recipe = p && ((size && recipes[p.id]&.find { |x| x.variant_id == size.id }) || recipes[p.id]&.find { |x| x.variant_id.nil? })
+        cost = recipe ? recipe.unit_cost_minor.to_i : nil
+        margin = ex_tax.positive? && cost ? ((ex_tax - cost) * 100.0 / ex_tax).round(1) : nil
         share = total_rev.zero? ? 0 : (r[:revenue_minor] * 100.0 / total_rev).round(1)
         suggestion, reason = suggest(price: price, cost: cost, margin: margin, share: share, discount: r[:discount_minor], revenue: r[:revenue_minor])
-        { product_id: r[:product_id], name: r[:name], quantity: r[:quantity], revenue_minor: r[:revenue_minor], revenue_share: share, price_minor: price, cost_minor: cost, margin_percent: margin, discount_minor: r[:discount_minor],
+        { product_id: r[:product_id], name: r[:name], quantity: r[:quantity], revenue_minor: r[:revenue_minor], revenue_share: share, price_minor: price, price_ex_tax_minor: ex_tax, cost_minor: cost, margin_percent: margin, discount_minor: r[:discount_minor],
           suggestion: suggestion, reason: reason, suggested_price_minor: suggestion == "raise_price" ? (price * 1.08 / 100).round * 100 : nil }
       end.reject { |r| r[:suggestion] == "ok" }.sort_by { |r| -r[:revenue_minor] }
       payload = { from: from, to: to, rows: rows.first(50),

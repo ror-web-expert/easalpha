@@ -37,7 +37,12 @@ module Finance
           closing_debit_minor: [ closing, 0 ].max, closing_credit_minor: [ -closing, 0 ].max }
       end.reject { |r| r.values_at(:opening_debit_minor, :opening_credit_minor, :debit_minor, :credit_minor).all?(&:zero?) }
       totals = %i[opening_debit_minor opening_credit_minor debit_minor credit_minor closing_debit_minor closing_credit_minor].index_with { |k| rows.sum { |r| r[k] } }
-      { from: from, to: to, rows: rows, totals: totals, balanced: totals[:debit_minor] == totals[:credit_minor] }
+      # Balanced means every pair of columns the screen shows: opening, period and closing. 29 Dec 2026 review: only
+      # the period was compared, and every automatic voucher balances by itself, so the one thing that does unbalance
+      # the books (an opening balance typed on a chart account with no other side) still read Balanced, while the
+      # Balance Sheet for the same day said out of balance.
+      balanced = [ %i[opening_debit_minor opening_credit_minor], %i[debit_minor credit_minor], %i[closing_debit_minor closing_credit_minor] ].all? { |debit, credit| totals[debit] == totals[credit] }
+      { from: from, to: to, rows: rows, totals: totals, balanced: balanced }
     end
 
     # Assets equal liabilities plus equity, with the period's profit carried into equity as current earnings.

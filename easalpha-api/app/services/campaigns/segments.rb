@@ -10,7 +10,11 @@ module Campaigns
       when "group" then scope = scope.where(group_id: p[:group_id])
       when "inactive" then scope = scope.where("last_order_at < ? OR (last_order_at IS NULL AND created_at < ?)", (p[:days] || 30).to_i.days.ago, (p[:days] || 30).to_i.days.ago)
       when "birthday_month" then scope = scope.where("EXTRACT(MONTH FROM birthday) = ?", (p[:month] || Date.current.month).to_i)
-      when "top_spenders" then scope = scope.order(net_spent_minor: :desc).limit((p[:limit] || 50).to_i)
+      # The top N are picked by id in a subquery, so the result carries no order or limit of its own. 29 Dec 2026
+      # review: it was the scope itself that was ordered and limited, and the sender walks it with find_each, which
+      # drops the order and keeps the limit: the first N customers by id got the message, not the N who spent most.
+      # The audience count now also says how many of those N can be reached, as the sender counts them.
+      when "top_spenders" then scope = scope.where(id: scope.order(net_spent_minor: :desc, id: :asc).limit((p[:limit] || 50).to_i).select(:id))
       when "khata_due" then scope = scope.where("balance_minor > 0")
       end
       scope

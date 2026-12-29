@@ -6,14 +6,20 @@ import { api } from "@/lib/api";
 import type { DayCloseStatus } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { shiftLabel } from "@/components/admin/shift-helpers";
-import { formatDateTime, isoDay } from "@/lib/dates";
-import { Cards, FilterBar, PageHeader } from "@/components/admin/page";
+import { formatDate, formatDateTime } from "@/lib/dates";
+import { Cards, FilterBar, PageHeader, useBusinessToday } from "@/components/admin/page";
 import { useAction } from "@/components/admin/crud";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Checkbox, Dialog, Field, Input, Loading, Stat, SummaryCard, Textarea } from "@/components/ui";
 import { Breakdown } from "@/components/charts/charts";
 
 export default function DayClosePage() {
-  const [day, setDay] = useState(isoDay());
+  // The page opens on the branch's business day, not the calendar date: after midnight the day still trading is
+  // yesterday's and the calendar date has not started. 29 Dec 2026 review: the calendar date was offered and could be
+  // locked, which refused every sale the next morning. The API refuses to lock a day that has not started, so the
+  // button is off for one; such a day locked before this rule can still be picked and reopened.
+  const today = useBusinessToday();
+  const [day, setDay] = useState(today);
+  const notStarted = day > today;
   const q = useQuery({ queryKey: ["day_close", day], queryFn: () => api<DayCloseStatus>("/day_close", { query: { business_day: day } }) });
   const [force, setForce] = useState(false);
   const [reopen, setReopen] = useState<string | null>(null);
@@ -22,9 +28,10 @@ export default function DayClosePage() {
   const d = q.data;
   return (
     <>
-      <PageHeader icon={CalendarCheck} title="Day close" description="Lock a business day once every shift is closed and no order is open. Locked days reject new sales." actions={d ? (d.locked ? <Button variant="secondary" onClick={() => setReopen("")}><Unlock className="h-4 w-4" /> Reopen day</Button> : <Button variant={d.ready ? "primary" : "destructive"} onClick={() => lock.mutate()} loading={lock.isPending} disabled={!d.ready && !force}><Lock className="h-4 w-4" /> {d.ready ? "Lock day" : "Force lock"}</Button>) : null} />
+      <PageHeader icon={CalendarCheck} title="Day close" description="Lock a business day once every shift is closed and no order is open. Locked days reject new sales." actions={d ? (d.locked ? <Button variant="secondary" onClick={() => setReopen("")}><Unlock className="h-4 w-4" /> Reopen day</Button> : <Button variant={d.ready ? "primary" : "destructive"} onClick={() => lock.mutate()} loading={lock.isPending} disabled={(!d.ready && !force) || notStarted}><Lock className="h-4 w-4" /> {d.ready ? "Lock day" : "Force lock"}</Button>) : null} />
       <FilterBar>
-        <Input type="date" className="w-auto" value={day} onChange={(e) => setDay(e.target.value)} />
+        <Input type="date" className="w-auto" value={day} onChange={(e) => setDay(e.target.value)} aria-label="Business day" />
+        {notStarted && d && !d.locked ? <span className="text-sm text-fg-secondary">{formatDate(day)} has not started yet, so it cannot be locked. The business day is {formatDate(today)}.</span> : null}
         {d && !d.ready && !d.locked ? <Checkbox label="Force: close open shifts at expected cash and void unsent drafts" checked={force} onChange={(e) => setForce(e.target.checked)} /> : null}
       </FilterBar>
       {q.isLoading || !d ? <Loading /> : (

@@ -63,6 +63,7 @@ RSpec.describe "Loyalty, campaigns, reservations, commissions and checklists", t
     expect(json).to include(total: 2, reachable: 1, not_opted_in: 1)
     api_post "/api/v1/promotions", { name: "Eid 15", kind: "coupon", value: 15, coupon_code: "EID15" }, headers: headers
     promo = json
+    allow(Whatsapp::Provider).to receive(:live?).and_return(true) # a campaign is sent only while WhatsApp can send (campaign_sending_spec)
     api_post "/api/v1/campaigns", { name: "Eid blast", body: "Hi {name}, use {code} for 15% off this week!", segment: { kind: "all" }, promotion_id: promo[:id], send_now: true }, headers: headers
     expect(response).to have_http_status(:created)
     c = json

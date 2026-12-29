@@ -20,7 +20,9 @@ module Reports
       cogs = Stock.valuation_cogs(branch: branch, from: day, to: day)
       # No cost movements yet means no margin figure, not a 100% one.
       margin = cogs[:cogs_minor].positive? ? cogs[:gross_margin_percent] : nil
-      gross_profit = cogs[:cogs_minor].positive? ? t[:revenue_minor] - cogs[:cogs_minor] : nil
+      # The same income the margin is a share of: sales before tax and tips. 29 Dec 2026 review (reports-server-2):
+      # the profit was taken from sales including tax, so "Gross Margin 55.6%" stood over a gross profit of 61.7%.
+      gross_profit = cogs[:cogs_minor].positive? ? cogs[:revenue_minor] - cogs[:cogs_minor] : nil
       statuses = today.all.where.not(status: %w[draft held]).group(:status).count
       completed = Orders::SpecStatus::STATUS_MAP["completed"].sum { |s| statuses[s].to_i }
       cancelled = Orders::SpecStatus::STATUS_MAP["cancelled"].sum { |s| statuses[s].to_i }

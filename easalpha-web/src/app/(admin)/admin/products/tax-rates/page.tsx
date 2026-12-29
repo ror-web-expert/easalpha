@@ -40,7 +40,7 @@ export default function TaxRatesPage() {
                 <TD className="text-fg-secondary">{t.payment_account_id ? accountName(t.payment_account_id) ?? "Linked" : <span className="text-fg-muted">Any method</span>}</TD>
                 <TD>{t.active ? <Badge variant="success">active</Badge> : <Badge>inactive</Badge>}</TD>
                 <TD right>
-                  <Button variant="ghost" size="icon-sm" onClick={() => setForm({ id: t.id, name: t.name, rate: t.rate, inclusive: t.inclusive, authority: t.authority ?? "", is_default: t.is_default, active: t.active, payment_account_id: t.payment_account_id ?? "" })} aria-label="Edit"><Pencil className="h-4 w-4" /></Button>
+                  <Button variant="ghost" size="icon-sm" onClick={() => setForm({ id: t.id, name: t.name, rate: t.rate, inclusive: t.inclusive, authority: t.authority || "none", is_default: t.is_default, active: t.active, payment_account_id: t.payment_account_id ?? "" })} aria-label="Edit"><Pencil className="h-4 w-4" /></Button>
                   <Button variant="ghost" size="icon-sm" onClick={() => setDel(t)} aria-label="Delete"><Trash2 className="h-4 w-4 text-danger" /></Button>
                 </TD>
               </TR>
@@ -54,7 +54,8 @@ export default function TaxRatesPage() {
           <div className="space-y-3">
             <Field label="Name"><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus /></Field>
             <Field label="Rate (%)"><Input type="number" step="0.01" min={0} value={form.rate} onChange={(e) => setForm({ ...form, rate: Number(e.target.value) })} /></Field>
-            <Field label="Authority"><Select value={form.authority} onChange={(e) => setForm({ ...form, authority: e.target.value })}><option value="">None</option><option value="fbr">FBR</option><option value="pra">PRA</option><option value="srb">SRB</option><option value="kpra">KPRA</option><option value="bra">BRA</option></Select></Field>
+            {/* The values are the server's (TaxRate::AUTHORITIES). 29 Dec 2026 review: None was sent as "", which the server refuses, and VAT could not be shown. */}
+            <Field label="Authority"><Select value={form.authority} onChange={(e) => setForm({ ...form, authority: e.target.value })}><option value="none">None</option><option value="fbr">FBR</option><option value="pra">PRA</option><option value="srb">SRB</option><option value="kpra">KPRA</option><option value="bra">BRA</option><option value="vat">VAT</option></Select></Field>
             <Field label="Finance account (optional)" hint="When set, the cashier sees a No Tax / rate choice only after picking a method that posts to this account. Leave blank to offer the rate on every method.">
               <Select value={form.payment_account_id} onChange={(e) => setForm({ ...form, payment_account_id: e.target.value })}><option value="">Any method</option>{accounts.data?.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select>
             </Field>

@@ -40,6 +40,7 @@ module Storefront
       raise Api::Errors::Unprocessable.new("online.order_type", "Choose delivery or pickup") unless ORDER_TYPES.include?(order_type.to_s)
       raise Api::Errors::Conflict.new("online.no_delivery", "Delivery is not available; choose pickup") if order_type.to_s == "delivery" && delivery["enabled"] == false
       raise Api::Errors::Unprocessable.new("online.empty", "Add at least one item") if Array(lines).empty?
+      Orders::GuestMenu.check!(lines) # only what the page shows: never a dish hidden from online (29 Dec 2026 review)
       c = customer.to_h.symbolize_keys
       raise Api::Errors::Unprocessable.new("online.name", "Please tell us your name") if c[:name].to_s.strip.blank?
       phone = User.normalize_phone(c[:phone].to_s)

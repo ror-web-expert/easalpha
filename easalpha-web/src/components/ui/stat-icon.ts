@@ -54,7 +54,7 @@ const RULES: [RegExp, LucideIcon, StatTone][] = [
   [/^in$/i, ArrowDownToLine, "success"],
   [/^out$/i, ArrowUpFromLine, "warning"],
   [/^closing$/i, Boxes, "info"],
-  [/^open$/i, Hourglass, "warning"],
+  [/^(still )?open$/i, Hourglass, "warning"],
   [/completion rate/i, Gauge, "success"],
   [/sessions$/i, Clock, "info"],
   // ARFAPOS report tiles (docs/FLOWS.md)

@@ -1,4 +1,5 @@
 import type { StorefrontProduct } from "@/lib/types";
+import { priceFor, type StorefrontOrderType } from "./cart-helpers";
 
 // Pure helpers for the branded storefront page (storefront.tsx and storefront-sections.tsx). No React; unit-tested in
 // storefront-helpers.test.ts. Website Config sections arrive as loose key/value hashes, so every reader here tolerates
@@ -36,9 +37,13 @@ export function themeInk(hex: string): string {
   return lum <= 0.183 ? `#${m[1].toLowerCase()}` : "#191c23";
 }
 
-/** The lowest price a guest can pay: the product's own price, or its cheapest variant. */
-export function fromPrice(p: Pick<StorefrontProduct, "price_minor" | "variants">): number {
-  return p.variants.length ? Math.min(...p.variants.map((v) => v.price_minor)) : p.price_minor;
+/**
+ * The lowest price a guest can pay: the product's own price, or its cheapest variant. With an order type, at the
+ * prices an order of that type is charged (priceFor); without one, at the menu's base prices.
+ */
+export function fromPrice(p: Pick<StorefrontProduct, "price_minor" | "prices" | "variants">, orderType?: StorefrontOrderType): number {
+  const price = (item: { price_minor: number; prices?: StorefrontProduct["prices"] }) => (orderType ? priceFor(item, orderType) : item.price_minor);
+  return p.variants.length ? Math.min(...p.variants.map(price)) : price(p);
 }
 
 /** Menu search: every word must appear in the name, description or a variant name (any case). Blank matches everything. */

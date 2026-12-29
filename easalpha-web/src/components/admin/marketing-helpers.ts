@@ -297,7 +297,7 @@ export const WEBSITE_STORED_ONLY = new Set([
   "footer.logo_shape", "footer.background_color", "footer.footer_width",
   "availability.order_types", "availability.payment_methods", "availability.store_status", "availability.web_order_start", "availability.opening_time", "availability.closing_time", "availability.timezone", "availability.hours_per_day",
   "signups.forgot_password", "signups.guest_orders", "signups.customer_details", "location.city", "location.state", "location.country", "location.postal_code",
-  "delivery.pickup_eta_minutes", "delivery.delivery_charge_minor", "pricing.currency_code", "pricing.currency_symbol", "pricing.tax_percent", "pricing.delivery_fee_minor", "pricing.min_order_minor",
+  "delivery.pickup_eta_minutes", "delivery.delivery_charge_minor", "pricing.order_type_prices", "pricing.currency_code", "pricing.currency_symbol", "pricing.tax_percent", "pricing.delivery_fee_minor", "pricing.min_order_minor",
   "social.twitter", "whatsapp.position", "instagram.reels", "instagram.heading", "instagram.subheading",
   "mobile_app.app_look", "mobile_app.maintenance", "mobile_app.announcement", "mobile_app.push_notifications", "mobile_app.category_screen", "mobile_app.banner_key",
 ]);

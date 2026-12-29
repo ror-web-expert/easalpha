@@ -41,6 +41,17 @@ export function expenseTotals(rows: Pick<Expense, "amount_minor" | "voided_at">[
   }, { count: 0, total_minor: 0, voided_count: 0, voided_minor: 0 });
 }
 
+/** What the Document view writes beside its total. The total and the count are of the rows loaded so far, so while
+ *  more pages wait the statement says so instead of naming them as the period's (29 Dec 2026 review: the first 50
+ *  expenses of a month of 120 were shown, and printed, as the statement total of the month). */
+export function statementLabels(t: ExpenseTotals, more: boolean): { heading: string; count: string; row: string } {
+  const n = `${t.count} ${t.count === 1 ? "expense" : "expenses"}`;
+  const voided = t.voided_count ? ` · ${t.voided_count} voided` : "";
+  return more
+    ? { heading: "Total so far", count: `First ${n} only${voided}. Load more for the rest of the period.`, row: `Total so far (${t.count} loaded)` }
+    : { heading: "Total", count: `${n}${voided}`, row: `Total (${t.count})` };
+}
+
 /** Footer lines for the PDF export, built from the rows the screen shows. */
 export function totalsFooter(rows: Pick<Expense, "amount_minor" | "voided_at">[], currency?: string): string[] {
   const t = expenseTotals(rows);

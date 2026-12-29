@@ -17,5 +17,32 @@ class Notification < ApplicationRecord
     rows.where.not(kind: MONEY_KINDS).or(rows.where(user_id: membership.user_id))
   end
 
+  # Stored links that were written for a page the admin panel does not have, and the page that shows the thing.
+  # An order waiting to be accepted and a call from a table are on Online & QR orders; any other order opens in its
+  # panel on Orders Management.
+  ADMIN_PAGES = {
+    %r{\A/settings/support\z} => "/admin/support",
+    %r{\A/settings/billing\z} => "/admin/settings/plan",
+    %r{\A/tables/[^/?]+\z} => "/admin/orders/qr",
+    %r{\A/riders/([^/?]+)\z} => '/admin/riders/manage/\1',
+    %r{\A/money/shifts/([^/?]+)\z} => '/admin/finance/shifts/\1',
+    %r{\A/orders/([^/?]+)\z} => '/admin/orders?order=\1'
+  }.freeze
+  WAITING_ORDER_KINDS = %w[qr_order online_order].freeze
+
+  # Where the notification opens in the admin panel: what the feed and the browser push carry. 29 Dec 2026 review: the
+  # stored link went out with /admin in front, and for support requests, billing notices, orders, table calls, rider
+  # shortfalls and shift differences that is no page, so the title on Settings, Notifications and the push opened
+  # "not found". The stored link is left as its source wrote it (the stock alerts find their earlier rows and their
+  # item by it), so rows stored before this open the right page as well. Nil when there is no link.
+  def admin_path
+    path = link.to_s
+    return nil if path.blank?
+    return path if path.start_with?("/admin")
+    return "/admin/orders/qr" if WAITING_ORDER_KINDS.include?(kind) && path.start_with?("/orders/")
+    pattern, page = ADMIN_PAGES.find { |known, _| path.match?(known) }
+    pattern ? path.sub(pattern, page) : "/admin#{path}"
+  end
+
   after_create_commit { Push::Notifier.from_notification(self) } # browser push to the people who should see it
 end

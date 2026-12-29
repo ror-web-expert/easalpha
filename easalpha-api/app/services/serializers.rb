@@ -87,7 +87,8 @@ module Serializers
     { id: i.id, key: i.key, title: i.title, done: i.done?, done_at: i.done_at, plan_feature_off: i.plan_feature_off, sort_order: i.sort_order }
   end
 
+  # link is the page the notification opens (Notification#admin_path), not the link as stored.
   def notification(n)
-    { id: n.id, kind: n.kind, title: n.title, body: n.body, link: n.link, read_at: n.read_at, created_at: n.created_at }
+    { id: n.id, kind: n.kind, title: n.title, body: n.body, link: n.admin_path, read_at: n.read_at, created_at: n.created_at }
   end
 end

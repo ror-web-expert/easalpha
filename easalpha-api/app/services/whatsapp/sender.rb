@@ -22,14 +22,15 @@ module Whatsapp
 
     # wait: seconds before the message leaves (bulk sends are paced); live: the caller already knows whether the
     # provider can send, so a bulk send does not ask the gateway once for every customer.
-    def deliver(phone:, template:, variables: {}, kind: "utility", business: Current.business, customer_id: nil, counted: true, wait: nil, live: nil)
+    # enqueue: false leaves the hand-over to the queue to the caller, who has many messages to hand over at once (a campaign).
+    def deliver(phone:, template:, variables: {}, kind: "utility", business: Current.business, customer_id: nil, counted: true, wait: nil, live: nil, enqueue: true)
       return nil if phone.blank?
       live = Provider.live?(business) if live.nil?
       attrs = { business_id: business&.id, to_phone: phone, template_name: template, variables: variables, kind: kind,
                 customer_id: customer_id, status: live ? "queued" : "logged", counted_against_plan: counted }
       # A message of no business (a code) written while a business is signed in: Row-Level Security refuses the row there.
       msg = business ? WhatsappMessage.create!(attrs) : EasAlpha::Rls.as_platform { WhatsappMessage.create!(attrs) }
-      enqueue(msg.id, wait) if live
+      enqueue(msg.id, wait) if live && enqueue
       msg
     end
 

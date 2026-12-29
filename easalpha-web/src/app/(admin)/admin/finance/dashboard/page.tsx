@@ -6,15 +6,18 @@ import { ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BookOpen, Gauge, Land
 import { api } from "@/lib/api";
 import type { FinanceDashboard } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { formatDate, formatDateTime, isoDay } from "@/lib/dates";
+import { formatDate, formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
-import { Cards, FilterBar, PageHeader } from "@/components/admin/page";
+import { Cards, FilterBar, PageHeader, useBusinessToday } from "@/components/admin/page";
 import { Badge, Button, Card, CardHeader, CardTitle, EmptyRow, ErrorState, Input, SummaryCard, SummaryCardSkeleton, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 
 // ARFAPOS Finance Dashboard (24 Dec 2026): Total Balance (All Accounts), Today In, Today Out, the four movement
 // counts, one card per account; Manage Accounts, Refresh and View All; Recent Activity with the balance after each line.
 export default function FinanceDashboardPage() {
-  const [day, setDay] = useState(isoDay());
+  // Today is the branch's business day. 29 Dec 2026 review: the browser's calendar date was used, so after midnight
+  // Today In and Today Out read Rs 0 for a day that had not started.
+  const today = useBusinessToday();
+  const [day, setDay] = useState(today);
   const q = useQuery({ queryKey: ["finance_dashboard", day], queryFn: () => api<FinanceDashboard>("/finance/dashboard", { query: { business_day: day } }) });
   const d = q.data;
   return (
@@ -25,8 +28,8 @@ export default function FinanceDashboardPage() {
         <Link href="/admin/finance/combined-ledger"><Button variant="secondary"><BookOpen className="h-4 w-4" /> View All</Button></Link>
       </>} />
       <FilterBar>
-        <label className="flex items-center gap-2 text-sm text-fg-secondary">Business day<Input type="date" className="w-auto" value={day} max={isoDay()} onChange={(e) => setDay(e.target.value || isoDay())} aria-label="Business day" /></label>
-        {day !== isoDay() ? <Button variant="ghost" size="sm" onClick={() => setDay(isoDay())}>Today</Button> : null}
+        <label className="flex items-center gap-2 text-sm text-fg-secondary">Business day<Input type="date" className="w-auto" value={day} max={today} onChange={(e) => setDay(e.target.value || today)} aria-label="Business day" /></label>
+        {day !== today ? <Button variant="ghost" size="sm" onClick={() => setDay(today)}>Today</Button> : null}
       </FilterBar>
       {q.isLoading ? (
         <>

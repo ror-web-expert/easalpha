@@ -207,7 +207,7 @@ The current business always comes from the token, never from a URL or a form fie
 - `Tenancy::Context.with` sets `app.current_business_id` for the block and restores the outer state after.
 - `Tenancy::Context.unscoped { }` sets the bypass flag. It is used for logins that look up memberships, the super admin, jobs and seeds.
 - `whatsapp_templates` has a second, read-only policy so every business can read the shared rows that have no business.
-- A background job starts with no business set, so under the policies it sees no rows of any table with `business_id`. A job that reads such rows opens `Tenancy::Context.unscoped`, finds the business and continues inside `Tenancy::Context.with(business)` (`WhatsappDeliveryJob`). A row that belongs to no business (a login code in `whatsapp_messages`) is written through `EasAlpha::Rls.as_platform`.
+- A background job starts with no business set, so under the policies it sees no rows of any table with `business_id`. A job that reads such rows opens `Tenancy::Context.unscoped`, finds the business and continues inside `Tenancy::Context.with(business)` (`WhatsappDeliveryJob`). `CampaignSendJob` and `PreorderDueJob` do the same through `ApplicationJob#within_business`: the first reads its campaign unscoped and sends inside the campaign's business, the second reads unscoped which businesses have a pre-order due and then works inside each. Their specs run them as the app role (`spec/requests/api/v1/campaign_sending_spec.rb`, `spec/jobs/preorder_due_job_spec.rb`). A row that belongs to no business (a login code in `whatsapp_messages`) is written through `EasAlpha::Rls.as_platform`.
 - A mail is built in the job worker, with no business set. So a mailer takes plain values, never a tenanted record: `AccountMailer.invitation` gets the email, the names and the link, which `StaffInvitation#deliver!` reads while the business is set.
 - Active Record's `unscoped` drops the default scope but not the policy. A read across businesses made while one business is signed in goes through `EasAlpha::Rls.as_platform`: `Membership.all_for_user` reads a person's memberships, roles and businesses this way for the list of businesses and `POST /auth/switch`.
 - The specs apply the policies to the same tables as `db:rls`. They run as the database owner, which ignores policies, so a spec that must see what a job worker sees wraps its code in `as_app_role` (`spec/support/rls_helpers.rb`).
@@ -310,6 +310,7 @@ Two rules that sit in single controllers:
 
 - Stock documents take their permission from the document's kind (`permission_for_kind!` in `stock_documents_controller.rb`): waste needs `stock.actions` or `stock.waste`; a count needs `stock.actions` or `stock.count`, or an open counting session for a till user; every other kind needs `stock.view`, `stock.actions` or `PURCHASE_ORDERS` to draft and submit, and `stock.actions` to post. A create that posts in the same request is a posting. For a saved document the kind is read from the document the address names, never from a field of the request. The kinds in `NOT_BY_HAND` (`po_receipt`, `supplier_return`, `production`) are written only by Purchasing and Production; by hand they answer `stock.kind_not_manual` (409).
 - Notifications are read by audience (`Notification.visible_to`). The kinds in `Notification::MONEY_KINDS` (`daily_summary`, `scheduled_report`, `cash_short`, `big_void`, `rider_short`, `offline_price_lower`) are listed only for members who hold one of `Push::Notifier::MANAGER_CODES` (`settings.manage`, `reports.view_all`, `staff.manage`, `finance.view`). A notification addressed to one user is always that user's. Every other kind is shown to everyone.
+- The queue of online and QR orders (`qr_orders_controller.rb`) and `OrdersChannel` ask for `orders.create` alone. Their answers carry guests' phone numbers and addresses, so `kitchen.view` does not open them. The kitchen display's own answer (`KitchenController#orders`) leaves the customer's name and phone out, and leaves out the lines of a guest round that waits for the cashier (`Qr::Ordering.waiting_round`, while the order's `qr_status` is `pending`); every other line that is not cancelled is listed.
 
 Modules the owner switches on (settings keys): `modules.customer_accounts`, `modules.payroll`, `modules.canteen`.
 
@@ -375,6 +376,22 @@ Stock is deducted once, when the order is completed (`app/services/stock/deducti
 
 The discount limit is settled at payment as well as when a discount is added: `Orders::DiscountLimit.settle!` runs in `Payments::Processor` and in `Transitions.close!` (`FLOWS.md` 2.7).
 
+**Guest orders.** `Storefront::Ordering.place!` and `Qr::Ordering.place!` (a table's first order and every later round) pass the guest's lines to `Orders::GuestMenu.check!` before `Orders::Builder` builds anything. The till does not call it. A product or deal the business does not have is left to the builder, which answers not found. The check refuses with 422:
+
+| Code | When |
+|---|---|
+| `product.not_online` | A product whose own, category's or menu's `show_online` is off, or whose category or menu is archived; a deal whose `show_online` is off |
+| `product.not_now` | Only with `hours: true`: a product whose menu is not `available_at?` the current time. `Qr::Ordering.place!` passes `hours: true` when the branch's cashier accept is off, because the order then goes to the kitchen with no cashier in between. The storefront does not pass it (`PLAN.md` D41) |
+| `product.size_required` | A line that names a variant which is not one of the product's own, or names none for a product whose base price is 0 (a dish priced only by its sizes). A product with variants and a base price of its own is still taken with no variant, at the base price (decision D49) |
+
+The two guest menus list the same things: `StorefrontController#show` and `Qr::Ordering.menu` take the menus that are shown online and available now, their categories, and the `Product.live` products of those categories; the QR menu lists only deals with `show_online` on. The storefront answer carries, for every product and variant, `prices: { delivery, takeaway }` from `Product#price_for` at the branch, the call the order is charged by (`price_minor` stays the base price), and its reviews leave out the source `qr`, which is private feedback.
+
+A round's note (`Qr::Ordering.add_round!`) is written onto the round's new lines, and an order that had no `qr_guest_token` gets one, so a guest whose round went onto a waiter's order can follow it. `POST /tables/:id/merge` sends the absorbed order's unsent lines to the kitchen through `Orders::Transitions.after_edit!` when the order that takes them was already sent; a guest round on the absorbed order that waits for the cashier is not sent.
+
+**The Orders list and its export.** `Orders::ListFilters` holds the filters of the Orders screen: `apply` (status, payment status and method, order type, source, rider, table, waiter) and `search` (the search box; a receipt number lifts the date range). `OrdersController#index` and `ExportsController#csv_orders` both call it, so the export holds the rows the list shows. A new filter goes there, not into either controller.
+
+**Ledger checks.** `Finance::Ledger.internal_methods` is the one definition of the payment methods that move no money besides khata (marked internal, and not of the khata kind: the canteen's company subsidy, the payroll salary deduction). `Finance::Ledger.integrity`, `Finance::Ledger.reconciliation` and `Finance::AccountLedger.pos_paid_orders` leave their payments and refunds out as they leave out khata, because neither has a row in a payment account.
+
 ---
 
 ## 9. API conventions and endpoint groups
@@ -394,7 +411,7 @@ The discount limit is settled at payment as well as when a discount is added: `O
 | Language | Error messages come back in Urdu when the client sends `Accept-Language: ur` or `X-Locale: ur`. |
 | Request id | Every answer carries `X-Request-Id`. |
 | Health | `GET /api/v1/health` reports the database and whether RLS binds. |
-| Exports | Reports are JSON. CSV and PDF are built in the browser. `lib/csv.ts` writes a text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return with a leading apostrophe, as the server's exports do. The API serves CSV for the kinds of `GET /exports/:kind.csv` (`ExportsController::KINDS`: orders, order items, payments, menu, customers, staff, audit logs, stock and purchasing lists) and PDF only for customer bills. The orders file is written by business day and serial and carries `tax_in_prices`, `delivery_charge`, `tip`, `rounding`, `refunded` and `staff_meal`, so it adds up to the reports (`FLOWS.md` 12.3). |
+| Exports | Reports are JSON. CSV and PDF are built in the browser. `lib/csv.ts` writes a text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return with a leading apostrophe, as the server's exports do. The API serves CSV for the kinds of `GET /exports/:kind.csv` (`ExportsController::KINDS`: orders, order items, payments, menu, customers, staff, audit logs, stock and purchasing lists) and PDF only for customer bills. The orders file is written by business day and serial and carries `tax_in_prices`, `delivery_charge`, `tip`, `rounding`, `refunded` and `staff_meal`, so it adds up to the reports (`FLOWS.md` 12.3). It takes the filters and the search of the Orders screen through `Orders::ListFilters` (section 8); with none sent it is every order of the range. |
 | Uploads | `POST /uploads`, `GET /uploads/:id`. Active Storage on local disk (the `storage` volume). |
 
 ### Endpoint groups
@@ -433,6 +450,19 @@ The connection takes the same JWT as the API (`?token=` or the header). Channels
 In production the messages pass through the table `solid_cable_messages` in the cable database (`config/cable.yml`). A new server gets the table from `db/cable_schema.rb`, an existing one from the migration in `db/cable_migrate`; `bin/start` runs both paths through `db:prepare` and then grants the table to the app role. Every screen that listens also asks again on a timer (the kitchen display and token screen every 5 seconds, the till every 10), so a broken socket shows as slower updates, not as missing ones.
 
 Browser push uses Web Push with VAPID keys (`app/services/push/notifier.rb`, `PushDeliveryJob`, table `push_subscriptions`). The service worker shows the notification.
+
+The page a notification opens is worked out when it is read, by `Notification#admin_path`. The feed (`Serializers.notification`, field `link`) and the push (`Push::Notifier.from_notification`) both carry that path. The stored `link` stays as its source wrote it, because the stock alerts find their earlier rows by it, so rows stored earlier open the right page too. `Notification::ADMIN_PAGES` maps the stored links that are no admin page:
+
+| Stored link | Opens |
+|---|---|
+| `/settings/support` | `/admin/support` |
+| `/settings/billing` | `/admin/settings/plan` |
+| `/tables/<id>` | `/admin/orders/qr` |
+| `/riders/<id>` | `/admin/riders/manage/<id>` |
+| `/money/shifts/<id>` | `/admin/finance/shifts/<id>` |
+| `/orders/<id>` | `/admin/orders/qr` for the kinds `qr_order` and `online_order`, else `/admin/orders?order=<id>`, which the Orders page reads to open that order's panel |
+
+A link that already starts with `/admin` is kept, and any other gets `/admin` in front. A new notification either stores a link that is a real admin path after `/admin`, or gets a row in `ADMIN_PAGES`.
 
 ---
 
@@ -565,14 +595,14 @@ Solid Queue runs in its own container (`bin/start jobs`). Queues: `default`, `ta
 | `CanteenPlansRollJob` | Every 15 minutes | Publishes each session's latest meal plan on a day that has none. |
 | `RecalculateBalancesJob` | Daily 04:30 PKT | Rebuilds cached balances from the ledgers. |
 | `AiInsightsJob` | Daily 05:00 PKT | Stores pricing and stock suggestions in `ai_insights`. |
-| `BirthdayOffersJob` | Daily 09:00 PKT | Birthday messages. |
+| `BirthdayOffersJob` | Daily 09:00 PKT | Birthday coupons and their messages, one job per business (`Loyalty.birthday_offers!`). The coupon code is `BDAY`, the four-digit year, day and month, then the khata number; a code that already exists is not made again, so a second run on one day sends nothing. |
 | `MonthlyBillsJob` | Daily 09:30 PKT | Sends khata bills when a business's bill day arrives. |
 | `OverdueRemindersJob` | Daily 10:00 PKT | Khata reminders. Sends nothing until the owner sets `khata.overdue.remind_after_days`. |
 | `DailySummaryFanoutJob` | Daily 23:00 PKT | One `DailySummaryJob` per business: the owner's sales summary. |
-| `CampaignSweepJob` | Every 5 minutes | Starts due campaigns (`CampaignSendJob`). |
+| `CampaignSweepJob` | Every 5 minutes | Starts a `CampaignSendJob` for each scheduled campaign that is due. A campaign that cannot go out because WhatsApp is not connected stays scheduled and is tried again by the next sweep (section 15). |
 | `ReportScheduleSweepJob` | Every 15 minutes | Sends scheduled reports (`ReportScheduleJob`). |
 | `ReservationReminderJob` | Every 15 minutes | Reservation reminders. |
-| `PreorderDueJob` | Every 10 minutes | Brings due pre-orders forward. |
+| `PreorderDueJob` | Every 10 minutes | Announces each pre-order that is due, once (`preorder_notified_at`): a `preorder_due` notification and a refresh of the order on the screens. It takes open orders and orders further on that the kitchen still has lines to make (`Order.open.or(Order.in_kitchen)`), so a pre-order paid in full is announced too, due from two hours ahead back to twelve hours ago (`PAST`). The lower end keeps a run from announcing old orders. |
 
 Jobs enqueued on demand: `WhatsappDeliveryJob`, `PushDeliveryJob`, `TaxInvoiceSyncJob`, `CampaignSendJob`, `ReportScheduleJob`, `DailySummaryJob`.
 
@@ -617,7 +647,7 @@ Subscription billing rules (`Billing::Issuer`, `Billing::Lifecycle`):
 
 How a WhatsApp message is sent:
 
-1. Code calls `Whatsapp::Sender.deliver`, which writes a `whatsapp_messages` row and enqueues `WhatsappDeliveryJob`. Inside a database transaction the job is enqueued after the commit, so a fault in the queue cannot fail the sale or payment that made the message, and a rollback enqueues nothing. With a provider that can send, the row is `queued`. Without one it is `logged` (stored only, never sent), and a person pressing Send on a statement or a bulk send gets `whatsapp.not_connected`.
+1. Code calls `Whatsapp::Sender.deliver`, which writes a `whatsapp_messages` row and enqueues `WhatsappDeliveryJob`. Inside a database transaction the job is enqueued after the commit, so a fault in the queue cannot fail the sale or payment that made the message, and a rollback enqueues nothing. With a provider that can send, the row is `queued`. Without one it is `logged` (stored only, never sent), and a person pressing Send on a statement, a bulk send or a campaign gets `whatsapp.not_connected`. A caller that hands many messages over at once passes `enqueue: false` and puts the jobs on the queue itself (a campaign, below).
 2. A provider can send when the business uses the Meta Cloud API and its credentials are set, or when its phone is linked and connected, or reconnecting by itself (`Whatsapp::Gateway.usable?`). A linked phone that WhatsApp has stopped (it refused the number, or another connection took the link over) cannot send until someone presses Connect again, so it does not count.
 3. The job reads the row, enters the business and calls `POST /sessions/:business_id/send` on the gateway with the shared `WHATSAPP_GATEWAY_TOKEN` and the row's id as `key`. A PDF bill is rebuilt from the ledger and attached, only for the customer the message is for.
 4. When the gateway answers `retryable: true` (the phone is reconnecting), or does not answer (it is restarting, or the answer timed out), the job tries again, six times over about sixteen minutes, and the row says "Waiting to send" meanwhile. The gateway sends one message for one `key`, so a try repeated after a lost answer does not reach the customer twice. Any other refusal marks the row `failed` with the reason. The Meta Cloud API has no such key: there a request that was never delivered to Meta is tried again, and one that left without an answer is marked `failed` and says that it may have been sent.
@@ -626,6 +656,14 @@ How a WhatsApp message is sent:
 Login and invitation codes belong to no business (`business_id` is null). They go through the Meta Cloud API when it is set up, otherwise through the gateway session `platform`. They never go through a business's phone: whoever holds the sending phone reads the code, so a business could add someone's number as staff and sign in as them. A code older than its lifetime is not sent.
 
 Bulk sends and campaigns from a linked phone are paced. Each message is scheduled a random number of seconds after the one before it, between `whatsapp.advanced.min_delay_seconds` and `max_delay_seconds` (`Whatsapp::Pacing`). The Meta Cloud API paces itself, so there they leave at once.
+
+How a campaign is sent (`Campaigns::Sender.send!`):
+
+1. `Whatsapp::Provider.require_live!` comes first. With no provider that can send it raises `whatsapp.not_connected` (409) and nothing is changed, so a campaign never reads Sent while no message can leave. `POST /campaigns` with `send_now` runs in one transaction, so a refused send saves no campaign either; `POST /campaigns/:id/send` leaves a saved one as it was.
+2. The send runs inside `campaign.with_lock`: one transaction that holds the campaign's row. The status is checked again once the row is held, and only `draft` and `scheduled` are accepted (`campaign.status`, 409). A second send waits for the row, finds the campaign sent and stops. The status `sending` exists only inside that transaction.
+3. For each customer of the segment who can be reached, `Whatsapp::Sender.deliver(..., live: true, enqueue: false)` writes the message and a `WhatsappDeliveryJob` is built with its paced wait. `ActiveJob.perform_all_later` then hands all the jobs to the queue inside the same transaction, and a job the queue did not take fails the send. The messages, their jobs and the status `sent` are therefore saved together or not at all. This relies on the queue's tables being in the main database, as they are today; `Whatsapp::Sender#enqueue` says what changes if the queue moves to its own database.
+4. `CampaignSendJob` sends only a campaign that is still `scheduled` and due. A `campaign.status` refusal means another job sent it and is ignored. On `whatsapp.not_connected` the campaign stays scheduled for the next sweep, and the job creates one notification of kind `campaign_not_sent` per campaign.
+5. `Campaigns::Segments.customers` picks the top N of `top_spenders` by id in a subquery, so the scope carries no order or limit of its own and `find_each` walks exactly those N. `Segments.audience` counts how many of them can be reached, as the sender does.
 
 Manual Send and Bulk Send refuse a template that needs a variable they cannot fill (`whatsapp.template_variables`), and a shared template that is a notice for owners and staff, such as a code, an alert or a billing notice (`whatsapp.template_not_for_customers`, the list is `WhatsappTemplate::OWNER_NOTICES`). The screens offer only the templates that pass both. Business templates override the shared templates by name.
 
@@ -771,7 +809,7 @@ Local stack: `scripts/dev-up.sh` and `scripts/dev-down.sh`.
 6. **Route.** Add it in `config/routes.rb` inside `namespace :v1`.
 7. **Spec.** A request spec with the happy path, a permission denial and another business's row.
 
-For a report, put the query in `app/services/reports/` and add the action to `reports_controller.rb`. Catalogue reports go through `GET /reports/arfapos/:report` (`app/services/reports/arfapos.rb`).
+For a report, put the query in `app/services/reports/` and add the action to `reports_controller.rb`. Catalogue reports go through `GET /reports/arfapos/:report` (`app/services/reports/arfapos.rb`). A report takes its sales, income and refunds from `Reports::Revenue`, the one revenue rule: sold orders only, less refunds on the day of the refund. Profit and margin are worked on income before tax and tips, and cost of goods is read from the stock ledger rows that still stand (not reversed, not reversals), as `Reports::Arfapos.stock_used` and the Orders COGS rows of `financial` do.
 
 ### B. The web side: a list page
 
@@ -824,7 +862,7 @@ const q = useReport<MyReport>("my_report", range);   // GET /reports/my_report?f
 
 ### D. A settings screen
 
-Add the key to `app/services/settings/registry.rb` with its group, screen, type, default and label. `SettingsGroupPage` and `SettingsScreenCard` in `components/admin/settings-screen.tsx` then draw the control from the key's type. Add a menu entry in `components/admin/settings-shell.tsx` if it is a new screen. A key that nothing reads yet is listed in `STORED_ONLY` so the screen says so.
+Add the key to `app/services/settings/registry.rb` with its group, screen, type, default and label. `SettingsGroupPage` and `SettingsScreenCard` in `components/admin/settings-screen.tsx` then draw the control from the key's type. Add a menu entry in `components/admin/settings-shell.tsx` if it is a new screen. A key that nothing reads yet is listed in `STORED_ONLY` so the screen says so. A string key whose value the API masks is drawn as a password field; `SECRET_SUFFIXES` in `settings-screen.tsx` names them (`.access_code`, `.bearer_token`, `.access_token`) and must hold only keys the API really masks. `pos.print_server.token` is not masked, because tablets read it, so it is an ordinary text field.
 
 ---
 

@@ -71,7 +71,10 @@ module Api
       # whatever the food comes to (Orders::Pricing), and staff_meal marks it.
       def csv_orders
         csv(%w[business_day serial type source status payment_status customer table subtotal discount service_charge tax tax_in_prices delivery_charge tip rounding total paid refunded staff_meal placed_at paid_at voided_reason]) do |out|
-          orders = Order.where(branch_id: current_branch.id, business_day: range)
+          # The Orders screen sends the filters it shows (status, type, source, payment, rider, search) with its Export
+          # CSV, and they are applied as the list applies them. With none sent the file is every order of the range.
+          orders = Orders::ListFilters.apply(Order.where(branch_id: current_branch.id, business_day: range), params)
+          orders = Orders::ListFilters.search(orders, params[:q])
           in_order_batches(orders, %i[business_day serial created_at], preload: %i[customer dining_table]) do |batch|
             refunded = Refund.where(order_id: batch.map(&:id)).group(:order_id).sum(:amount_minor)
             in_prices = tax_in_prices(batch.map(&:id))

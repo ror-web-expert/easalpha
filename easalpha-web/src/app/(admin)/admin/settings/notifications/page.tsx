@@ -16,7 +16,7 @@ import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Checkbox, Confirm
 // Delete, and an alert card of Title | Item | SKU | Stock | Severity badge | Time over GET /notifications/feed. EasAlpha's
 // alert switches (which events notify) and the browser push card sit under the feed.
 
-const KIND_LABEL: Record<string, string> = { low_stock: "Low stock", negative_stock: "Below zero", out_of_stock: "Out of stock", cash_short: "Cash short", big_void: "Big void", offline_price_lower: "Offline sale below menu price", daily_summary: "Daily summary", online_order: "Online order", preorder_due: "Pre-order due", expiry: "Expiry", support_reply: "Support reply", table_request: "Table request", qr_order: "QR order", pending_customers: "Pending customers" };
+const KIND_LABEL: Record<string, string> = { low_stock: "Low stock", negative_stock: "Below zero", out_of_stock: "Out of stock", cash_short: "Cash short", big_void: "Big void", offline_price_lower: "Offline sale below menu price", daily_summary: "Daily summary", online_order: "Online order", preorder_due: "Pre-order due", expiry: "Expiry", support_reply: "Support reply", table_request: "Table request", qr_order: "QR order", pending_customers: "Pending customers", campaign_not_sent: "Campaign not sent" };
 const SEVERITY: Record<string, { label: string; variant: BadgeVariant }> = { danger: { label: "Critical", variant: "danger" }, warning: { label: "Warning", variant: "warning" }, info: { label: "Info", variant: "info" } };
 
 export default function NotificationsSettingsPage() {
@@ -91,6 +91,8 @@ export default function NotificationsSettingsPage() {
   function AlertCard({ n, checked, onCheck, onOpen }: { n: NotificationFeedRow; checked: boolean; onCheck: () => void; onOpen: () => void }) {
     const sev = SEVERITY[n.severity] ?? SEVERITY.info;
     const stock = n.item ? `${Number(n.item.on_hand).toLocaleString(undefined, { maximumFractionDigits: 3 })} ${n.item.unit ?? ""}`.trim() : null;
+    // The feed gives the page each alert opens (Notification#admin_path on the server). 29 Dec 2026 review: it gave the
+    // link as stored, and /admin in front of that was no page for orders, tables, riders, shifts, billing and support.
     const href = n.link ? (n.link.startsWith("/admin") ? n.link : `/admin${n.link}`) : null;
     return (
       <Card className={`transition-colors ${n.read_at ? "" : "border-primary/40 bg-primary-soft/20"}`}>

@@ -58,11 +58,22 @@ module Reports
     # Sales Calendar day popup: one business day in full (sales split, money in and out, cash at day end, methods).
     def calendar_day(branch:, day:)
       g = Catalogue.grand(branch: branch, from: day, to: day)
-      t = Revenue.period(branch: branch, from: day, to: day).totals
+      period = Revenue.period(branch: branch, from: day, to: day)
+      t = period.totals
       methods = g[:methods].map { |m| { method: m[:method], count: m[:count], amount_minor: m[:amount_minor] } }
-      cash = methods.select { |m| m[:method] == "cash" }.sum { |m| m[:amount_minor] }
-      account = methods.select { |m| m[:method] == "account" }.sum { |m| m[:amount_minor] }
-      other = methods.sum { |m| m[:amount_minor] } - cash - account
+      # The sales split, by the kind of each method and never its code. 29 Dec 2026 review (reports-server-0,
+      # screens-money-2): this looked for a method coded "account", which does not exist (khata's code is "khata"), so
+      # On Account was always 0 and a khata sale read as money in the bank. Each line is also less the money that
+      # went back on the day through that kind of method, so the three add up to Total Sales on a day with a refund;
+      # the Payment methods list below stays the payment lines as they were taken.
+      # 29 Dec 2026 check: only the part of a refund that lowered the sales came off (Reports::Revenue), so money
+      # handed back on an order while it was open (the excess of a reopened order that was lowered, a part payment
+      # returned) stayed in Cash Sales and the lines stood above Total Sales. Every refund of the day comes off in
+      # full, as the shift's expected cash counts it: such money was taken on a payment line and is no sale either.
+      back = Refund.where(branch_id: branch.id, business_day: day)
+      cash = Payment.where(branch_id: branch.id, business_day: day, status: "captured").by_method_kind("cash").sum(:amount_minor) - back.by_method_kind("cash").sum(:amount_minor)
+      account = g[:on_account_minor] - back.by_method_kind("khata").sum(:amount_minor)
+      other = g[:collected_minor] - back.sum(:amount_minor) - cash - account
       expenses = Expenses.summary(branch: branch, from: day, to: day)[:total_minor]
       payorders = SupplierPayment.where(business_day: day, direction: "paid").where("branch_id = ? OR branch_id IS NULL", branch.id).sum(:amount_minor)
       cp = CustomerPayment.where(business_day: day).where("branch_id = ? OR branch_id IS NULL", branch.id)
@@ -80,58 +91,107 @@ module Reports
     end
 
     # Financial Reports: P&L, charts, receivables aging, expense breakdown and per-order COGS.
+    #
+    # Every profit on this page is worked out from income before tax (Reports::Revenue: the sales less the tax and
+    # tips collected, which are not the restaurant's money), as the profit and loss on it is. 29 Dec 2026 review
+    # (reports-server-2, screens-money-4, recipes-costing-server-5): the daily trend took sales including tax less
+    # expenses, with no cost of goods and no waste; the Net Profit margin was a share of sales including tax beside a
+    # gross margin on income; and each order's profit came from its total including tax, less every sale row it ever
+    # had (rows reversed when a reopened order was edited too) and without its packaging.
     def financial(branch:, from:, to:)
-      t = Revenue.period(branch: branch, from: from, to: to).totals
+      period = Revenue.period(branch: branch, from: from, to: to)
+      t = period.totals
       cogs = Stock.valuation_cogs(branch: branch, from: from, to: to)
       waste = -StockLedgerEntry.where(branch_id: branch.id, business_day: from..to, kind: "waste").sum(:value_minor)
       ex = Expenses.summary(branch: branch, from: from, to: to)
       sales, tax, net = t[:revenue_minor], t[:tax_minor], t[:income_minor]
       gross = net - cogs[:cogs_minor] - waste
       net_profit = gross - ex[:total_minor]
-      days = Revenue.period(branch: branch, from: from, to: to).grouped(:business_day)
+      days = period.grouped(:business_day)
+      income_days = income_by_day(period)
+      # Cost of goods and waste per day, the same ledger rows the two P&L lines above are summed from.
+      cost_days = StockLedgerEntry.where(branch_id: branch.id, business_day: from..to, kind: %w[sale packaging sale_return waste]).group(:business_day).sum(:value_minor)
       ex_days = Expense.live.where(branch_id: branch.id, spent_on: from..to).group(:spent_on).sum(:amount_minor)
       # today: the branch's business day. 29 Dec 2026 review: left to the server's UTC date, a period ending yesterday
       # was not seen as past from 02:01 to 05:00 in Pakistan and showed today's balances.
       aging = Customers::Ledger.aging_report(as_of: to, today: branch.business_day_for(Time.current))
-      orders = Revenue.sold(Order.where(branch_id: branch.id, business_day: from..to)).order(business_day: :desc, created_at: :desc).limit(100).to_a
-      entries = StockLedgerEntry.where(ref_table: "orders", ref_id: orders.map(&:id), kind: "sale").joins(:stock_section).pluck(:ref_id, "stock_sections.name", :stock_item_id, :value_minor)
+      orders = period.orders.order(business_day: :desc, created_at: :desc).limit(100).to_a
+      # The rows of each order that still stand (Stock::Deduction.live_rows): what it took for its lines and its
+      # packaging, once, however often it was reopened and edited. The order's Cost Analysis reads the same rows.
+      entries = StockLedgerEntry.where(ref_table: "orders", ref_id: orders.map(&:id), kind: %w[sale packaging], reversed_by_entry_id: nil, reverses_entry_id: nil)
+                                .joins(:stock_section).pluck(:ref_id, "stock_sections.name", :stock_item_id, :value_minor)
       recipe_items = Recipe.where.not(output_stock_item_id: nil).pluck(:output_stock_item_id).to_set
       per_order = entries.each_with_object(Hash.new { |h, k| h[k] = { kitchen: 0, recipe: 0, other: 0 } }) do |(oid, section, item, value), h|
         bucket = recipe_items.include?(item) ? :recipe : (section.to_s =~ /kitchen/i ? :kitchen : :other)
         h[oid][bucket] += -value.to_i
       end
+      # What each order's refunds took off its revenue and off its income, so a refunded order is shown at what it
+      # keeps: its stock rows above are what it keeps too (a refund in full gives the stock back or records waste).
+      back = Revenue.refund_lines(Refund.where(order_id: orders.map(&:id)).joins(:order)).each_with_object(Hash.new { |h, k| h[k] = { revenue: 0, income: 0 } }) do |l, h|
+        h[l.order.id][:revenue] += l.revenue_minor
+        h[l.order.id][:income] += Revenue::INCOME.sum { |k| l.parts[k] }
+      end
       { from: from, to: to,
-        cards: { sales_minor: sales, expenses_minor: ex[:total_minor], cogs_minor: cogs[:cogs_minor], net_profit_minor: net_profit, net_margin_percent: sales.positive? ? (net_profit * 100.0 / sales).round(1) : nil },
+        cards: { sales_minor: sales, expenses_minor: ex[:total_minor], cogs_minor: cogs[:cogs_minor], net_profit_minor: net_profit, net_margin_percent: net.positive? ? (net_profit * 100.0 / net).round(1) : nil },
         pnl: { sales_minor: sales, tax_minor: tax, net_minor: net, cogs_minor: cogs[:cogs_minor], waste_minor: waste, gross_profit_minor: gross, gross_margin_percent: net.positive? ? (gross * 100.0 / net).round(1) : nil,
                expenses_minor: ex[:total_minor], operating_minor: ex[:total_minor], net_profit_minor: net_profit },
-        daily: (from..to).map { |d| { date: d, revenue_minor: days.dig(d, :revenue_minor) || 0, expenses_minor: ex_days[d].to_i, profit_minor: (days.dig(d, :revenue_minor) || 0) - ex_days[d].to_i } },
+        # revenue_minor stays the day's sales including tax (the Total Sales card); the day's profits add up to Net Profit.
+        daily: (from..to).map { |d| income, cost = income_days[d], -cost_days[d].to_i
+          { date: d, revenue_minor: days.dig(d, :revenue_minor) || 0, income_minor: income, cost_minor: cost, expenses_minor: ex_days[d].to_i, profit_minor: income - cost - ex_days[d].to_i } },
         expenses_by_category: ex[:by_category].map { |c| c.merge(percent: ex[:total_minor].positive? ? (c[:amount_minor] * 100.0 / ex[:total_minor]).round(1) : 0) },
         by_payment_method: Payment.where(branch_id: branch.id, business_day: from..to, status: "captured").group(:method_code).sum(:amount_minor),
         aging: aging[:totals],
         receivables: aging[:rows].first(LIST).map { |r| a = r[:aging]; { customer_id: r[:customer][:id], customer: r[:customer][:name], khata_no: r[:customer][:khata_no], owed_minor: a["total"], over_30_minor: a["31_60"] + a["61_90"] + a["over_90"], over_90_minor: a["over_90"] } },
+        # revenue_minor: what the customer paid and the order keeps, tax included; net_minor: the same before tax and
+        # tips, which profit and margin are worked out on.
         orders_cogs: orders.map { |o| c = per_order[o.id]; total = c[:kitchen] + c[:recipe] + c[:other]
-          { order_id: o.id, order: o.label, date: o.business_day, order_type: o.order_type, revenue_minor: o.total_minor, kitchen_minor: c[:kitchen], recipe_minor: c[:recipe], other_minor: c[:other], cogs_minor: total,
-            profit_minor: o.total_minor - total, margin_percent: o.total_minor.positive? ? ((o.total_minor - total) * 100.0 / o.total_minor).round(1) : nil } } }
+          income = o.total_minor.positive? ? o.total_minor - o.tax_minor - o.tip_minor - back[o.id][:income] : 0
+          { order_id: o.id, order: o.label, date: o.business_day, order_type: o.order_type, revenue_minor: o.total_minor - back[o.id][:revenue], net_minor: income,
+            kitchen_minor: c[:kitchen], recipe_minor: c[:recipe], other_minor: c[:other], cogs_minor: total,
+            profit_minor: income - total, margin_percent: income.positive? ? ((income - total) * 100.0 / income).round(1) : nil } } }
     end
 
-    # Product & Deal Reports: sold lines filtered by order taker, cashier and category, with the recipe stock each product used.
+    # The income parts of the sold orders' totals, added up (Reports::Revenue): the total less tax and tips.
+    INCOME_SQL = Revenue::INCOME.map { |k| Revenue::PART_SQL[k] }.join(" + ").freeze
+
+    # Each business day's income by the one revenue rule: its sold orders, less the same parts of the refunds made on
+    # it. Over the period the days add up to the period's income.
+    def income_by_day(period)
+      out = Hash.new(0)
+      period.orders.group(:business_day).pluck(:business_day, Arel.sql(INCOME_SQL)).each { |day, minor| out[day] = minor.to_i }
+      period.refunds.each { |l| out[l.business_day] -= Revenue::INCOME.sum { |k| l.parts[k] } }
+      out
+    end
+
+    # Product & Deal Reports: sold lines filtered by order taker, cashier and category, with the stock each product used.
+    #
+    # Stock used and cost of goods are what the sold lines took from stock (stock_used below), so a row agrees with
+    # its orders' Cost Analysis and with the profit and loss. revenue_minor stays the lines' own total, exclusive tax
+    # included (the rule of the line reports, Reports::Sales#items); net_minor is the same before tax, and profit and
+    # margin are worked out on it, because the tax is not the restaurant's money. 29 Dec 2026 review
+    # (recipes-analysis-screens-2 and -4, recipes-costing-server-1, reports-server-2): cost and stock came from the
+    # product's shared recipe as it stands today, so a size with its own recipe showed "No recipe", an archived recipe
+    # still gave a cost, a recipe that makes a batch had the whole batch multiplied by the plates sold with the waste
+    # allowance left out, and profit was taken from revenue with the tax in it.
     def products(branch:, from:, to:, order_taker: nil, cashier: nil, category: nil)
       lines = Sales.new(branch: branch, from: from, to: to).sold_lines
       lines = lines.where(Arel.sql("#{Revenue::ORDER_TAKER_SQL} = ?"), order_taker) if order_taker.present?
       lines = lines.where(orders: { completed_by_membership_id: cashier }) if cashier.present?
       lines = lines.joins("LEFT JOIN products ON products.id = order_items.product_id").where(products: { category_id: category }) if category.present?
-      rows = lines.group(:product_id, :deal_id, :name_snapshot).pluck(Arel.sql("product_id, deal_id, name_snapshot, sum(quantity), sum(line_total_minor), count(distinct order_id)"))
+      rows = lines.group(:product_id, :deal_id, :name_snapshot).pluck(Arel.sql("product_id, deal_id, name_snapshot, sum(quantity), sum(line_total_minor), count(distinct order_id), sum(order_items.line_total_minor - order_items.line_tax_minor)"))
       total = rows.sum { |r| r[4].to_i }
       product_ids = rows.filter_map { |r| r[0] }
       cats = Product.where(id: product_ids).joins(:category).pluck(:id, "categories.name").to_h
-      recipes = Recipe.where(product_id: product_ids, variant_id: nil).includes(lines: [ :stock_item, :unit ]).index_by(&:product_id)
-      list = rows.map do |pid, did, name, qty, rev, orders|
-        recipe = pid && recipes[pid]
-        cogs = recipe ? (recipe.unit_cost_minor * qty.to_f).round : nil
-        { product_id: pid, deal_id: did, name: name, kind: did ? "deal" : "product", category: pid ? cats[pid] : nil, quantity: qty.to_f, orders: orders, revenue_minor: rev.to_i,
-          cogs_minor: cogs, profit_minor: cogs && rev.to_i - cogs, margin_percent: cogs && rev.to_i.positive? ? ((rev.to_i - cogs) * 100.0 / rev.to_i).round(1) : nil,
+      used = stock_used(lines)
+      stock_items = StockItem.where(id: used.values.flat_map { |u| u[:items].keys }.uniq).includes(:base_unit).index_by(&:id)
+      list = rows.map do |pid, did, name, qty, rev, orders, net|
+        took = used[[ pid, did, name ]]
+        cogs = took && took[:cost].round
+        sold, net = qty.to_d, net.to_i
+        { product_id: pid, deal_id: did, name: name, kind: did ? "deal" : "product", category: pid ? cats[pid] : nil, quantity: qty.to_f, orders: orders, revenue_minor: rev.to_i, net_minor: net,
+          cogs_minor: cogs, profit_minor: cogs && net - cogs, margin_percent: cogs && net.positive? ? ((net - cogs) * 100.0 / net).round(1) : nil,
           avg_price_minor: qty.to_f.positive? ? (rev.to_i / qty.to_f).round : 0, percent: total.positive? ? (rev.to_i * 100.0 / total).round(1) : 0,
-          inventory: recipe ? recipe.lines.map { |l| { item: l.stock_item.name, per_unit: l.base_quantity.to_f, unit: l.stock_item.base_unit&.code, used: (l.base_quantity.to_f * qty.to_f).round(3) } } : [] }
+          inventory: (took ? took[:items] : {}).filter_map { |id, quantity| (i = stock_items[id]) && { item: i.name, per_unit: sold.positive? ? (quantity / sold).round(3).to_f : 0.0, unit: i.base_unit&.code, used: quantity.round(3).to_f } }.sort_by { |x| x[:item] } }
       end.sort_by { |r| -r[:revenue_minor] }
       products, deals = list.partition { |r| r[:kind] == "product" }
       { from: from, to: to,
@@ -139,6 +199,60 @@ module Reports
         by_category: products.group_by { |r| r[:category] || "Uncategorised" }.map { |c, rs| { category: c, revenue_minor: rs.sum { |r| r[:revenue_minor] } } }.sort_by { |r| -r[:revenue_minor] },
         products: products, deals: deals,
         order_takers: names_for(Membership.active.pluck(:id)), categories: Category.where(archived_at: nil).order(:name).pluck(:id, :name).map { |id, n| { id: id, name: n } } }
+    end
+
+    # The rows that still stand of the stock sold lines took, sale and packaging (Stock::Deduction.live_rows, joined
+    # to many lines at once).
+    LIVE_ROWS_ON = "stock_ledger_entries.ref_line_id = order_items.id AND stock_ledger_entries.ref_id = order_items.order_id " \
+                   "AND stock_ledger_entries.ref_table = 'orders' AND stock_ledger_entries.kind IN ('sale', 'packaging') " \
+                   "AND stock_ledger_entries.reversed_by_entry_id IS NULL AND stock_ledger_entries.reverses_entry_id IS NULL".freeze
+    LIVE_ROWS_JOIN = "INNER JOIN stock_ledger_entries ON #{LIVE_ROWS_ON}".freeze
+    # A line that holds no such row (whole strings built from the fixed text above, as Reports::Revenue builds its own).
+    NO_LIVE_ROWS = "NOT EXISTS (SELECT 1 FROM stock_ledger_entries WHERE #{LIVE_ROWS_ON})".freeze
+
+    # What sold lines took from stock, per report row: { [product_id, deal_id, name] => { cost:, items: { stock item
+    # id => base quantity } } }; a row whose lines took nothing has no entry. It is read from the ledger: the recipe
+    # that was in force at the sale (a size's own, a deal's parts), per serving and with its waste allowance, the
+    # extras' stock and the line's consumables, at the cost they went out at.
+    #
+    # Lines of orders the stock check never reached (Deduct stock on sale switched off, or an order from before stock
+    # was kept) have no rows to read. For those the product's recipe is used as an estimate, picked and worked out as
+    # a sale would (Stock::Deduction.recipe_of and recipe_moves: the size's own recipe else the shared one, active
+    # only, per serving, waste included), at today's cost, so a business that keeps recipes for costing alone still
+    # sees its figures. An order that was checked and took nothing stays at nothing: that is what it took.
+    #
+    # 29 Dec 2026 check: the estimate is for lines that hold no rows only. A stock check that fails on a later run
+    # clears the order's stamp and leaves the rows of the first run standing (Stock::Deduction.deduct!), and such a
+    # line was counted twice, once from its rows and once from the recipe. A deal is estimated too, from the recipes
+    # of the products inside it (deal_components, read as Stock::Deduction.sold_products reads them): it had no
+    # estimate, so with Deduct stock on sale off a deal showed no cost beside products that did.
+    def stock_used(lines)
+      used = {}
+      row = ->(key) { used[key] ||= { cost: 0, items: Hash.new(0) } }
+      lines.joins(LIVE_ROWS_JOIN).group("order_items.product_id", "order_items.deal_id", "order_items.name_snapshot", "stock_ledger_entries.stock_item_id")
+           .pluck(Arel.sql("order_items.product_id, order_items.deal_id, order_items.name_snapshot, stock_ledger_entries.stock_item_id, sum(stock_ledger_entries.quantity), sum(stock_ledger_entries.value_minor)"))
+           .each do |pid, did, name, item_id, quantity, value|
+        r = row.([ pid, did, name ])
+        r[:items][item_id] -= quantity
+        r[:cost] -= value.to_i
+      end
+      unchecked = lines.where(orders: { stock_deducted_at: nil }).where(NO_LIVE_ROWS)
+      # Portions sold per report row and product: { [ row key, product_id, variant_id ] => portions }.
+      sold = Hash.new(0)
+      unchecked.where.not(product_id: nil).where(deal_id: nil).group(:product_id, :variant_id, :name_snapshot).sum(:quantity).each { |(pid, vid, name), quantity| sold[[ [ pid, nil, name ], pid, vid ]] += quantity }
+      unchecked.where.not(deal_id: nil).pluck(:product_id, :deal_id, :name_snapshot, :quantity, :deal_components).each do |pid, did, name, quantity, parts|
+        Array(parts).each { |c| sold[[ [ pid, did, name ], c["product_id"], c["variant_id"].presence ]] += quantity * (c["quantity"].presence || 1).to_d if c["product_id"] }
+      end
+      return used if sold.empty?
+      recipes = Recipe.active.for_products.where(product_id: sold.keys.map { |k| k[1] }.uniq).includes(lines: :stock_item).group_by(&:product_id)
+      sold.each do |(key, pid, vid), portions|
+        rs = recipes[pid] or next
+        recipe = (vid && rs.find { |x| x.variant_id == vid }) || rs.find { |x| x.variant_id.nil? } or next
+        r = row.(key)
+        recipe.lines.each { |l| r[:items][l.stock_item_id] += l.gross_base_quantity * portions / recipe.yield_qty }
+        r[:cost] += recipe.unit_cost_minor * portions
+      end
+      used
     end
 
     def categories(branch:, from:, to:)
@@ -149,31 +263,52 @@ module Reports
       { from: from, to: to, cards: { revenue_minor: total, items_sold: rows.sum { |r| r[:quantity].to_f }.round(2), categories: rows.size, avg_per_category_minor: rows.empty? ? 0 : total / rows.size }, rows: list }
     end
 
+    # The row of the orders nobody at the till took: a guest's QR order from the table or an order from the online
+    # storefront has no waiter and no puncher until a waiter is picked on it.
+    NO_ORDER_TAKER = "No order taker (online and QR)".freeze
+
     # Order Taker Reports: performance, discount analysis and service charge analysis per order taker.
     def order_takers(branch:, from:, to:, category: nil)
       key = Arel.sql(Revenue::ORDER_TAKER_SQL)
-      orders = Order.where(branch_id: branch.id, business_day: from..to).where.not(status: %w[draft held])
-      orders = orders.where(id: OrderItem.joins(:product).where(products: { category_id: category }).select(:order_id)) if category.present?
-      sold = Revenue.sold(orders)
-      agg = sold.group(key).pluck(key, Arel.sql("count(*)"), Arel.sql("sum(total_minor)"), Arel.sql("sum(service_charge_minor)"), Arel.sql("sum(discount_minor)"), Arel.sql("sum(subtotal_minor)"),
+      only = category.present? ? { id: OrderItem.joins(:product).where(products: { category_id: category }).select(:order_id) } : {}
+      orders = Order.where(branch_id: branch.id, business_day: from..to).where.not(status: %w[draft held]).where(only)
+      # Sales by the one revenue rule (Reports::Revenue), as the Sales and Cashier reports count them: the sold orders
+      # on their day, less the refunds made in the period, each under its order's taker. 29 Dec 2026 review
+      # (reports-server-1): the order totals were summed and refunds never came off, so Total Sales here stood above
+      # every other report of the same days. A refund's share of the service charge comes off with it.
+      period = Revenue.period(branch: branch, from: from, to: to, **only)
+      sold = period.orders
+      net = period.grouped(:order_taker)
+      service_back = period.refunds.each_with_object(Hash.new(0)) { |l, h| h[l.order.order_taker_membership_id] += l.parts[:service_charge] }
+      agg = sold.group(key).pluck(key, Arel.sql("count(*)"), Arel.sql("sum(service_charge_minor)"), Arel.sql("sum(discount_minor)"), Arel.sql("sum(subtotal_minor)"),
                                  Arel.sql("count(*) filter (where discount_minor > 0)"), Arel.sql("count(*) filter (where service_charge_minor > 0)")).to_h { |m, *v| [ m, v.map(&:to_i) ] }
       pending = orders.open.group(key).count
       cancelled = orders.where(status: "voided").group(key).count
-      ids = (agg.keys + pending.keys + cancelled.keys).compact.uniq
-      names = Membership.unscoped.includes(:user).where(id: ids).index_by(&:id)
+      # 29 Dec 2026 check: the orders with no taker (key nil) were dropped here, so Total Sales stood below the Sales
+      # report and below this report's own Daily Report tab, which lists them. They are a row of their own, counted
+      # in every total; the two staff cards below count people only.
+      ids = (agg.keys + net.keys + pending.keys + cancelled.keys).uniq
+      names = Membership.unscoped.includes(:user).where(id: ids.compact).index_by(&:id)
       rows = ids.map do |mid|
-        c, sales, svc, disc, gross, disc_orders, svc_orders = agg[mid] || [ 0, 0, 0, 0, 0, 0, 0 ]
+        c, svc, disc, gross, disc_orders, svc_orders = agg[mid] || [ 0, 0, 0, 0, 0, 0 ]
+        sales = net.dig(mid, :revenue_minor) || 0
+        svc -= service_back[mid]
         m = names[mid]
-        { membership_id: mid, name: m&.user&.name || "Unassigned", completed: c, pending: pending[mid].to_i, cancelled: cancelled[mid].to_i, sales_minor: sales, service_charge_minor: svc, avg_order_minor: c.zero? ? 0 : sales / c,
+        { membership_id: mid, name: mid ? m&.user&.name || "Unassigned" : NO_ORDER_TAKER, completed: c, pending: pending[mid].to_i, cancelled: cancelled[mid].to_i, sales_minor: sales, service_charge_minor: svc, avg_order_minor: c.zero? ? 0 : sales / c,
           status: m&.status == "active" ? "active" : "inactive", discounted_orders: disc_orders, discount_minor: disc, gross_minor: gross, net_minor: gross - disc,
           discount_percent: c.zero? ? 0 : (disc_orders * 100.0 / c).round(1), impact_percent: gross.positive? ? (disc * 100.0 / gross).round(1) : 0,
           with_service_charge: svc_orders, without_service_charge: c - svc_orders, coverage_percent: c.zero? ? 0 : (svc_orders * 100.0 / c).round(1) }
       end.sort_by { |r| -r[:sales_minor] }
       total_sales = rows.sum { |r| r[:sales_minor] }; total_orders = rows.sum { |r| r[:completed] }
+      total_discount = rows.sum { |r| r[:discount_minor] }; total_gross = rows.sum { |r| r[:gross_minor] }
+      people = rows.select { |r| r[:membership_id] }
       { from: from, to: to,
-        cards: { order_takers: Membership.active.where(staff_type: %w[order_taker cashier]).count.then { |n| [ n, rows.size ].max }, active: rows.count { |r| r[:completed].positive? }, sales_minor: total_sales, orders: total_orders,
-                 avg_order_minor: total_orders.zero? ? 0 : total_sales / total_orders, service_charge_minor: rows.sum { |r| r[:service_charge_minor] }, discount_minor: rows.sum { |r| r[:discount_minor] },
-                 no_service_charge: rows.sum { |r| r[:without_service_charge] }, discount_rate_percent: total_orders.zero? ? 0 : (rows.sum { |r| r[:discounted_orders] } * 100.0 / total_orders).round(1) },
+        # discount_rate_percent: the discounts as a share of gross sales, which is what the card and the PDF footer
+        # say it is. 29 Dec 2026 review (screens-money-7): it held the share of orders that carried a discount, so
+        # Rs 50 off one of two Rs 900 orders read as "Discounts Rs 50 (50%)". Each row keeps both readings.
+        cards: { order_takers: Membership.active.where(staff_type: %w[order_taker cashier]).count.then { |n| [ n, people.size ].max }, active: people.count { |r| r[:completed].positive? }, sales_minor: total_sales, orders: total_orders,
+                 avg_order_minor: total_orders.zero? ? 0 : total_sales / total_orders, service_charge_minor: rows.sum { |r| r[:service_charge_minor] }, discount_minor: total_discount,
+                 no_service_charge: rows.sum { |r| r[:without_service_charge] }, discount_rate_percent: total_gross.positive? ? (total_discount * 100.0 / total_gross).round(1) : 0 },
         by_category: Sales.new(branch: branch, from: from, to: to).categories.map { |c| { category: c[:name], revenue_minor: c[:revenue_minor] } }, by_type: sold.group(:order_type).count, rows: rows,
         categories: Category.where(archived_at: nil).order(:name).pluck(:id, :name).map { |id, n| { id: id, name: n } } }
     end
@@ -222,19 +357,43 @@ module Reports
         unpaid: unpaid.map { |o| { order_id: o.id, order: o.label, date: o.business_day, customer: o.customer&.name, phone: o.customer&.phone, days_overdue: [ (Date.current - o.business_day).to_i, 0 ].max, order_type: o.order_type, total_minor: o.total_minor, paid_minor: o.paid_minor, due_minor: o.due_minor, status: o.spec_status } } }
     end
 
-    # Order Taker popup, Daily Report tab: one business day, each taker's orders and revenue split by payment method,
-    # with orders charged to a customer account under "account".
+    # Order Taker popup, Daily Report tab: one business day, each taker's sold orders and revenue by the one revenue
+    # rule (Reports::Revenue), split by payment method, with what completed orders still owe under "account" and the
+    # open orders in a column of their own (docs/FLOWS.md 12.3: revenue counts completed orders only, open orders are
+    # shown separately). 29 Dec 2026 review (reports-server-1): open, unpaid orders were counted as revenue, an order
+    # refunded in full was dropped while its payment stayed in the method column, and no refund came off, so the
+    # columns did not add up to the revenue beside them and the day disagreed with every other report.
+    #
+    # The method columns are the money the counted orders keep: their captured payments, less what went back on them
+    # that was no refund of the sale (the excess of a reopened order, a part payment returned while it was open), less
+    # the refunds the day's revenue lost, each through the method it went back by. So the columns and "account" add up
+    # to the revenue, and a refund of an earlier day's sale lowers this day's column as it lowers this day's revenue.
     def order_taker_daily(branch:, day:)
       key = Arel.sql(Revenue::ORDER_TAKER_SQL)
-      orders = Order.where(branch_id: branch.id, business_day: day).where.not(status: %w[draft held voided refunded])
-      agg = orders.group(key).pluck(key, Arel.sql("count(*)"), Arel.sql("sum(total_minor)")).to_h { |m, c, t| [ m, [ c, t.to_i ] ] }
-      paid = Payment.where(branch_id: branch.id, business_day: day, status: "captured").joins(:order).merge(Order.where(branch_id: branch.id))
-                    .group(key, :method_code).sum(:amount_minor).each_with_object(Hash.new { |h, k| h[k] = Hash.new(0) }) { |((m, code), v), h| h[m][code] += v }
-      account = orders.where(payment_status: %w[unpaid partial]).group(key).sum("total_minor - paid_minor")
-      codes = ([ "cash" ] + paid.values.flat_map(&:keys)).uniq.sort # only the methods that took money that day, cash always
-      names = Membership.unscoped.includes(:user).where(id: agg.keys.compact).index_by(&:id)
-      rows = agg.map { |mid, (c, t)| { membership_id: mid, name: names[mid]&.user&.name || "Unassigned", orders: c, revenue_minor: t, methods: paid[mid], account_minor: account[mid].to_i } }.sort_by { |r| -r[:revenue_minor] }
-      { day: day, method_codes: codes, cards: { orders: rows.sum { |r| r[:orders] }, revenue_minor: rows.sum { |r| r[:revenue_minor] }, staff_active: rows.size }, rows: rows }
+      period = Revenue.period(branch: branch, from: day, to: day)
+      sold = period.orders
+      net = period.grouped(:order_taker)
+      paid = Payment.where(status: "captured").joins(:order).merge(sold).group(key, :method_code).sum(:amount_minor)
+                    .each_with_object(Hash.new { |h, k| h[k] = Hash.new(0) }) { |((m, code), v), h| h[m][code] += v }
+      own = Revenue.refund_lines(Refund.where(order_id: sold.select(:id)).joins(:order))
+      code_of = PaymentMethod.where(id: (own + period.refunds).map { |l| l.refund.payment_method_id }.uniq).pluck(:id, :code).to_h
+      back = ->(line, minor) { paid[line.order.order_taker_membership_id][code_of[line.refund.payment_method_id]] -= minor }
+      own.each { |l| back.(l, l.refund.amount_minor - l.revenue_minor) }
+      period.refunds.each { |l| back.(l, l.revenue_minor) }
+      account = sold.where(payment_status: %w[unpaid partial]).group(key).sum("total_minor - paid_minor")
+      open = Order.where(branch_id: branch.id, business_day: day, status: Catalogue::UNPAID_OPEN_STATUSES).group(key)
+                  .pluck(key, Arel.sql("count(*)"), Arel.sql("coalesce(sum(greatest(total_minor - paid_minor, 0)), 0)")).to_h { |m, c, due| [ m, [ c, due.to_i ] ] }
+      ids = (net.keys + open.keys).uniq
+      names = Membership.unscoped.includes(:user).where(id: ids.compact).index_by(&:id)
+      rows = ids.map do |mid|
+        { membership_id: mid, name: mid ? names[mid]&.user&.name || "Unassigned" : NO_ORDER_TAKER, orders: net.dig(mid, :orders) || 0, revenue_minor: net.dig(mid, :revenue_minor) || 0,
+          methods: paid[mid].reject { |_, v| v.zero? }, account_minor: account[mid].to_i, open_orders: open.dig(mid, 0) || 0, open_minor: open.dig(mid, 1) || 0 }
+      end.sort_by { |r| [ -r[:revenue_minor], -r[:open_minor] ] }
+      codes = ([ "cash" ] + rows.flat_map { |r| r[:methods].keys }).uniq.sort # only the methods that hold money for the day, cash always
+      { day: day, method_codes: codes,
+        cards: { orders: rows.sum { |r| r[:orders] }, revenue_minor: rows.sum { |r| r[:revenue_minor] }, open_orders: rows.sum { |r| r[:open_orders] }, open_minor: rows.sum { |r| r[:open_minor] },
+                 staff_active: rows.count { |r| r[:orders].positive? || r[:open_orders].positive? } },
+        rows: rows }
     end
 
     # Operations: deliveries, tables and supplier balances on top of the throughput figures.
@@ -245,7 +404,9 @@ module Reports
       tables = DiningTable.where(branch_id: branch.id, archived_at: nil)
       per_table = Revenue.sold(orders).where.not(table_id: nil).group(:table_id).pluck(:table_id, Arel.sql("count(*)"), Arel.sql("sum(total_minor)")).to_h { |t, c, v| [ t, [ c, v.to_i ] ] }
       suppliers = Supplier.where(archived_at: nil).where("balance_minor <> 0").order(balance_minor: :desc).limit(LIST)
-      purchases = GoodsReceipt.where(supplier_id: suppliers.map(&:id), business_day: from..to).group(:supplier_id).sum(:total_minor) rescue {}
+      # Posted receipts only, as the supplier ledger and the purchases report count them. 29 Dec 2026 review
+      # (purchasing-server-6): a receipt posted at a wrong price and cancelled still stood under Purchases.
+      purchases = GoodsReceipt.where(supplier_id: suppliers.map(&:id), business_day: from..to, status: "posted").group(:supplier_id).sum(:total_minor)
       paid = SupplierPayment.where(supplier_id: suppliers.map(&:id), business_day: from..to, direction: "paid").group(:supplier_id).sum(:amount_minor)
       { from: from, to: to,
         cards: { deliveries: Delivery.where(branch_id: branch.id).joins(:order).where(orders: { business_day: from..to }).count, tables: tables.count, tables_occupied: tables.where(status: "occupied").count,
@@ -258,15 +419,24 @@ module Reports
 
     # Cancelled & Modified Orders: the order story events of the period, by staff, by order type and as a log.
     EVENT_FILTERS = { "cancelled" => %w[cancelled], "modified" => %w[edited], "reopened" => %w[reopened], "status_payment" => %w[completed payment order_taker_changed punched] }.freeze
+    # The filters that go by what an edit did to the items, which only its diff says.
+    ITEM_FILTERS = %w[items_added items_removed no_change].freeze
 
     def order_changes(branch:, from:, to:, q: nil, staff: nil, order_type: nil, event: nil)
       events = OrderEvent.joins(:order).where(orders: { branch_id: branch.id, business_day: from..to }).where.not(event_type: "punched")
       events = events.where(orders: { order_type: order_type }) if order_type.present?
       events = events.where(membership_id: staff) if staff.present?
-      events = events.where(event_type: EVENT_FILTERS[event] || [ event ]) if event.present? && !%w[items_added items_removed no_change].include?(event)
+      events = events.where(event_type: EVENT_FILTERS[event] || [ event ]) if event.present? && !ITEM_FILTERS.include?(event)
       events = events.where("orders.serial::text ILIKE :q OR orders.till_serial ILIKE :q OR order_events.user_name ILIKE :q", q: "%#{q.strip}%") if q.present?
+      if ITEM_FILTERS.include?(event)
+        # What an edit did to the items is read from its diff, so these three filters pick their edits out of every
+        # edit of the period (ids and diffs only) before the list is cut. 29 Dec 2026 review (reports-server-7): the
+        # list was cut to the latest LIST events of every kind first, and each completed order adds one, so on a busy
+        # day an edit made in the morning was never looked at and "Items removed or reduced" said no events match.
+        edits = events.where(event_type: "edited")
+        events = edits.where(id: edits.pluck(:id, :diff).filter_map { |id, diff| id if change_kind("edited", diff) == event })
+      end
       rows = events.includes(order: []).order(occurred_at: :desc).limit(LIST).to_a
-      rows = rows.select { |e| detail_kind(e) == event } if %w[items_added items_removed no_change].include?(event)
       all = events.reorder(nil)
       cancelled = all.where(event_type: "cancelled")
       impact = ->(e) { e.amount_after.to_i - e.amount_before.to_i }
@@ -288,19 +458,39 @@ module Reports
         staff: all.where.not(membership_id: nil).distinct.pluck(:membership_id, :user_name).map { |id, n| { id: id, name: n } } }
     end
 
-    def detail_kind(e)
-      return e.event_type unless e.event_type == "edited"
-      d = e.diff || {}
-      added = Array(d["added"]).size; removed = Array(d["removed"]).size + Array(d["reduced"]).size
-      added.positive? && removed.zero? ? "items_added" : removed.positive? ? "items_removed" : (d.empty? ? "no_change" : "modified")
+    def detail_kind(e) = change_kind(e.event_type, e.diff)
+
+    # What an edit did to the order's items, from the story's diff (Orders::Story.diff): lines added, lines removed
+    # and quantities changed. A quantity that went down is a reduction and one that went up an addition. 29 Dec 2026
+    # review: only a list named "reduced" was read, which the story never writes, so three burgers lowered to two
+    # was not found by "Items removed or reduced" and its row said nothing of what changed.
+    def change_kind(event_type, diff)
+      return event_type unless event_type == "edited"
+      d = diff || {}
+      lowered, raised = quantity_moves(d)
+      return "items_removed" if Array(d["removed"]).any? || Array(d["reduced"]).any? || lowered.any?
+      return "items_added" if Array(d["added"]).any? || raised.any?
+      # 29 Dec 2026 check: the story writes all three lists with every edit, empty or not, so "no keys at all" was
+      # never true and No Change listed nothing. An edit whose lists are all empty changed no item (an order type, a
+      # table, a note); one stored with no diff reads the same.
+      d.values.all?(&:blank?) ? "no_change" : "modified"
+    end
+
+    # The quantity changes of a diff, as [ lowered, raised ].
+    def quantity_moves(diff)
+      changed = Array(diff["changed"]).grep(Hash)
+      [ changed.select { |c| c["to"].to_s.to_d < c["from"].to_s.to_d }, changed.select { |c| c["to"].to_s.to_d > c["from"].to_s.to_d } ]
     end
 
     def detail_text(e)
       d = e.diff || {}
+      lowered, raised = quantity_moves(d)
+      moved = ->(list) { list.map { |c| "#{c['name']} #{c['from']} to #{c['to']}" } }
       parts = []
       parts << "Added: #{Array(d['added']).map { |i| "#{i['quantity']} × #{i['name']}" }.join(', ')}" if Array(d["added"]).any?
+      parts << "Increased: #{moved.(raised).join(', ')}" if raised.any?
       parts << "Removed: #{Array(d['removed']).map { |i| i['name'] }.join(', ')}" if Array(d["removed"]).any?
-      parts << "Reduced: #{Array(d['reduced']).map { |i| i['name'] }.join(', ')}" if Array(d["reduced"]).any?
+      parts << "Reduced: #{(Array(d['reduced']).map { |i| i['name'] } + moved.(lowered)).join(', ')}" if Array(d["reduced"]).any? || lowered.any?
       parts << e.note if e.note.present?
       parts.join(" · ")
     end

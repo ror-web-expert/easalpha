@@ -17,7 +17,11 @@ module Api
         from = params[:from].present? ? Date.parse(params[:from].to_s) : nil
         scope = display_scope(from).includes(:dining_table, :customer, items: :modifiers).order(:placed_at)
         orders = scope.map do |o|
-          items = o.items.reject(&:cancelled?)
+          # 29 Dec 2026 review: a guest's round that still waits for the cashier (lines "pending", no ticket yet) was
+          # listed as a normal line of the running order, so the cook made it before it was accepted, or rejected.
+          # Only that round is left out: any other line not yet sent stays on the card, as it always was.
+          waiting = o.qr_status == "pending" ? Qr::Ordering.waiting_round(o, o.items) : []
+          items = o.items.reject { |i| i.cancelled? || waiting.include?(i) }
           items = items.select { |i| i.station_id == params[:station_id] || (i.deal_components.any? { |c| c["station_id"] == params[:station_id] }) } if params[:station_id].present?
           next if items.empty?
           OrderSerializers.summary(o).except(:customer_name, :customer_phone).merge(items: items.map { |i| OrderSerializers.item(i) }, elapsed_seconds: (Time.current - (o.placed_at || o.created_at)).to_i)

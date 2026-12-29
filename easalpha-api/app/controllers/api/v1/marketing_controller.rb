@@ -11,19 +11,23 @@ module Api
       before_action :read_only_guard!, except: READS
 
       # Regular discounts
-      def tiers = render(json: { data: RegularDiscountTier.active.order(:within_days).map { |t| MarketingSerializers.tier(t) }, enabled: Marketing::RegularDiscounts.enabled?, blocked_customer_ids: Marketing::RegularDiscounts.blocked_ids })
+      # 29 Dec 2026 review: these admin lists and their update and delete found active rows only, so a tier or a
+      # redemption option whose Active switch was turned off left its screen for good and could not be switched on
+      # again. Switched off is not archived: the screens work on every row that is not archived, and the till, the
+      # catalogue and the discount itself keep reading active rows (RegularDiscountTier.active and the like).
+      def tiers = render(json: { data: RegularDiscountTier.where(archived_at: nil).order(:within_days).map { |t| MarketingSerializers.tier(t) }, enabled: Marketing::RegularDiscounts.enabled?, blocked_customer_ids: Marketing::RegularDiscounts.blocked_ids })
       def create_tier
         t = RegularDiscountTier.create!(tier_params)
         audit!("create", record: t, after: MarketingSerializers.tier(t))
         render json: MarketingSerializers.tier(t), status: :created
       end
       def update_tier
-        t = RegularDiscountTier.active.find(params[:id])
+        t = RegularDiscountTier.where(archived_at: nil).find(params[:id])
         t.update!(tier_params)
         render json: MarketingSerializers.tier(t)
       end
       def destroy_tier
-        RegularDiscountTier.active.find(params[:id]).update!(archived_at: Time.current, active: false)
+        RegularDiscountTier.where(archived_at: nil).find(params[:id]).update!(archived_at: Time.current, active: false)
         head :no_content
       end
 
@@ -67,18 +71,18 @@ module Api
       end
 
       # Loyalty redemption options
-      def redemption_options = render(json: { data: LoyaltyRedemptionOption.active.includes(:product).map { |o| MarketingSerializers.redemption_option(o) } })
+      def redemption_options = render(json: { data: LoyaltyRedemptionOption.where(archived_at: nil).order(:sort_order, :points).includes(:product).map { |o| MarketingSerializers.redemption_option(o) } })
       def create_option
         o = LoyaltyRedemptionOption.create!(params.permit(:name, :points, :kind, :value, :product_id, :active, :sort_order))
         render json: MarketingSerializers.redemption_option(o), status: :created
       end
       def update_option
-        o = LoyaltyRedemptionOption.active.find(params[:id])
+        o = LoyaltyRedemptionOption.where(archived_at: nil).find(params[:id])
         o.update!(params.permit(:name, :points, :kind, :value, :product_id, :active, :sort_order))
         render json: MarketingSerializers.redemption_option(o)
       end
       def destroy_option
-        LoyaltyRedemptionOption.active.find(params[:id]).update!(archived_at: Time.current, active: false)
+        LoyaltyRedemptionOption.where(archived_at: nil).find(params[:id]).update!(archived_at: Time.current, active: false)
         head :no_content
       end
       # POST /orders/:id/redeem_option { option_id }

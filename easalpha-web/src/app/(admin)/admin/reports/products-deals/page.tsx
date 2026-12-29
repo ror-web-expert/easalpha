@@ -82,21 +82,21 @@ export default function ProductsDealsPage() {
                 <TD right className="font-medium">{formatMoney(r.revenue_minor)}</TD>
                 <TD right className="text-fg-secondary">{formatMoney(r.avg_price_minor)}</TD>
                 <TD className="min-w-32"><ShareBar percent={r.percent} /></TD>
-                <TD>{r.inventory.length ? <Button variant="soft" size="sm" onClick={() => setInventory(r)}><Boxes className="h-4 w-4" /> View inventory</Button> : <span className="text-xs text-fg-muted">No recipe</span>}</TD>
+                <TD>{r.inventory.length ? <Button variant="soft" size="sm" onClick={() => setInventory(r)}><Boxes className="h-4 w-4" /> View inventory</Button> : <span className="text-xs text-fg-muted">No stock used</span>}</TD>
               </TR>
             )) : <EmptyRow colSpan={8}>{tab === "deals" ? "No deals sold" : "No products sold"} for this period and filters</EmptyRow>}
           </TBody>
         </Table>
       </Card>
-      <Dialog open={!!inventory} onClose={() => setInventory(null)} title={inventory?.name ?? ""} description={inventory ? `Stock used by ${inventory.quantity} sold in the period` : ""} size="lg" footer={<><Button variant="secondary" onClick={() => inventory && exportTablePdf({ title: `${inventory.name} - inventory`, subtitle: `Qty sold ${inventory.quantity} · Orders ${inventory.orders} · Revenue ${formatMoney(inventory.revenue_minor)} · COGS ${inventory.cogs_minor != null ? formatMoney(inventory.cogs_minor) : "-"} · Profit ${inventory.profit_minor != null ? formatMoney(inventory.profit_minor) : "-"} · Margin ${inventory.margin_percent != null ? `${inventory.margin_percent}%` : "-"}`, columns: [{ header: "Stock item", key: "item" }, { header: "Per unit", key: "per" }, { header: "Used", key: "used" }], rows: inventory.inventory.map((x) => ({ item: x.item, per: `${x.per_unit} ${x.unit ?? ""}`, used: `${x.used} ${x.unit ?? ""}` })), filename: `inventory-${inventory.name}` })}><FileDown className="h-4 w-4" /> PDF</Button><Button variant="secondary" onClick={() => setInventory(null)}>Close</Button></>}>
+      <Dialog open={!!inventory} onClose={() => setInventory(null)} title={inventory?.name ?? ""} description={inventory ? `Stock used by ${inventory.quantity} sold in the period` : ""} size="lg" footer={<><Button variant="secondary" onClick={() => inventory && exportTablePdf({ title: `${inventory.name} - inventory`, subtitle: `Qty sold ${inventory.quantity} · Orders ${inventory.orders} · Revenue ${formatMoney(inventory.revenue_minor)} (${formatMoney(inventory.net_minor)} before tax) · COGS ${inventory.cogs_minor != null ? formatMoney(inventory.cogs_minor) : "-"} · Profit ${inventory.profit_minor != null ? formatMoney(inventory.profit_minor) : "-"} · Margin ${inventory.margin_percent != null ? `${inventory.margin_percent}%` : "-"}`, columns: [{ header: "Stock item", key: "item" }, { header: "Per unit", key: "per" }, { header: "Used", key: "used" }], rows: inventory.inventory.map((x) => ({ item: x.item, per: `${x.per_unit} ${x.unit ?? ""}`, used: `${x.used} ${x.unit ?? ""}` })), filename: `inventory-${inventory.name}` })}><FileDown className="h-4 w-4" /> PDF</Button><Button variant="secondary" onClick={() => setInventory(null)}>Close</Button></>}>
         {inventory ? (
           <>
           <Cards>
             <SummaryCard size="compact" label="Qty Sold" value={inventory.quantity} />
             <SummaryCard size="compact" label="Orders" value={inventory.orders} />
-            <SummaryCard size="compact" label="Revenue" value={formatMoney(inventory.revenue_minor)} tone="success" />
+            <SummaryCard size="compact" label="Revenue" value={formatMoney(inventory.revenue_minor)} sub={`${formatMoney(inventory.net_minor)} before tax`} tone="success" />
             <SummaryCard size="compact" label="COGS" value={inventory.cogs_minor != null ? formatMoney(inventory.cogs_minor) : "-"} tone="warning" />
-            <SummaryCard size="compact" label="Profit" value={inventory.profit_minor != null ? formatMoney(inventory.profit_minor) : "-"} tone={inventory.profit_minor != null && inventory.profit_minor < 0 ? "danger" : "success"} />
+            <SummaryCard size="compact" label="Profit" value={inventory.profit_minor != null ? formatMoney(inventory.profit_minor) : "-"} sub="Before-tax revenue less COGS" tone={inventory.profit_minor != null && inventory.profit_minor < 0 ? "danger" : "success"} />
             <SummaryCard size="compact" label="Margin" value={inventory.margin_percent != null ? `${inventory.margin_percent}%` : "-"} tone="info" />
           </Cards>
           <Table>

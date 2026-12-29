@@ -1,6 +1,13 @@
 // ARFAPOS Combined Ledger and Financial Statements (24 Dec 2026): pure helpers the pages and their tests share.
 import type { BalanceLine } from "@/lib/types";
 
+/** The line under the Combined Ledger's "Ledger minus Orders". The API compares the whole period whatever narrows the
+ *  register (29 Dec 2026 review: a filter turned books that agree into "Should be zero"), so under a filter the card
+ *  says which figures it compares. */
+export function ledgerCompareSub(diff_minor: number, filtered: boolean): string {
+  return `${diff_minor ? "Should be zero" : "Ledger and POS agree"}${filtered ? " · whole period, not the filter" : ""}`;
+}
+
 /** What Check Duplicates looks at on the rows the ledger has loaded: the same account, amount and minute twice. */
 export interface DuplicateCandidate { payment_account_id: string; amount_minor: number; occurred_at: string; description?: string | null; reversed_by_entry_id?: string | null }
 export interface DuplicateGroup { key: string; account: string; amount_minor: number; minute: string; count: number; descriptions: string[] }

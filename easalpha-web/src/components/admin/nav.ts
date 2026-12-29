@@ -67,7 +67,7 @@ export const NAV: NavGroup[] = [
     items: [
       { href: "/admin/orders", label: "Orders", icon: ReceiptText, exact: true, perms: ["orders.create", "reports.view_all", "reports.view_branch"], all: [RIDER_LIST] },
       { href: "/admin/orders/pending", label: "Pending Orders", icon: Clock, exact: true, perms: ["orders.create", "reports.view_all", "reports.view_branch", "ORDERS"], all: [RIDER_LIST] },
-      { href: "/admin/orders/qr", label: "Online & QR orders", icon: QrCode, perms: ["orders.create", "kitchen.view"] },
+      { href: "/admin/orders/qr", label: "Online & QR orders", icon: QrCode, perms: ["orders.create"] }, // the queue is for sessions that take orders (29 Dec 2026 review)
     ],
   },
   { label: "Expenses", icon: Banknote, flat: true, items: [

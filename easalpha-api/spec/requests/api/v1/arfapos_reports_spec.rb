@@ -117,8 +117,10 @@ RSpec.describe "ARFAPOS reports", type: :request do
     expect(json[:cards][:rewards]).to eq(0)
 
     get "/api/v1/reports/arfapos/order_taker_daily?day=#{day}", headers: headers
-    expect(json[:cards][:orders]).to eq(5) # every order placed that day except the voided one; open ones count under account
-    expect(json[:rows].sum { |r| r[:orders] }).to eq(5)
+    # The three sold orders; the two still open stand in a column of their own, not in the revenue (docs/FLOWS.md 12.3;
+    # 29 Dec 2026 review, reports-server-1: they were counted as orders and revenue here).
+    expect(json[:cards]).to include(orders: 3, revenue_minor: revenue, open_orders: 2)
+    expect(json[:rows].sum { |r| r[:orders] }).to eq(3)
     expect(json[:rows].sum { |r| r[:methods].values.sum }).to eq(revenue)
     expect(json[:method_codes]).to include("cash")
 

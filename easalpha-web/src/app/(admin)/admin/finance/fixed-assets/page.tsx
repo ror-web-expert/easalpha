@@ -5,9 +5,9 @@ import { Building2, CalendarClock, PackageX, Plus } from "lucide-react";
 import { api } from "@/lib/api";
 import type { FixedAsset, FixedAssetsResponse, PaymentAccount } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
-import { formatDate, isoDay } from "@/lib/dates";
+import { formatDate } from "@/lib/dates";
 import { useCan } from "@/store/auth";
-import { Cards, FilterBar, PageHeader, SearchInput } from "@/components/admin/page";
+import { Cards, FilterBar, PageHeader, SearchInput, useBusinessToday } from "@/components/admin/page";
 import { useAction, useSave } from "@/components/admin/crud";
 import { Badge, Button, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, Stat, SummaryCard, Table, TBody, TD, TH, THead, TR, Textarea } from "@/components/ui";
 import { accountLabel, isFixedAssetAccount, paidFromLabel, straightLineMonthly } from "@/components/admin/finance-helpers";
@@ -18,11 +18,14 @@ import { useGlAccounts } from "@/components/admin/finance-widgets";
 // where the money came from; Depreciate posts the monthly charge up to a date; Dispose clears cost and accumulated
 // depreciation and books the proceeds.
 interface Form { name: string; gl_account_id: string; cost_minor: number; salvage_minor: number; purchased_on: string; useful_life_months: number; note: string; paid_from: string }
-const blank = (): Form => ({ name: "", gl_account_id: "", cost_minor: 0, salvage_minor: 0, purchased_on: isoDay(), useful_life_months: 60, note: "", paid_from: "capital" });
+const blank = (today: string): Form => ({ name: "", gl_account_id: "", cost_minor: 0, salvage_minor: 0, purchased_on: today, useful_life_months: 60, note: "", paid_from: "capital" });
 
 export default function FixedAssetsPage() {
   const can = useCan();
   const manage = can("settings.manage");
+  // The dates offered, and the latest one allowed, are the branch's business day: the API books nothing ahead of it
+  // (29 Dec 2026 review), and after midnight the browser's calendar date is a day that has not started.
+  const today = useBusinessToday();
   const [status, setStatus] = useState("");
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
@@ -45,7 +48,7 @@ export default function FixedAssetsPage() {
   const monthly = form ? straightLineMonthly(form.cost_minor, form.salvage_minor, form.useful_life_months) : 0;
   return (
     <>
-      <PageHeader icon={Building2} title="Fixed Assets" description="Equipment, furniture and vehicles on the books. Straight-line depreciation posts to 1590 Accumulated Depreciation." actions={manage ? <Button onClick={() => setForm(blank())}><Plus className="h-4 w-4" /> Add Asset</Button> : null} />
+      <PageHeader icon={Building2} title="Fixed Assets" description="Equipment, furniture and vehicles on the books. Straight-line depreciation posts to 1590 Accumulated Depreciation." actions={manage ? <Button onClick={() => setForm(blank(today))}><Plus className="h-4 w-4" /> Add Asset</Button> : null} />
       <Cards>
         <SummaryCard label="Total Assets" value={allRows.length} sub={`${allRows.filter((a) => a.status === "active").length} active`} icon={Building2} tone="primary" />
         <SummaryCard label="Total Value" value={formatMoney(t?.cost_minor)} sub="Cost of every asset listed" tone="info" />
@@ -76,8 +79,8 @@ export default function FixedAssetsPage() {
                 <TD>{a.status === "active" ? <Badge variant="success">Active</Badge> : <Badge>Disposed{a.disposed_at ? ` ${formatDate(a.disposed_at)}` : ""}</Badge>}</TD>
                 <TD right className="whitespace-nowrap">
                   {manage && a.status === "active" ? <>
-                    <Button variant="ghost" size="sm" onClick={() => setDep({ asset: a, through: isoDay() })}><CalendarClock className="h-4 w-4" /> Depreciate</Button>
-                    <Button variant="ghost" size="sm" onClick={() => setDispose({ asset: a, on: isoDay(), proceeds_minor: 0, proceeds_account_id: payAccounts.data?.[0]?.id ?? "" })}><PackageX className="h-4 w-4" /> Dispose</Button>
+                    <Button variant="ghost" size="sm" onClick={() => setDep({ asset: a, through: today })}><CalendarClock className="h-4 w-4" /> Depreciate</Button>
+                    <Button variant="ghost" size="sm" onClick={() => setDispose({ asset: a, on: today, proceeds_minor: 0, proceeds_account_id: payAccounts.data?.[0]?.id ?? "" })}><PackageX className="h-4 w-4" /> Dispose</Button>
                   </> : null}
                 </TD>
               </TR>
@@ -96,7 +99,7 @@ export default function FixedAssetsPage() {
             </Field>
             <Field label="Cost"><MoneyInput value={form.cost_minor} onChange={(v) => setForm({ ...form, cost_minor: v })} /></Field>
             <Field label="Salvage value" hint="Left on the books after its useful life"><MoneyInput value={form.salvage_minor} onChange={(v) => setForm({ ...form, salvage_minor: v })} /></Field>
-            <Field label="Purchased on"><Input type="date" value={form.purchased_on} max={isoDay()} onChange={(e) => setForm({ ...form, purchased_on: e.target.value })} /></Field>
+            <Field label="Purchased on"><Input type="date" value={form.purchased_on} max={today} onChange={(e) => setForm({ ...form, purchased_on: e.target.value })} /></Field>
             <Field label="Useful life (months)"><Input type="number" min={1} value={form.useful_life_months} onChange={(e) => setForm({ ...form, useful_life_months: Math.max(0, Number(e.target.value)) })} /></Field>
             <Field label="Paid from" hint="Owner's capital credits 3000 Owner's Capital; Owed to supplier credits 2010 Accounts Payable" className="sm:col-span-2">
               <Select value={form.paid_from} onChange={(e) => setForm({ ...form, paid_from: e.target.value })}>
@@ -116,7 +119,7 @@ export default function FixedAssetsPage() {
         {dep ? <div className="space-y-3">
           <Stat label="Monthly charge" value={formatMoney(dep.asset.monthly_minor)} />
           <Stat label="Depreciated through" value={dep.asset.depreciated_through ? formatDate(dep.asset.depreciated_through) : "Not yet"} />
-          <Field label="Through"><Input type="date" value={dep.through} max={isoDay()} onChange={(e) => setDep({ ...dep, through: e.target.value })} /></Field>
+          <Field label="Through"><Input type="date" value={dep.through} max={today} onChange={(e) => setDep({ ...dep, through: e.target.value })} /></Field>
         </div> : null}
       </Dialog>
 
@@ -124,7 +127,7 @@ export default function FixedAssetsPage() {
         footer={<><Button variant="secondary" onClick={() => setDispose(null)}>Cancel</Button><Button variant="destructive" loading={disposeM.isPending} disabled={!dispose?.on || (!!dispose?.proceeds_minor && !dispose?.proceeds_account_id)} onClick={() => dispose && disposeM.mutate({ id: dispose.asset.id, on: dispose.on, proceeds_minor: dispose.proceeds_minor, proceeds_account_id: dispose.proceeds_minor ? dispose.proceeds_account_id || null : null }, { onSuccess: () => setDispose(null) })}>Dispose</Button></>}>
         {dispose ? <div className="space-y-3">
           <Stat label="Book value" value={formatMoney(dispose.asset.book_value_minor)} />
-          <Field label="Disposed on"><Input type="date" value={dispose.on} max={isoDay()} onChange={(e) => setDispose({ ...dispose, on: e.target.value })} /></Field>
+          <Field label="Disposed on"><Input type="date" value={dispose.on} max={today} onChange={(e) => setDispose({ ...dispose, on: e.target.value })} /></Field>
           <Field label="Proceeds" hint="Leave at zero when scrapped"><MoneyInput value={dispose.proceeds_minor} onChange={(v) => setDispose({ ...dispose, proceeds_minor: v })} /></Field>
           <Field label="Proceeds received into"><Select value={dispose.proceeds_account_id} disabled={!dispose.proceeds_minor} onChange={(e) => setDispose({ ...dispose, proceeds_account_id: e.target.value })}><option value="">Choose account</option>{payAccounts.data?.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</Select></Field>
         </div> : null}

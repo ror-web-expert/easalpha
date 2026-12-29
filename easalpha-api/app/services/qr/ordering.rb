@@ -25,7 +25,8 @@ module Qr
                  products: products.map { |p| MenuSerializers.product(p, full: true).merge(price_minor: p.price_for(order_type: "dine_in", branch_id: branch.id)) },
                  modifier_groups: ModifierGroup.active.includes(:modifiers).map { |g| MenuSerializers.modifier_group(g) },
                  # available_at? reads the business's time zone: preloaded, or each deal loads the business again.
-                 deals: Deal.active.includes(:deal_items, :business).select { |d| d.available_at?(Time.current) }.map { |d| MenuSerializers.deal(d) },
+                 # A deal hidden from online stays off the guests' menu, as a hidden dish does (29 Dec 2026 review).
+                 deals: Deal.active.where(show_online: true).includes(:deal_items, :business).select { |d| d.available_at?(Time.current) }.map { |d| MenuSerializers.deal(d) },
                  running_bill: cfg["running_bill"] ? bill(table) : nil)
     end
 
@@ -56,6 +57,9 @@ module Qr
       raise Api::Errors::Conflict.new("qr.disabled", "Ordering is not available right now") unless cfg["enabled"] && !branch.business.read_only?
       raise Api::Errors::Unprocessable.new("qr.guest_name", "Please tell us your name") if cfg["guest_name"] && guest_name.blank?
       raise Api::Errors::Unprocessable.new("qr.empty", "Add at least one item") if Array(lines).empty?
+      # Only what the menu above shows: never a dish hidden from online (29 Dec 2026 review), and with no cashier in
+      # between, never a dish of a menu outside its hours.
+      Orders::GuestMenu.check!(lines, hours: !cfg["cashier_accept"], zone: branch.business.time_zone)
       # The round's lines carry the submit's key, so a cashier who turns the round away takes off those lines only.
       round = ref || "qr:#{SecureRandom.uuid}"
       order = nil
@@ -79,7 +83,7 @@ module Qr
               order = existing.reload
               next
             end
-            order = add_round!(existing, lines: lines, guest_name: guest_name, round: round, cfg: cfg, branch: branch)
+            order = add_round!(existing, lines: lines, guest_name: guest_name, notes: notes, round: round, cfg: cfg, branch: branch)
           else
             attrs = { order_type: "dine_in", source: "qr", table_id: table.id, guest_name: guest_name, notes: notes, aggregator_ref: ref, qr_status: cfg["cashier_accept"] ? "pending" : "accepted", qr_guest_token: SecureRandom.hex(8) }
             builder = Orders::Builder.create!(attrs.compact, lines: lines, actor: nil, device: nil, branch: branch)
@@ -103,11 +107,19 @@ module Qr
 
     # A guest's round on the table's open order. It waits for the cashier when orders are accepted first, and always
     # on an order the till has not sent yet: a guest never sends a waiter's unfinished order to the kitchen.
-    def add_round!(existing, lines:, guest_name:, round:, cfg:, branch:)
+    def add_round!(existing, lines:, guest_name:, round:, cfg:, branch:, notes: nil)
       builder = Orders::Builder.new(existing, actor: nil, branch: branch)
       current = existing.active_items.map { |i| { id: i.id, product_id: i.product_id, variant_id: i.variant_id, deal_id: i.deal_id, quantity: i.quantity } }
+      # 29 Dec 2026 review: the "Note for the kitchen" typed with a round ("Peanut allergy") was kept only on a table's
+      # first order and thrown away on every later round. A round's note goes on that round's lines, after a line's
+      # own note: the kitchen card and the "changed" ticket show it, and it leaves with the round a cashier rejects.
+      note = notes.to_s.strip.presence
+      lines = Array(lines).map { |l| l.merge(notes: [ l[:notes].to_s.strip.presence, note ].compact.join(". ")) } if note
       builder.update!(lines: current + Array(lines), attrs: { guest_name: existing.guest_name.presence || guest_name })
       OrderItem.where(id: builder.added.map(&:id)).update_all(qr_ref: round)
+      # 29 Dec 2026 review: an order a waiter opened at the till has no guest token, so the guest whose round went
+      # onto it was answered with none and the tracking view read "We could not find that order".
+      existing.update!(qr_guest_token: SecureRandom.hex(8)) if existing.qr_guest_token.blank?
       if cfg["cashier_accept"] || !existing.sent?
         existing.update!(qr_status: "pending")
       else

@@ -5,7 +5,10 @@ module Api
       include OrderBranchGuard # accept and reject take an order by id: only one of a branch the member works at
 
       before_action :authenticate!
-      before_action -> { require_permission!("orders.create", "kitchen.view") }
+      # 29 Dec 2026 review: kitchen.view was let through here, so a kitchen-only login (the Kitchen role, or KDS alone)
+      # read guests' phones and addresses in this queue and accepted or rejected their orders. The queue is the
+      # till's: only a session that takes orders (waiters, cashiers, managers) opens it.
+      before_action -> { require_permission!("orders.create") }
       before_action :read_only_guard!, except: %i[index requests]
 
       # GET /qr_orders?status=pending

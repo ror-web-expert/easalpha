@@ -2,7 +2,7 @@
 // SPEC Orders Management: order rows with serial, code, type, status, customer, rider, time, payment method and status,
 // and total; filters by type, status (incl. Open), payment method, payment status, source, rider and date range; sorts;
 // totals for orders, revenue, average order value and completed count; bulk Mark All Completed, Export CSV, Sync Complimentary.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { BarChart3, CheckCheck, Clock, Download, LayoutGrid, ReceiptText, RefreshCw, Table2 } from "lucide-react";
@@ -40,6 +40,9 @@ export default function OrdersPage() {
   const [q, setQ] = useState("");
   const dq = useDebounced(q);
   const [selected, setSelected] = useState<string | null>(null);
+  // A notification about one order (a big void, a pre-order due) links here as /admin/orders?order=<id>: its panel
+  // opens, whatever day the order is from. Read after mounting, so the first paint matches the server's.
+  useEffect(() => { const id = new URLSearchParams(window.location.search).get("order"); if (id) setSelected(id); }, []);
   const [confirmBulk, setConfirmBulk] = useState(false);
   // ARFAPOS Orders Management has three layouts; the choice is kept per browser.
   const [view, setView] = useState<"cards" | "table" | "chart">(() => (typeof window !== "undefined" && (localStorage.getItem("orders.view") as "cards" | "table" | "chart")) || "table");
@@ -78,9 +81,11 @@ export default function OrdersPage() {
     onError: (e) => toast.error("Could not delete", errorMessage(e)),
   });
   const [exporting, setExporting] = useState(false);
+  // The file holds the rows the screen shows: the export takes the same filters as the list (29 Dec 2026 review: it
+  // took the dates only, so with Type and Status chosen it still held every order of the range).
   const exportCsv = async () => {
     setExporting(true);
-    try { await downloadFile("/exports/orders.csv", { from: range.from, to: range.to }, `orders-${range.from}-${range.to}.csv`); }
+    try { await downloadFile("/exports/orders.csv", filters, `orders-${range.from}-${range.to}.csv`); }
     catch (e) { toast.error("Export failed", errorMessage(e)); }
     finally { setExporting(false); }
   };

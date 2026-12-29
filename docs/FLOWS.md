@@ -59,7 +59,7 @@ Every new business gets seven roles (`easalpha-api/app/models/role_template.rb`)
 | Manager | Admin, till, kitchen | Everything except payroll, settings and billing. Approves with a PIN | Change settings, run payroll, manage the plan |
 | Cashier | Till | Take orders, edit sent orders, discount up to 10 percent, take payment, reprint, own shift, cash in and out, open drawer, collect khata, record expenses, add customers | Void, refund, discount above 10 percent (all three need a manager PIN) |
 | Waiter | Till (tablet) | Take and edit orders, see the kitchen and the menu, see customers | Take payment |
-| Kitchen | Kitchen display | See and bump orders, record waste | Anything on the till |
+| Kitchen | Kitchen display | See and bump orders, record waste | Anything on the till, and the queue of online and QR orders |
 | Rider | Rider app | See own deliveries, collect cash on delivery | Anything else |
 | Accountant | Admin | Read all reports and finance, record expenses, read the audit log | Sell, change settings |
 
@@ -366,9 +366,24 @@ Reopen:
 - Admin, Tables: floors, tables with code, seats and status (available, occupied, reserved, bill requested,
   maintenance), a floor plan editor and a printable QR card per table.
 - On the till a dine-in order occupies its table. Paying, completing or voiding frees it.
-- An order can be moved to another table, and two tables can be merged into one order.
+- An order can be moved to another table, and two tables can be merged into one order. When the order that takes
+  the lines is already with the kitchen, the lines of the other order that the kitchen has not had yet are sent
+  with the merge, on a `changed` ticket. A guest round on the absorbed order that still waits for the cashier is
+  not sent.
 - Picking a waiter on a dine-in order also sets the table's waiter.
 - Admin, Customers, Reservations: bookings with status booked, confirmed, seated, completed, no show or cancelled.
+
+Reservation deposits:
+
+- A deposit is taken when the table is booked. It needs a customer and a payment method, and it is recorded at once
+  as a payment on the customer's account, so customer accounts must be switched on. A deposit with no customer or
+  no method is refused (`reservation.deposit_customer`, `reservation.deposit_method`), and the Book button stays off
+  while a deposit is typed with no customer picked.
+- The deposit of a booking cannot be changed afterwards (`reservation.deposit_fixed`). More money, or money given
+  back, is recorded under Customers, Customer Payments.
+- "Deposits held" on the page adds up the deposits that have a recorded payment, of bookings that are not
+  cancelled. A booking saved before 29 Dec 2026 with a deposit and no payment keeps its figure and shows "not
+  recorded" under it; that money is in no account.
 
 ---
 
@@ -392,7 +407,12 @@ Stations:
 Other rules:
 
 - Paying is not cooking. An order paid at once stays on the display until its lines are bumped.
-- A pre-order appears two hours before it is due.
+- A guest's round that still waits for the cashier (section 5.2) is not on the card. Its lines appear when the
+  cashier accepts the round, and never when it is rejected. Every other line that is not sent yet stays on the
+  card.
+- A pre-order appears two hours before it is due, and a "Pre-order ... is due at ..." notification is raised once.
+  This also holds for a pre-order that is already paid in full, as long as the kitchen still has lines of it to
+  make. A finished or voided pre-order is not announced, and neither is one that was due more than twelve hours ago.
 - Canteen meals never appear. They are served from the day's plan.
 - Settings, Point of Sale, KDS Alerts: a sound on a new order, minutes after which a pending card turns red, and a
   sound when it turns red.
@@ -432,6 +452,10 @@ Both have a sound switch on the screen. Neither needs a staff login.
 
 A rider marking an order delivered does not close it. The cashier takes the payment and completes the order at the
 till. A delivered delivery cannot be unassigned: it stays with its rider until the rider is settled.
+
+A delivery zone that is switched off stays on Riders, Zones as Inactive and can be switched on again. While it is
+off no quote uses it: an address in its areas matches no zone, so it gets the default delivery charge and no zone
+minimum, on the till and on the storefront (`PLAN.md` D42). Delete archives a zone for good.
 
 ### 4.2 The rider app (`/rider`)
 
@@ -494,17 +518,30 @@ Temporary riders have a lifetime: one order, N orders, the rest of today or N ho
 
 ## 5. Online ordering and QR table ordering
 
-Both arrive in one place: the till's QR orders tab and Admin, Orders, Online & QR orders.
+Both arrive in one place: the till's QR orders tab and Admin, Orders, Online & QR orders. That queue carries guests'
+phone numbers and addresses and is where an order is accepted or rejected, so it needs `orders.create` (waiters,
+cashiers, managers). A login that holds only `kitchen.view` does not open it and does not hear the till's live feed.
 
 A business that is read-only (an unpaid or cancelled subscription) takes no order from the storefront or the QR
 menu. The storefront answers "Online ordering is closed right now" and the QR menu asks the guest to call a waiter.
+
+What a guest may order, on the storefront and at a QR table alike (`Orders::GuestMenu`):
+
+| Rule | Refusal (422) |
+|---|---|
+| Only the dishes and deals the guest menus show. A dish whose own, category's or menu's "show online" is off, a dish of an archived category or menu, and a deal hidden from online are refused, also when their id is sent by hand. The till still sells them | `product.not_online`: "(dish) cannot be ordered here. Please ask the staff." |
+| A size on a guest's line is one of the dish's own sizes, and a dish priced only by its sizes (base price Rs 0) is ordered with one. A dish that has sizes and a base price of its own is still taken with no size, at the base price (decision D49) | `product.size_required`: "Choose a size for (dish)." |
+| Where no cashier stands between the guest and the kitchen (a QR table with cashier accept off), a dish of a menu that is outside its hours is refused. On the storefront and at a QR table with cashier accept on, such an order still reaches the cashier, who accepts or rejects it (`PLAN.md` D41) | `product.not_now`: "(dish) is not served right now. Please ask the staff." |
 
 ### 5.1 Storefront (`/store/<slug>`)
 
 Set up in Settings, Website Config (theme, pages, availability, delivery, pricing, contact, SEO).
 
-1. The customer opens the public page, browses or searches the menu and adds dishes to the cart. Hidden menus,
-   categories and products are not shown.
+1. The customer opens the public page, browses or searches the menu and adds dishes to the cart. The page lists the
+   menus that are shown online and inside their hours, with their categories and dishes. Hidden menus, categories
+   and products are not shown. Each dish and size shows the price of the chosen order type (delivery or pickup) at
+   the branch that takes online orders. That is the price the order is charged, and the cart, the total and the
+   delivery minimum use it too.
 2. The customer picks delivery or pickup and gives a name, a mobile number and, for delivery, an address.
 3. The system checks: online ordering is open, not in maintenance, delivery is enabled, and the minimum order for
    delivery is met.
@@ -517,18 +554,31 @@ The storefront has no OTP step, so a phone number is a claim. An online order at
 storefront itself created. It never attaches to a till customer's history or khata. Online orders earn no regular
 discount. Customers can also leave a review, which appears under Settings, Customer Reviews.
 
+The public page shows the latest reviews and a rating. An entry from the Customer Feedback QR is private (it holds
+the guest's name, phone and table): it is never on the public page and does not count in the rating. The restaurant
+reads it under Settings, Customer Feedback.
+
+The Website Config switch "Order type prices" (`pricing.order_type_prices`) is stored only. Online orders always pay
+the price of their order type (`PLAN.md` D40).
+
 ### 5.2 QR table ordering (`/q/<token>`)
 
 Set up in Settings, QR ordering, per branch: enabled, cashier accept, call waiter, ask for bill, running bill, guest
 name.
 
-1. The guest scans the table's QR card and sees the live menu.
+1. The guest scans the table's QR card and sees the live menu: the menus shown online and inside their hours, at
+   dine-in prices, and the deals that are not hidden from online.
 2. The guest adds dishes and places the order, with a name when the branch asks for one.
 3. With cashier accept on, the order waits until a cashier accepts it. Otherwise it goes straight to the kitchen.
 4. A table that already has an open order takes the new round on that order. A round on an order the till has not
-   sent yet always waits for the cashier.
-5. The guest can call a waiter or ask for the bill. Both show on the till. The guest can see the running bill.
-6. Rejecting a round removes only that round's lines. The rest of the bill stands.
+   sent yet always waits for the cashier. A round that waits is not on the kitchen display (section 3.1).
+5. A "Note for the kitchen" typed with a round goes on that round's lines, after a line's own note. The kitchen
+   card and the `changed` ticket show it, and it leaves with the round when a cashier rejects it. The order's own
+   note is left as it was.
+6. The guest can follow the order from the page, also when the round went onto an order a waiter opened at the
+   till.
+7. The guest can call a waiter or ask for the bill. Both show on the till. The guest can see the running bill.
+8. Rejecting a round removes only that round's lines. The rest of the bill stands.
 
 A repeated submit (a retry, a double tap) creates nothing twice. Table cards stay printable while QR ordering is off.
 
@@ -878,13 +928,27 @@ The Shift screen also shows "Waiters today": each waiter's orders, sales and ope
 
 ### 8.3 Day close
 
-1. Finance, Day close shows the day's state: open shifts, open orders, sales, discounts, tax, refunds, each drawer's
-   count.
+1. Finance, Day close opens on the branch's business day and shows the day's state: open shifts, open orders, sales,
+   discounts, tax, refunds, each drawer's count.
 2. Lock the day. It needs every shift closed and no open order, unless forced. It needs `shifts.any` or a reports
    permission.
 3. A locked day refuses new payments, refunds, voids, stock documents, supplier payments and khata corrections dated to
    it.
 4. A manager can reopen the day with a reason.
+
+Rules of the lock (`Shifts::DayCloser`):
+
+- A day that has not started cannot be locked, forced or not (`day.not_started`, 400): after midnight the calendar
+  date is one day ahead of the day still trading, and locking it would refuse every sale once it starts. The Lock
+  button is off for such a day and the page says why. A day that was locked ahead before 29 Dec 2026 can still be
+  picked and reopened.
+- A day answers for its own shifts and for any shift opened on an earlier day that is still open, because that shift
+  goes on taking the day's money. Such a shift makes the day Not ready, counts under Open shifts and is listed in
+  the summary as still open.
+- A forced lock closes every open shift the day answers for, an earlier day's included, at its expected cash with no
+  count, and voids the day's unsent drafts. A shift closed this way is listed under the day it was opened.
+- While a day is locked the page shows the summary stored at the lock. A reopened day shows its figures as they
+  stand now, until it is locked again.
 
 Day-End Settlement (Reports, Cashier Till Report) settles every closed, unsettled shift of a day into company cash in
 one go. Open tills block it unless forced. The Cashier Till Report shows "In tills now".
@@ -892,7 +956,10 @@ one go. Open tills block it unless forced. The Cashier Till Report shows "In til
 ### 8.4 Expenses
 
 - Admin, Expenses: record an expense with category, subcategory, amount, method or account, note and an optional
-  receipt photo. Export CSV and PDF.
+  receipt photo. Export CSV and PDF. Add Expense offers the branch's business day as "Spent on", not the calendar
+  date.
+- The Document view adds up the rows that are loaded. While more pages wait it reads "Total so far" and says how
+  many expenses are loaded; with every page loaded it reads Total.
 - On the till: Shift screen, pay-out from the drawer. Settings, Security & Cash can set a PIN for expenses and reports
   on the till.
 - An expense posts money out of its account and writes a journal voucher. A voided expense is reversed.
@@ -944,9 +1011,34 @@ Finance screens:
 | Fixed Assets | Assets with straight-line depreciation |
 | Liabilities, Equity | Balances and movements from the books |
 | Financial Statements | Balance Sheet, Income Statement and Cash Flow for a period |
-| Trial Balance | Debits and credits per account. It must balance |
+| Trial Balance | Opening, period and closing debits and credits per account. It must balance |
 | Reports, Financial Reports | Profit and loss |
 | Tax invoices | Invoices sent to the tax authority and the queue |
+
+The Finance Dashboard's Today, the date of a new journal voucher and the three dates on Fixed Assets start on the
+branch's business day, not the calendar date. A voucher cannot be dated later than the business day.
+
+Checks of the ledger against the till (`Finance::Ledger`, `Finance::AccountLedger`):
+
+- The integrity check, the day reconciliation and the Combined Ledger's "Ledger minus Orders" compare money methods
+  only. A payment or a refund on khata, or by an internal method (the canteen's company subsidy, the payroll salary
+  deduction), moves no payment account and is left out of all three.
+- Ledger minus Orders compares the whole period, whatever narrows the register. With an account, cashier, type or
+  search chosen, the card says "whole period, not the filter".
+
+Trial Balance: it reads Balanced only when the opening totals, the period's totals and the closing totals each
+agree. An opening balance typed on a chart account posts no other side, so the Trial Balance then reads Out of
+balance, as the Balance Sheet does, and the page says to enter the same amount on the matching account, usually
+Owner's Capital (`PLAN.md` D45).
+
+Fixed assets:
+
+- A purchase, a depreciation run and a disposal are refused for a date after today (`fixed_asset.future_date`, 400)
+  and for a day that is locked at the asset's branch (`day.locked`, 409). Reopen the day, or choose a day that is
+  open.
+- A depreciation run books the whole months that have passed since the purchase date, less the months already
+  booked. A month is over on the purchase date's day in the next month, or on that month's last day when it is
+  shorter. An asset bought on 15 Jan gets its second month on 15 Mar; one bought on 31 Jan gets its first on 28 Feb.
 
 In the Cash Flow statement a float, a cash in or a drop between a drawer and the safe is one move inside the
 business: the safe's side is set against the drawer's side (same reference, same business day). Only what the journal
@@ -1003,6 +1095,20 @@ Alerts that carry the business's money (the daily summary, a scheduled report, c
 shortfall, an offline sale below the menu price) are shown only to members who hold `settings.manage`,
 `reports.view_all`, `staff.manage` or `finance.view`. Stock and order alerts, and a member's own alerts, are shown to
 everyone.
+
+An alert opens the page that shows its subject, from Settings, Notifications, from the bell and from a browser push
+alike:
+
+| Alert about | Opens |
+|---|---|
+| An online or QR order waiting to be accepted, a call from a table | Orders, Online & QR orders |
+| Any other order (a big void, a pre-order that is due) | Orders, with that order's panel open (`/admin/orders?order=<id>`), whatever day the order is from |
+| A rider's shortfall | That rider under Riders, Delivery Boy Management |
+| A shift's cash difference | That shift under Finance, Shifts |
+| EasAlpha support asking for access | Help & Support |
+| A billing notice | Settings, Plan & Billing |
+
+The page is worked out when the alert is read, so alerts stored earlier open the right page too.
 
 A staff invitation by email carries the link and the names; it is sent again with Resend on the invitation.
 
@@ -1249,8 +1355,25 @@ Rules:
   for a cashier, nothing more for a manager.
 - Loyalty, spend and order counts follow the order's own customer, not each payer of a split bill.
 - A customer who never ordered gets no regular discount. Online orders get none.
-- Birthday offers: a one-use coupon sent by WhatsApp on the customer's birthday, to customers who opted in.
+- A regular discount tier or a loyalty redemption option that is switched off stays on its settings page as
+  Inactive and can be switched on again. While it is off the till neither offers nor applies it. Delete archives it
+  for good.
+- Birthday offers: a one-use coupon sent by WhatsApp on the customer's birthday, to customers who opted in. The
+  code is `BDAY`, the year, the day and month, then the khata number (`BDAY202629123`), so every year has its own
+  coupon, and a second run of the daily job on the same day sends nothing twice.
 - Customers, Campaigns sends WhatsApp campaigns to customers. The till's Campaign tab sends vouchers.
+- A campaign goes to the customers of its segment who have a phone, opted in to WhatsApp and did not answer STOP.
+  The others are counted as skipped. Top spenders with "How many" N takes the N customers who spent most and then
+  skips those who cannot be reached, so fewer than N messages can go out; the audience preview shows both numbers
+  (`PLAN.md` D47).
+- Save draft stores a draft, which never goes out by itself, also when "At a set time" is chosen. Schedule stores
+  the time, and a sweep every five minutes sends what is due.
+- Send now is refused while WhatsApp cannot send (`whatsapp.not_connected`, 409: "Link a WhatsApp phone in
+  Settings, then send again."). Nothing is saved or changed. A scheduled campaign that comes due in that state
+  stays Scheduled, the owner gets one notification, and it goes out within five minutes of WhatsApp being able to
+  send again, however late that is (`PLAN.md` D43). The owner can delete it or press Send now before then.
+- A campaign is sent once and whole: its messages, their delivery jobs and the Sent status are saved together or
+  not at all. A second send of the same campaign finds it Sent and stops.
 - A customer who answers STOP on WhatsApp is opted out at that restaurant: campaigns, birthday offers and bulk sends
   skip them until the restaurant switches WhatsApp on again on the customer's page. Receipts, bills and payment
   notices still go to them.
@@ -1322,7 +1445,9 @@ its own drawer or dialog (`easalpha-web/src/components/admin/detail-views.tsx`).
 Dialogs and drawers have the same band as the page header. A destructive confirm has a red band.
 
 The Orders page has three views: cards, table and chart. Its filters are search, order type, status, payment method,
-source, rider, date and sort.
+source, rider, date and sort. Export CSV sends the same filters, so the file holds the rows the screen shows; with
+no filter it is every order of the date range. A receipt number typed in the search finds that order whatever the
+dates, in the list and in the file. The address `/admin/orders?order=<id>` opens that order's panel.
 
 ### 12.3 Report conventions
 
@@ -1347,6 +1472,33 @@ Two rules worth knowing when reading reports:
 - Payment totals by method count payment lines. A bill split three ways is three payments and one order.
 - The Order Taker report credits the waiter picked on the order, else whoever punched it. The Cashier and Cashier Till
   reports credit whoever rang the order up.
+- Order Taker Reports follow the one revenue rule: sales are less refunds, on the day of the refund. Orders that
+  nobody took (QR and storefront orders) stand in one row, "No order taker (online and QR)", and count in the
+  totals; the cards that count order takers count people only. The Daily Report tab counts sold orders only and
+  shows open orders in an Open column and a Still Open card (`PLAN.md` D44). Discount Rate is the discounts as a
+  share of gross sales.
+- Profit and margin start from income before tax and tips: in Product & Deal Reports, in the Financial report's
+  Daily Profit/Loss Trend (income, less cost of goods and waste, less expenses), its net margin and its Orders COGS
+  rows, in the Business Overview's gross profit, and in AI Pricing, which sets the cost of one serving against the
+  price before tax.
+- Cost of goods in Product & Deal Reports and in the Orders COGS rows is read from the stock ledger: the rows that
+  still stand for each sold line (its recipe, a size's own recipe, packaging, the parts of a deal). A reopened and
+  lowered order costs what it kept. Product & Deal uses a recipe estimate only for a line that holds no stock rows
+  in an order whose stock was never deducted ("Deduct stock on sale" off, or an order from before stock was kept):
+  the active recipe per serving, a size's own before the shared one, a deal from the recipes of its parts, at
+  today's cost. A product whose sales took no stock reads "No stock used". The Financial report reads the ledger
+  alone and estimates nothing (`PLAN.md` D48).
+- The Sales Calendar day popup splits the day's sales by the kind of payment method: cash, bank and other, and on
+  account (khata). Each line is the day's payments of that kind less every refund made that day through that
+  kind, money handed back on an open or reopened order included. The lines follow the day's money, so they can
+  differ from Total Sales when a payment and its order fall on different days or an open order holds a part
+  payment.
+- Cancelled & Modified Orders classes an edit by what it did to the items: a removed line or a lowered quantity is
+  "Items removed or reduced", an added line or a raised quantity is "Items added", and an edit that changed no item
+  (an order type, a table, a note) is "No Change". The filters pick the matching edits before the list is cut to
+  its limit, and the cards follow the filter.
+- The Operations report's Supplier Outstanding Balances counts posted goods receipts only. A draft or cancelled
+  receipt is not a purchase.
 - Unpaid in the Grand Report counts every open order that is not paid in full, in any open status except draft and
   held. A delivery out with the rider is in it.
 - The orders export of the Orders page (`exports/orders.csv`) can be reconciled with the reports: subtotal -
@@ -1496,6 +1648,14 @@ Differences from online:
 | Night canteen session | Belongs to the business day it opened | It is one meal on one plan |
 | Online customer | A storefront phone number never attaches to a till customer | A phone typed on a website is not proof of identity |
 | Guest rounds | A guest never sends a waiter's unsent order to the kitchen | The waiter decides when the table's order goes |
+| Guest menu | A guest orders only the dishes and deals the guest menus show, and a dish with sizes only at a size (section 5) | A hidden dish or a staff menu is not for sale to the public, and a dish priced by its sizes has no price without one |
+| Waiting round | A guest's round that waits for the cashier is not on the kitchen display until it is accepted | The kitchen must not cook what may still be rejected |
+| Private feedback | An entry from the Customer Feedback QR is never on the public store page | It holds a guest's name and phone and was written for the restaurant only |
+| Online price | The store page shows the price of the order type, which is the price the order is charged | A guest must not be charged another amount than the page showed |
+| Reservation deposit | A deposit is recorded as a payment on the customer's account when the table is booked, or the booking is refused | A deposit shown on a booking must be money that is in the books |
+| Day not started | A day later than the branch's business day cannot be locked | A lock on tomorrow refuses tomorrow's sales |
+| Earlier shift | A shift left open from an earlier day holds up the lock of every later day, and a forced lock closes it | A drawer that is still taking money cannot sit behind a locked day |
+| Campaign sent | A campaign reads Sent only when its messages were handed to a sender that can send, all of them or none | Sent must mean that customers get the message, once |
 
 Settings that are stored but not used yet show the hint "Stored; not yet used by the till" on their screen. Examples:
 auto-print per order type, token receipt per order type, estimates, KDS history hours, WhatsApp receipt auto-send per

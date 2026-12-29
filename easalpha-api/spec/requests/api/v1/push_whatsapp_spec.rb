@@ -25,7 +25,7 @@ RSpec.describe "Push and WhatsApp connection", type: :request do
     expect(json[:sent]).to eq(1)
     # An in-app notification for managers becomes a push; a switched-off kind does not.
     within(biz) { Notification.create!(kind: "cash_short", title: "Cash short", body: "Rs 500", link: "/money/shifts/1") }
-    expect(PushDeliveryJob).to have_received(:perform_later).with(anything, hash_including(title: "Cash short", url: "/admin/money/shifts/1")).once
+    expect(PushDeliveryJob).to have_received(:perform_later).with(anything, hash_including(title: "Cash short", url: "/admin/finance/shifts/1")).once # the page that exists (notification_links_spec)
     api_patch "/api/v1/settings", { values: { "notifications.big_void" => false } }, headers: headers
     within(biz) { Notification.create!(kind: "big_void", title: "Void", body: "x", link: "/orders/1") }
     expect(PushDeliveryJob).not_to have_received(:perform_later).with(anything, hash_including(title: "Void"))

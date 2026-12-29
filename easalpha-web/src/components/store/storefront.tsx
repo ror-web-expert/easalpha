@@ -9,7 +9,7 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { readableOn } from "@/components/admin/marketing-helpers";
 import { useStorefrontCart } from "@/store/storefront-cart";
-import { count, deliveryEnabled, deliveryMinimum, lineKey, ratingBadge, type DeliverySettings } from "./cart-helpers";
+import { count, deliveryEnabled, deliveryMinimum, lineKey, priceFor, pricedOrderType, ratingBadge, type DeliverySettings, type StorefrontOrderType } from "./cart-helpers";
 import { DishImage } from "./dish-placeholder";
 import { CartBar, CartSheet, QtyStepper, type CartSheetView } from "./cart-sheet";
 import { footerLinks, fromPrice, legalDocuments, mapEmbed, mapLink, matchesMenu, normalizeHex, sliderImages, socialProfiles, themeInk, whatsappHref } from "./storefront-helpers";
@@ -183,7 +183,7 @@ export function StorefrontView({ slug, data }: { slug: string; data: Storefront 
           <span className="hidden sm:inline">{str(wa.button_label) || "Need help?"}</span>
         </a>
       ) : null}
-      <CartBar currency={currency} theme={theme} onTheme={onTheme} onOpen={setSheet} />
+      <CartBar data={data} currency={currency} theme={theme} onTheme={onTheme} onOpen={setSheet} />
       <CartSheet slug={slug} data={data} open={sheet !== null} view={sheet ?? "cart"} onViewChange={setSheet} onClose={closeSheet} theme={theme} onTheme={onTheme} canOrder={canOrder} closedMessage={closedMessage} />
     </main>
   );
@@ -354,6 +354,9 @@ function useActiveCategory(ids: string[], barRef: React.RefObject<HTMLDivElement
 
 function MenuSection({ categories, currency, showPrices, canOrder, closedMessage, theme, onTheme, ink, deliveryOn }: { categories: MenuCategory[]; currency: string; showPrices: boolean; canOrder: boolean; closedMessage: string | null; theme: string; onTheme: string; ink: string; deliveryOn: boolean }) {
   const [query, setQuery] = useState("");
+  // The menu shows what an order of the cart's type pays (delivery until the guest picks Pickup): the server charges a
+  // line the price of its order type, which the base price shown before could differ from (29 Dec 2026 review).
+  const orderType = pricedOrderType(useStorefrontCart((s) => s.order_type), deliveryOn);
   const visible = useMemo(() => (query.trim() ? categories.map((c) => ({ ...c, products: c.products.filter((p) => matchesMenu(p, query)) })).filter((c) => c.products.length) : categories), [categories, query]);
   const barRef = useRef<HTMLDivElement>(null);
   const tabsRef = useRef<HTMLElement>(null);
@@ -419,7 +422,7 @@ function MenuSection({ categories, currency, showPrices, canOrder, closedMessage
                     <span className="shrink-0 text-xs font-medium text-fg-muted">{c.products.length} item{c.products.length === 1 ? "" : "s"}</span>
                   </div>
                   <ul className="grid gap-3 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
-                    {c.products.map((p) => <ProductCard key={p.id} product={p} currency={currency} showPrices={showPrices} canOrder={canOrder} theme={theme} onTheme={onTheme} />)}
+                    {c.products.map((p) => <ProductCard key={p.id} product={p} orderType={orderType} currency={currency} showPrices={showPrices} canOrder={canOrder} theme={theme} onTheme={onTheme} />)}
                   </ul>
                 </section>
               ))}
@@ -437,7 +440,7 @@ function MenuSection({ categories, currency, showPrices, canOrder, closedMessage
 }
 
 /** One dish: name, description, price (or "From" the cheapest size), its picture, and the Add button or stepper. */
-function ProductCard({ product: p, currency, showPrices, canOrder, theme, onTheme }: { product: StorefrontProduct; currency: string; showPrices: boolean; canOrder: boolean; theme: string; onTheme: string }) {
+function ProductCard({ product: p, orderType, currency, showPrices, canOrder, theme, onTheme }: { product: StorefrontProduct; orderType: StorefrontOrderType; currency: string; showPrices: boolean; canOrder: boolean; theme: string; onTheme: string }) {
   const hydrated = useStorefrontCart((s) => s.hydrated);
   const lines = useStorefrontCart((s) => s.lines);
   const add = useStorefrontCart((s) => s.add);
@@ -466,12 +469,12 @@ function ProductCard({ product: p, currency, showPrices, canOrder, theme, onThem
               const q = qtyOf(v.id);
               return (
                 <li key={v.id} className="flex items-center justify-between gap-3">
-                  <span className={cn(pickerOpen && canOrder ? "font-medium text-fg" : "")}>{v.name}{showPrices ? <span className="tabular text-fg-secondary"> · {formatMoney(v.price_minor, currency)}</span> : null}</span>
+                  <span className={cn(pickerOpen && canOrder ? "font-medium text-fg" : "")}>{v.name}{showPrices ? <span className="tabular text-fg-secondary"> · {formatMoney(priceFor(v, orderType), currency)}</span> : null}</span>
                   {pickerOpen && canOrder ? (
                     q ? (
                       <QtyStepper size="sm" theme={theme} quantity={q} label={`${p.name} ${v.name}`} onIncrement={() => increment(lineKey(p.id, v.id))} onDecrement={() => decrement(lineKey(p.id, v.id))} />
                     ) : (
-                      <button type="button" onClick={() => add({ product_id: p.id, variant_id: v.id, name: p.name, variant_name: v.name, unit_minor: v.price_minor })} aria-label={`Add ${p.name} ${v.name}`} className="inline-flex h-8 items-center gap-1 rounded-full border-2 px-3 text-xs font-semibold hover:bg-fg/5" style={{ borderColor: theme, color: themeInk(theme) }}><Plus className="h-3.5 w-3.5" /> Add</button>
+                      <button type="button" onClick={() => add({ product_id: p.id, variant_id: v.id, name: p.name, variant_name: v.name, unit_minor: priceFor(v, orderType) })} aria-label={`Add ${p.name} ${v.name}`} className="inline-flex h-8 items-center gap-1 rounded-full border-2 px-3 text-xs font-semibold hover:bg-fg/5" style={{ borderColor: theme, color: themeInk(theme) }}><Plus className="h-3.5 w-3.5" /> Add</button>
                     )
                   ) : null}
                 </li>
@@ -482,7 +485,7 @@ function ProductCard({ product: p, currency, showPrices, canOrder, theme, onThem
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3">
           {showPrices ? (
             <span className="text-base font-extrabold tabular text-heading">
-              {hasVariants ? <><span className="text-xs font-semibold text-fg-muted">From </span>{formatMoney(fromPrice(p), currency)}</> : formatMoney(p.price_minor, currency)}
+              {hasVariants ? <><span className="text-xs font-semibold text-fg-muted">From </span>{formatMoney(fromPrice(p, orderType), currency)}</> : formatMoney(priceFor(p, orderType), currency)}
             </span>
           ) : <span />}
           {canOrder ? (
@@ -492,7 +495,7 @@ function ProductCard({ product: p, currency, showPrices, canOrder, theme, onThem
               ) : addButton(() => setPicker(true), "Choose")
             ) : totalQty ? (
               <QtyStepper theme={theme} quantity={totalQty} label={p.name} onIncrement={() => increment(lineKey(p.id, null))} onDecrement={() => decrement(lineKey(p.id, null))} />
-            ) : addButton(() => add({ product_id: p.id, variant_id: null, name: p.name, variant_name: null, unit_minor: p.price_minor }))
+            ) : addButton(() => add({ product_id: p.id, variant_id: null, name: p.name, variant_name: null, unit_minor: priceFor(p, orderType) }))
           ) : null}
         </div>
       </div>
