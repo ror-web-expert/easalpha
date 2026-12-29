@@ -83,7 +83,7 @@ RSpec.describe "Stock::Deduction for a deal line", type: :request do
     api_post "/api/v1/orders/#{deal[:id]}/payments", { payments: [ { method_code: "cash", amount_minor: edited[:due_minor], tendered_minor: edited[:due_minor] } ] }, headers: headers
     expect(response).to have_http_status(:created), response.body
     expect(rows(deal)).to eq([ [ "packaging", "Box", -4 ], [ "sale", "Bun", -4 ], [ "sale", "Tea bag", -2 ] ])
-    api_post "/api/v1/orders/#{deal[:id]}/refunds", { amount_minor: edited[:total_minor], method_code: "cash", reason: "wrong order" }, headers: headers
+    api_post "/api/v1/orders/#{deal[:id]}/refunds", { amount_minor: edited[:total_minor], method_code: "cash", reason: "wrong order", restock: true }, headers: headers # the cashier says it was cancelled before it was made, so the stock comes back (a plain refund keeps it out as waste, 30 Dec 2026)
     expect(response).to have_http_status(:created), response.body
     expect(rows(deal)).to eq([])
     expect([ level(:bun), level(:box), level(:tea) ]).to eq([ 98, 100, 99 ])

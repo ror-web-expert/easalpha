@@ -103,7 +103,7 @@ export default function StockSettingsPage() {
             <SettingRow label="Allow manual movements below zero" hint="Off: a transfer, return or production that would go below zero is refused with the quantity on hand. Sales and waste are always allowed.">
               <Switch checked={form.allow_manual_below_zero} onChange={(v) => set("allow_manual_below_zero", v)} label={form.allow_manual_below_zero ? "Allowed" : "Refused"} />
             </SettingRow>
-            <SettingRow label="Give stock back when an order is cancelled" hint="Off: staff record waste instead.">
+            <SettingRow label="Give stock back when an order is cancelled" hint="For an order cancelled before it was made. Off: staff record waste instead. A refund keeps the stock out as waste, unless the cashier marks the order as cancelled before it was made.">
               <Switch checked={form.return_on_cancel} onChange={(v) => set("return_on_cancel", v)} label={form.return_on_cancel ? "Returned" : "Not returned"} />
             </SettingRow>
             <SettingRow label="Safety net for stock the till missed" hint="Recipes and packaging post once, when the order completes; the safety net sweeps orders the till missed and deducts them. Off: nothing is deducted on sale.">

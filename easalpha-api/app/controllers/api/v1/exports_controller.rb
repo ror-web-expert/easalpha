@@ -70,7 +70,7 @@ module Api
       # delivery_charge + tip + rounding is the total. A staff meal is the one row that does not add up: its total is 0
       # whatever the food comes to (Orders::Pricing), and staff_meal marks it.
       def csv_orders
-        csv(%w[business_day serial type source status payment_status customer table subtotal discount service_charge tax tax_in_prices delivery_charge tip rounding total paid refunded staff_meal placed_at paid_at voided_reason]) do |out|
+        csv(%w[business_day serial type source status payment_status customer table subtotal discount service_charge tax tax_in_prices delivery_charge tip rounding total paid refunded staff_meal placed_at paid_at voided_reason number]) do |out|
           # The Orders screen sends the filters it shows (status, type, source, payment, rider, search) with its Export
           # CSV, and they are applied as the list applies them. With none sent the file is every order of the range.
           orders = Orders::ListFilters.apply(Order.where(branch_id: current_branch.id, business_day: range), params)
@@ -81,7 +81,7 @@ module Api
             batch.each do |o|
               out << [ o.business_day, o.serial, o.order_type, o.source, o.status, o.payment_status, o.customer&.name, o.dining_table&.code, o.subtotal_minor / 100.0, o.discount_minor / 100.0,
                       o.service_charge_minor / 100.0, o.tax_minor / 100.0, in_prices[o.id].to_i / 100.0, o.delivery_charge_minor / 100.0, o.tip_minor / 100.0, o.rounding_minor / 100.0, o.total_minor / 100.0,
-                      o.paid_minor / 100.0, refunded[o.id].to_i / 100.0, o.is_staff_meal, local(o.placed_at), local(o.paid_at), o.void_reason ]
+                      o.paid_minor / 100.0, refunded[o.id].to_i / 100.0, o.is_staff_meal, local(o.placed_at), local(o.paid_at), o.void_reason, o.display_number ] # number: the day number, last so older sheets keep their columns
             end
           end
         end
@@ -114,11 +114,16 @@ module Api
       end
 
       # By the day the money came in, then the order it paid (an older day's order first) and the time it was taken.
+      # The refunds of the period follow, each on its own row with the method the money went back through and a minus
+      # amount (30 Dec 2026: the file had no refund in it), so the amount column of a method adds up to what it keeps.
       def csv_payments
-        csv(%w[business_day serial method amount tendered change reference received_at]) do |out|
+        csv(%w[business_day serial method amount tendered change reference received_at kind]) do |out|
           payments = Payment.joins(:order).where(branch_id: current_branch.id, business_day: range, status: "captured")
           each_in_order(payments, %w[payments.business_day orders.business_day orders.serial payments.received_at payments.created_at], preload: %i[order]) do |p|
-            out << [ p.business_day, p.order.serial, p.method_code, p.amount_minor / 100.0, p.tendered_minor && p.tendered_minor / 100.0, p.change_minor / 100.0, p.reference, local(p.received_at) ]
+            out << [ p.business_day, p.order.serial, p.method_code, p.amount_minor / 100.0, p.tendered_minor && p.tendered_minor / 100.0, p.change_minor / 100.0, p.reference, local(p.received_at), "payment" ]
+          end
+          Refund.where(branch_id: current_branch.id, business_day: range).includes(:order, :payment_method).order(:business_day, :refunded_at, :id).each do |r|
+            out << [ r.business_day, r.order.serial, r.payment_method.code, -r.amount_minor / 100.0, nil, nil, r.reason, local(r.refunded_at), "refund" ]
           end
         end
       end

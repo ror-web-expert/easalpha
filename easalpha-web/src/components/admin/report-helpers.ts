@@ -2,7 +2,7 @@
 // labels and tones, and flattening nested rows for CSV and PDF export. No React here so Vitest can cover them.
 import type { BadgeVariant } from "@/components/ui";
 import type { AiPricingSuggestion, ProfitLoss, SalesCalendarDay, StockUrgency } from "@/lib/types";
-import { formatMoney } from "@/lib/money";
+import { formatMoney, formatPercent } from "@/lib/money";
 
 /** Width of a share bar as a percentage string. Clamped to 0..100; anything above zero shows at least a sliver. */
 export function shareWidth(percent: number | null | undefined): string {
@@ -208,4 +208,29 @@ export const ITEM_SALES_NOTE = "Item sales are the items' prices including tax, 
 /** "Showing the latest 200 of 340 discounts" when a list is cut short, "" when every row is there. */
 export function shownOfText(shown: number, total: number, noun: string): string {
   return shown < total ? `Showing the latest ${shown} of ${total} ${noun}` : "";
+}
+
+export interface PnlRow { label: string; minor: number; strong?: boolean; indent?: boolean; result?: boolean }
+
+/**
+ * The Financial report's Profit & Loss Statement, in the order the books' Profit and Loss under it has its lines (30 Dec
+ * 2026: the two were worked out apart and showed two gross profits and two net profits). Gross profit is net sales less
+ * cost of goods; waste, stock differences and the other entries in the books are operating costs with the expenses; a
+ * line of nothing for the last two is left out. The rows add up: gross profit less total operating is net profit.
+ */
+export function financialPnlRows(pnl: { sales_minor: number; tax_minor: number; net_minor: number; cogs_minor: number; waste_minor: number; gross_profit_minor: number; gross_margin_percent: number | null; expenses_minor: number; stock_differences_minor?: number; other_minor?: number; operating_minor: number; net_profit_minor: number }, netMarginPercent: number | null): PnlRow[] {
+  const withPct = (label: string, pct: number | null) => (pct === null || pct === undefined ? label : `${label} (${formatPercent(pct)})`);
+  return [
+    { label: "Total Sales", minor: pnl.sales_minor },
+    { label: "Less sales tax", minor: -pnl.tax_minor, indent: true },
+    { label: "Revenue (net)", minor: pnl.net_minor, strong: true },
+    { label: "COGS", minor: -pnl.cogs_minor, indent: true },
+    { label: withPct("Gross Profit", pnl.gross_margin_percent), minor: pnl.gross_profit_minor, strong: true },
+    { label: "General Expenses", minor: -pnl.expenses_minor, indent: true },
+    { label: "Wastage", minor: -pnl.waste_minor, indent: true },
+    ...(pnl.stock_differences_minor ? [{ label: "Stock count differences", minor: -pnl.stock_differences_minor, indent: true }] : []),
+    ...(pnl.other_minor ? [{ label: "Other entries in the books", minor: -pnl.other_minor, indent: true }] : []),
+    { label: "Total Operating Expenses", minor: -pnl.operating_minor },
+    { label: withPct("Net Profit", netMarginPercent), minor: pnl.net_profit_minor, strong: true, result: true },
+  ];
 }

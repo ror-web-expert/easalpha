@@ -2,7 +2,7 @@
 import { Minus, Plus, Trash2, User, Users, Grid3X3, Utensils, ShoppingBag, Bike, Coffee, Pause, Send, Banknote, StickyNote, BadgePercent, Receipt, Lock, MapPin } from "lucide-react";
 import type { Cart } from "@/store/cart";
 import type { OrderType } from "@/lib/types";
-import { lineAmount, lineTotals, type CartLine } from "@/lib/pricing";
+import { lineAmount, lineTotals, type CartLine, lineExtras } from "@/lib/pricing";
 import { billRows } from "@/lib/bill";
 import { chargeDisplay, resolveServiceCharge, totalsWithCharges } from "@/lib/pos-charges";
 import { discountRows } from "@/lib/pos-discounts";
@@ -123,7 +123,7 @@ export function OrderPanel({ cart, currency, settings, onQty, onEditLine, onOver
               <div className="flex items-start gap-2">
                 <button className="min-w-0 flex-1 text-left" onClick={() => onEditLine(l)}>
                   <div className="font-semibold leading-tight">{l.name}{l.sent ? <Badge className="ml-1" variant="info">sent</Badge> : null}</div>
-                  {l.modifiers.length ? <div className="text-xs text-fg-secondary">{l.modifiers.map((m) => m.name).join(", ")}</div> : null}
+                  {lineExtras(l).length ? <div className="text-xs text-fg-secondary">{lineExtras(l).map((m) => m.name).join(", ")}</div> : null}
                   {l.notes ? <div className="text-xs italic text-fg-secondary">“{l.notes}”</div> : null}
                   <div className="text-xs text-fg-muted">
                     {l.price_override_minor != null ? <span className="text-warning">override </span> : null}{formatMoney(l.price_override_minor ?? l.unit_price_minor, currency)}{lt.modifiers_minor ? ` + ${formatMoney(lt.modifiers_minor, currency)}` : ""} each

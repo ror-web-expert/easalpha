@@ -69,7 +69,7 @@ RSpec.describe "Stock::Deduction and a recipe's source section at another branch
 
   it "gives a refunded sale back to the section it was taken from" do
     o = paid!(5, far)
-    api_post "/api/v1/orders/#{o[:id]}/refunds", { amount_minor: o[:total_minor], method_code: "cash", reason: "wrong order" }, headers: far
+    api_post "/api/v1/orders/#{o[:id]}/refunds", { amount_minor: o[:total_minor], method_code: "cash", reason: "wrong order", restock: true }, headers: far # the cashier says it was cancelled before it was made, so the stock comes back (a plain refund keeps it out as waste, 30 Dec 2026)
     expect(response).to have_http_status(:created), response.body
     expect(levels).to eq([ 100, 100, 100 ])
     expect(cogs(other)).to eq(0)

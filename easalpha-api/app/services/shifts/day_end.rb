@@ -34,6 +34,7 @@ module Shifts
       pays = Payment.where(branch_id: branch.id, business_day: day, status: "captured", received_by_membership_id: membership.id)
       { shift: shift && ShiftSerializers.shift(shift), drawer_balance_minor: drawer&.current_balance_minor || 0, business_day: day,
         collected_today_minor: pays.sum(:amount_minor), payments_today: pays.count, by_method: pays.group(:method_code).sum(:amount_minor),
+        refunds_by_method: Refund.where(branch_id: branch.id, business_day: day, by_membership_id: membership.id).by_method_code,
         orders_taken_today: Order.where(branch_id: branch.id, business_day: day, taken_by_membership_id: membership.id).where.not(status: "voided").count,
         # Each waiter's day so far (orders, sales, bills still out), so the cashier knows who still owes a bill before closing.
         order_takers_today: Reports::Sales.new(branch: branch, from: day, to: day).order_takers,

@@ -12,6 +12,7 @@ import { ReportShell, StatementLine, useArfa } from "@/components/admin/report-s
 import { WEEKDAYS, buildCalendarGrid, currentMonth, monthLabel, shiftMonth } from "@/components/admin/report-helpers";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, Input, Loading, SummaryCard } from "@/components/ui";
 import { Breakdown } from "@/components/charts/charts";
+import { MethodRefunds } from "@/components/method-refunds";
 
 /** Colour scale from a quiet day to the best day, in the primary tone. */
 function heat(revenue: number, max: number): string {
@@ -64,7 +65,7 @@ function DayDialog({ day, onClose }: { day: string | null; onClose: () => void }
               </CardBody>
             </Card>
           </div>
-          <Card><CardHeader><CardTitle>Payment methods</CardTitle></CardHeader><CardBody><Breakdown data={Object.fromEntries(d.methods.map((m) => [titleCase(m.method), m.amount_minor]))} /></CardBody></Card>
+          <Card><CardHeader><CardTitle>Payment methods</CardTitle></CardHeader><CardBody><Breakdown data={Object.fromEntries(d.methods.map((m) => [titleCase(m.method), m.amount_minor]))} /><MethodRefunds collected={Object.fromEntries(d.methods.map((m) => [m.method, m.amount_minor]))} refunds={Object.fromEntries(d.methods.map((m) => [m.method, m.refunds_minor ?? 0]))} /></CardBody></Card>
         </div>
       )}
     </Dialog>

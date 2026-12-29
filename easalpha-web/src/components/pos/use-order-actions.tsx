@@ -9,11 +9,11 @@ import type { Cart } from "@/store/cart";
 import type { OrderType, Receipt } from "@/lib/types";
 import { ApiError, errorMessage } from "@/lib/api";
 import { buildLocalReceipt, completeOrder, fetchReceipt, localToCart, refundOrder, reopenOrder, saveOrder, voidOrder } from "@/lib/pos-actions";
-import { repriceLines } from "@/lib/pricing";
+import { repriceLines, lineExtras } from "@/lib/pricing";
 import { OPEN_STATUSES } from "@/lib/order-views";
 import { ORDER_TYPE_LABELS } from "@/lib/pos-rules";
 import { defaultRefundMethod } from "@/lib/refund-method";
-import { overpaidMinor, refundOffer } from "@/lib/refunds";
+import { overpaidMinor, refundCanRestock, refundDoneNote, refundOffer, RESTOCK_HINT, RESTOCK_OFF_LABEL, RESTOCK_ON_LABEL } from "@/lib/refunds";
 import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, toastPrintFailed, type SlipItem, type SlipOrder } from "@/lib/print";
 import { reprintSlip } from "@/lib/order-slip";
 import { clearUnprinted, unprintedFor } from "@/lib/held-slips";
@@ -24,7 +24,7 @@ import { useCatalogStore } from "@/store/catalog";
 import { useCustomerStore } from "@/store/customers";
 import { toast } from "@/store/toast";
 import { useApproval } from "@/components/approval";
-import { Button, Dialog, Field, Input, MoneyInput, Select } from "@/components/ui";
+import { Button, Dialog, Field, Input, MoneyInput, Select, Switch } from "@/components/ui";
 import { ReasonDialog } from "./dialogs";
 import { orderName } from "./orders-list";
 
@@ -34,7 +34,7 @@ export const isRejected = (o: LocalOrder) => o.sync_status === "rejected";
 export const finishable = (o: LocalOrder) => OPEN_STATUSES.includes(o.status) && !["draft", "held"].includes(o.status) && !o.local_only && !isRejected(o) && o.paid_minor > 0 && o.paid_minor >= o.total_minor && overpaidMinor(o) === 0;
 export const activeLines = (o: LocalOrder) => o.lines.filter((l) => l.status !== "cancelled");
 export const slipOrder = (o: LocalOrder): SlipOrder => ({ label: o.label && o.label !== "draft" ? o.label : null, order_type: o.order_type, table_code: o.table_code, waiter_name: o.waiter_name, cashier_name: o.cashier_name, guest_name: o.guest_name, customer_name: o.customer_name });
-const slipItems = (o: LocalOrder): SlipItem[] => activeLines(o).map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: l.modifiers }));
+const slipItems = (o: LocalOrder): SlipItem[] => activeLines(o).map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: lineExtras(l) }));
 /** The first kitchen batch's time: every line sent noticeably later is an add-on. */
 const firstSentAt = (o: LocalOrder) => activeLines(o).map((l) => l.sent_at).filter((x): x is string => !!x).sort()[0] ?? null;
 export const isAddon = (o: LocalOrder, l: LocalOrder["lines"][number]) => { const f = firstSentAt(o); return !!(f && l.sent_at && new Date(l.sent_at).getTime() - new Date(f).getTime() > 60_000); };
@@ -84,7 +84,7 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
   const { run, dialog: pinDialog } = useApproval();
   const [busy, setBusy] = useState<OrderAction | null>(null);
   const [voiding, setVoiding] = useState<LocalOrder | null>(null);
-  const [refund, setRefund] = useState<{ o: LocalOrder; id: string; amount: number; method: string; reason: string; customer_id?: string } | null>(null);
+  const [refund, setRefund] = useState<{ o: LocalOrder; id: string; amount: number; method: string; reason: string; customer_id?: string; restock?: boolean } | null>(null);
   const withLines = useCallback(async (o: LocalOrder) => (o.lines.length || !opts.withLines ? o : opts.withLines(o).catch(() => o)), [opts]);
 
   const guard = useCallback(async <T,>(what: OrderAction, fn: () => Promise<T>): Promise<T | undefined> => {
@@ -130,7 +130,7 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
       let ok = true;
       for (const [sid, ls] of groups) {
         const name = sid ? stations?.find((s) => s.id === sid)?.name ?? "Station" : groups.size > 1 ? "No station" : null;
-        const r = await printJob({ role: "kitchen", lines: orderSlipLines(slipOrder(o), ls.map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: l.modifiers })), { settings, businessName, station: name, title: "TOKEN", totalItems: lines.reduce((s2, l) => s2 + l.quantity, 0) }) }, { settings });
+        const r = await printJob({ role: "kitchen", lines: orderSlipLines(slipOrder(o), ls.map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: lineExtras(l) })), { settings, businessName, station: name, title: "TOKEN", totalItems: lines.reduce((s2, l) => s2 + l.quantity, 0) }) }, { settings });
         if (!r.ok) { ok = false; toastPrintFailed("Could not print the station slip", r); break; }
       }
       if (ok) toast.success(groups.size === 1 ? "Token printed" : `${groups.size} station slips printed`);
@@ -217,8 +217,8 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
     if (!r0) return;
     await guard("refund", async () => {
       try {
-        const r = await run((pin) => refundOrder(r0.o.id, r0.amount, r0.method, r0.reason, pin, r0.id, methods.find((m) => m.code === r0.method)?.kind === "khata" ? r0.customer_id : undefined), `Refund ${formatMoney(r0.amount, currency)} of ${orderName(r0.o)}`);
-        toast.success("Refund recorded");
+        const r = await run((pin) => refundOrder(r0.o.id, r0.amount, r0.method, r0.reason, pin, r0.id, methods.find((m) => m.code === r0.method)?.kind === "khata" ? r0.customer_id : undefined, !!r0.restock && refundCanRestock(r0.o, r0.amount)), `Refund ${formatMoney(r0.amount, currency)} of ${orderName(r0.o)}`);
+        toast.success("Refund recorded", refundDoneNote(r.stock_action));
         setRefund(null);
         opts.onChanged?.();
         // The excess of an open order went back: it is paid in full now and Complete is offered; else the order is settled.
@@ -249,6 +249,11 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
             </Field>
           ) : null}
           <Field label="Reason"><Input value={refund.reason} onChange={(e) => setRefund({ ...refund, reason: e.target.value })} className="h-12" /></Field>
+          {refundCanRestock(refund.o, refund.amount) ? (
+            <Field label="Stock" hint={RESTOCK_HINT}>
+              <Switch checked={!!refund.restock} onChange={(v) => setRefund({ ...refund, restock: v })} label={refund.restock ? RESTOCK_ON_LABEL : RESTOCK_OFF_LABEL} />
+            </Field>
+          ) : null}
         </div> : null}
       </Dialog>
       {pinDialog}

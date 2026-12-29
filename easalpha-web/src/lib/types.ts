@@ -202,7 +202,7 @@ export type BarcodeFormat = "ean13" | "upca" | "ean8" | "code128" | "qr";
 export interface BarcodeRow { id: ID; code: string; quantity: string; product_id: ID; product_name: string; variant_id: ID | null; variant_name: string | null; price_minor: number; format: BarcodeFormat }
 export interface Modifier { id: ID; name: string; name_ur: string | null; price_minor: number; sort_order: number; active: boolean }
 export interface ModifierGroup { id: ID; name: string; min_select: number; max_select: number | null; required: boolean; sort_order: number; modifiers: Modifier[] }
-export interface DealItem { id?: ID; product_id: ID; variant_id: ID | null; quantity: number; choice_group: string | null }
+export interface DealItem { id?: ID; product_id: ID; variant_id: ID | null; quantity: number; choice_group: string | null; /** An option's name (an item in a choice group), from the server. */ name?: string | null }
 export interface Deal {
   id: ID; name: string; description: string | null; image_key: string | null; price_minor: number; active: boolean; show_online: boolean;
   valid_from: string | null; valid_to: string | null; tax_rate_id: ID | null; sort_order: number; items: DealItem[]; is_favourite?: boolean;
@@ -258,6 +258,8 @@ export interface OrderItem {
 }
 export interface OrderSummary {
   id: ID; serial: number | null; label: string; till_serial: string | null; business_day: string; order_type: OrderType; source: string;
+  /** The order's number with its day: 281226-6, or MAIN-281226-6 where the business has several branches (30 Dec 2026). Null before the order is placed. A paid order shows its receipt number, which is the same thing. */
+  day_number?: string | null;
   status: OrderStatus; payment_status: string; table_id: ID | null; table_code: string | null; guest_name: string | null; covers: number | null;
   customer_id: ID | null; /** The customer's name and phone on order rows (since 6 Nov 2026). */ customer_name?: string | null; customer_phone?: string | null;
   /** The delivery's saved address (since the final round of 6 Nov 2026; absent from older servers). */ address_id?: ID | null;
@@ -379,7 +381,7 @@ export interface CustomerPayment {
 }
 
 export interface Receipt {
-  receipt_number: string | null; duplicate: boolean; printed_at: string;
+  receipt_number: string | null; /** The order's day number: on a bill not paid yet, which has no receipt number. */ day_number?: string | null; duplicate: boolean; printed_at: string;
   business: { name: string; legal_name: string | null; phone: string | null; email?: string | null; logo_key: string | null; currency: string };
   branch: { name: string; address: string | null; city: string | null; phone: string | null; tax_registration: TaxRegistration | null };
   header: string | null; footer: string | null; language: string; paper: string;
@@ -435,6 +437,8 @@ export interface ZReport {
   sales: { gross_minor: number; discount_minor: number; service_charge_minor: number; delivery_minor?: number; tax_minor: number; tax_exclusive_minor?: number; tax_inclusive_minor?: number;
     rounding_minor: number; tips_minor: number; net_minor: number };
   by_payment_method: Record<string, number>; by_order_type: Record<string, number>;
+  /** What went back through each method in the shift (since 30 Dec 2026; absent on Z reports stored before). */
+  refunds_by_payment_method?: Record<string, number>;
   /** The name of each method code in by_payment_method ("Bank" -> "Bank transfer"). */
   payment_method_names?: Record<string, string>;
   refunds: { count: number; amount_minor: number }; voids: { count: number; amount_minor: number }; discounts: { count: number; amount_minor: number };
@@ -449,7 +453,7 @@ export interface DayCloseShift {
 export interface DayCloseStatus {
   business_day: string; locked: boolean; locked_at: string | null; reopened_at: string | null;
   shifts: { total: number; open: number; unsettled: number }; open_orders: number; drafts: number; ready: boolean;
-  summary: { orders: number; paid: number; voided: number; net_sales_minor: number; discount_minor: number; tax_minor: number; by_payment_method: Record<string, number>; refunds_minor: number;
+  summary: { orders: number; paid: number; voided: number; net_sales_minor: number; discount_minor: number; tax_minor: number; by_payment_method: Record<string, number>; refunds_by_payment_method?: Record<string, number>; refunds_minor: number;
     shifts: DayCloseShift[] } | null;
 }
 /** One shift in a Day-End Settlement's detail: its count, the float it gave back to the safe and what was cleared. */
@@ -549,7 +553,7 @@ export interface TaxQueueSummary { tax_enabled?: boolean; queued: number; failed
 export interface ReportOverview {
   from: string; to: string; orders: number; revenue_minor: number; subtotal_minor: number; discount_minor: number; tax_minor: number; service_charge_minor: number;
   tips_minor: number; refunds_minor: number; average_order_minor: number; voided: number; voided_minor: number; staff_meals: number; open: number; open_minor: number;
-  by_payment_method: Record<string, number>; by_order_type: Record<string, number>; by_source: Record<string, number>; customers: number;
+  by_payment_method: Record<string, number>; refunds_by_payment_method?: Record<string, number>; by_order_type: Record<string, number>; by_source: Record<string, number>; customers: number;
 }
 export interface ByDayRow { business_day: string; orders: number; revenue_minor: number; discount_minor: number; tax_minor: number }
 export interface ByHourRow { hour: number; orders: number; revenue_minor: number }
@@ -596,10 +600,10 @@ export interface BusinessOverview {
 }
 
 /** GET /reports/arfapos/:report (docs/FLOWS.md, Reports). */
-export interface ArfaSales { from: string; to: string; cards: { revenue_minor: number; orders: number; customers: number; average_order_minor: number; products_sold: number; deals_sold: number }; by_day: ByDayRow[]; by_hour: ByHourRow[]; by_type: Record<string, number>; by_payment_method: Record<string, number>; top: ItemRow[]; products: ItemRow[]; deals: ItemRow[] }
+export interface ArfaSales { from: string; to: string; cards: { revenue_minor: number; orders: number; customers: number; average_order_minor: number; products_sold: number; deals_sold: number }; by_day: ByDayRow[]; by_hour: ByHourRow[]; by_type: Record<string, number>; by_payment_method: Record<string, number>; refunds_by_payment_method?: Record<string, number>; top: ItemRow[]; products: ItemRow[]; deals: ItemRow[] }
 export interface ArfaGrandDetail {
   payments_received: { id: ID; date: string; customer: string | null; customer_id: ID | null; method: string | null; note: string | null; amount_minor: number }[];
-  method_codes: string[]; daily: { date: string; methods: Record<string, number>; unpaid_minor: number; total_minor: number }[];
+  method_codes: string[]; daily: { date: string; methods: Record<string, number>; /** The day's refunds by the method they went back through. */ refunds?: Record<string, number>; unpaid_minor: number; total_minor: number }[];
   order_breakdown: Record<"counted_in_sales" | "still_open" | "complimentary" | "cancelled", { count: number; amount_minor: number }>; by_status: { status: string; orders: number }[];
 }
 export interface ArfaCalendarExtras { open_by_day: Record<string, number>; unpaid_by_day: Record<string, number>; expenses_minor: number; payorders_minor: number; finance_net_minor: number; available_balance_minor: number }
@@ -607,14 +611,15 @@ export interface ArfaCalendarDay {
   day: string; cards: { total_sales_minor: number; orders: number; avg_order_minor: number; cash_in_hand_minor: number };
   sales: { cash_minor: number; bank_other_minor: number; on_account_minor: number; total_minor: number; open_orders: number; open_minor: number; discounts_minor: number };
   finance: { expenses_minor: number; payorders_minor: number; received_minor: number; paid_minor: number; net_minor: number; opening_minor: number; cash_in_hand_minor: number; received_rows: { customer: string | null; amount_minor: number; reference: string | null }[] };
-  methods: { method: string; count: number; amount_minor: number }[];
+  methods: { method: string; count: number; amount_minor: number; refunds_minor?: number; net_minor?: number }[];
 }
 export interface ArfaFinancial {
   from: string; to: string; cards: { sales_minor: number; expenses_minor: number; cogs_minor: number; net_profit_minor: number; net_margin_percent: number | null };
-  pnl: { sales_minor: number; tax_minor: number; net_minor: number; cogs_minor: number; waste_minor: number; gross_profit_minor: number; gross_margin_percent: number | null; expenses_minor: number; operating_minor: number; net_profit_minor: number };
-  /** revenue_minor: the day's sales with tax; income_minor: the same before tax and tips; cost_minor: cost of goods and waste; profit_minor = income - cost - expenses, so the days add up to Net Profit. */
+  /** The books' Profit and Loss, line for line (Finance::ProfitLoss): gross profit = net - cogs; operating = expenses + waste + stock differences + other entries; net profit = gross profit - operating. */
+  pnl: { sales_minor: number; tax_minor: number; net_minor: number; cogs_minor: number; waste_minor: number; gross_profit_minor: number; gross_margin_percent: number | null; expenses_minor: number; stock_differences_minor?: number; other_minor?: number; operating_minor: number; net_profit_minor: number };
+  /** revenue_minor: the day's sales with tax; income_minor: the same before tax and tips; cost_minor: cost of goods and waste; profit_minor: the books' net profit of the day, so the days add up to Net Profit. */
   daily: { date: string; revenue_minor: number; income_minor: number; cost_minor: number; expenses_minor: number; profit_minor: number }[]; expenses_by_category: { category: string; count: number; amount_minor: number; percent: number }[];
-  by_payment_method: Record<string, number>; aging: Record<string, number>;
+  by_payment_method: Record<string, number>; refunds_by_payment_method?: Record<string, number>; aging: Record<string, number>;
   receivables: { customer_id: ID; customer: string | null; khata_no: number | null; owed_minor: number; over_30_minor: number; over_90_minor: number }[];
   /** revenue_minor: what the order keeps, tax included; net_minor: the same before tax and tips, which profit and margin are worked out on. */
   orders_cogs: { order_id: ID; order: string; date: string; order_type: string; revenue_minor: number; net_minor: number; kitchen_minor: number; recipe_minor: number; other_minor: number; cogs_minor: number; profit_minor: number; margin_percent: number | null }[];
@@ -1222,16 +1227,16 @@ export interface RiderDeliveries { rider: Rider; data: Delivery[] }
 // ---- Cashier Till, Day-End Settlement and My Till (SPEC) ----
 export interface DayEndSettlement { id: ID; branch_id: ID; business_day: string; settled_by_membership_id: ID | null; shifts_count: number; amount_minor: number; detail: Record<string, unknown> | null; note: string | null; created_at: string }
 export interface CashierTillRow {
-  membership_id: ID; name: string; orders_taken: number; taken_minor: number; payments: number; collected_minor: number; collected_by_method: Record<string, number>;
+  membership_id: ID; name: string; orders_taken: number; taken_minor: number; payments: number; collected_minor: number; collected_by_method: Record<string, number>; /** What the cashier gave back, by method. */ refunded_minor?: number; refunded_by_method?: Record<string, number>;
   in_tills_now_minor: number; shifts_settled: number; shifts_unsettled: number; shifts_open: number;
 }
 export interface CashierTillReport {
   from: string; to: string; rows: CashierTillRow[];
-  totals: { orders_taken: number; taken_minor: number; collected_minor: number; in_tills_now_minor: number; shifts_unsettled: number };
+  totals: { orders_taken: number; taken_minor: number; collected_minor: number; refunded_minor?: number; in_tills_now_minor: number; shifts_unsettled: number };
   settlements: DayEndSettlement[]; note: string;
 }
 export interface MyTill {
-  shift: Shift | null; drawer_balance_minor: number; business_day: string; collected_today_minor: number; payments_today: number; by_method: Record<string, number>;
+  shift: Shift | null; drawer_balance_minor: number; business_day: string; collected_today_minor: number; payments_today: number; by_method: Record<string, number>; /** What this cashier gave back today, by method. */ refunds_by_method?: Record<string, number>;
   orders_taken_today: number; unsettled_shifts: number; last_settlement: DayEndSettlement | null;
   /** Each waiter's day so far (since 8 Dec 2026): the Order Takers report rows for today. */
   order_takers_today?: OrderTakerReportRow[];
@@ -1247,10 +1252,10 @@ export interface OrderTakerDailyRow { business_day: string; membership_id: ID | 
 export interface TillStaff { id: ID; name: string; role: string; role_key?: string | null; status: string; staff_type?: StaffType | null; all_branches?: boolean; branch_ids?: ID[]; updated_at?: string }
 
 // ---- Report catalogue (SPEC "Report catalogue"): Grand Report shares, Sales detail, Sales Calendar, Operations, marketing and AI reports ----
-export interface GrandMethodRow { method: string; count: number; amount_minor: number; share_percent: number }
+export interface GrandMethodRow { method: string; count: number; amount_minor: number; share_percent: number; /** What went back through the method in the period, and what it keeps. */ refunds_minor?: number; net_minor?: number }
 export interface GrandShare { count: number; amount_minor: number; share_percent: number }
 export interface GrandSpec {
-  from: string; to: string; sales_minor: number; orders: number; methods: GrandMethodRow[]; methods_total_minor: number; collected_minor?: number;
+  from: string; to: string; sales_minor: number; orders: number; methods: GrandMethodRow[]; methods_total_minor: number; collected_minor?: number; refunds_minor?: number; net_collected_minor?: number;
   unpaid: GrandShare; complimentary: GrandShare; account_receipts: { count: number; amount_minor: number; by_method: Record<string, number> }; on_account_minor: number;
 }
 export interface GrandReportFull extends GrandReport { spec: GrandSpec }

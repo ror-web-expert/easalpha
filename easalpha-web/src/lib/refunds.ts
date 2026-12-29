@@ -35,6 +35,27 @@ export function refundOffer(o: Money & { status: string; receipt_number?: string
   return excess > 0 ? { amount_minor: excess, excess: true } : null;
 }
 
+/**
+ * Stock on a refund (owner's rule, 30 Dec 2026). A refund is for food that was made: what the order took stays out
+ * of stock as waste. Only a full refund of a settled order can give the items back, and only when the cashier says
+ * the order was cancelled before it was made (punched by mistake and already paid). The dialogs offer that choice
+ * exactly where the server would act on it.
+ */
+export function refundCanRestock(o: Money & { status: string }, amount_minor: number): boolean {
+  return SETTLED.includes(o.status) && amount_minor > 0 && amount_minor >= heldMinor(o);
+}
+
+export const RESTOCK_OFF_LABEL = "Food was made: stock stays out as waste";
+export const RESTOCK_ON_LABEL = "Cancelled before it was made: items go back to stock";
+export const RESTOCK_HINT = "A refund keeps the order's stock out as waste. Switch on only for an order punched by mistake that the kitchen never made.";
+
+/** What the till says after a refund, from the server's stock_action (returned, waste, none). */
+export function refundDoneNote(stock_action: string | null | undefined): string | undefined {
+  if (stock_action === "returned") return "The items went back to stock.";
+  if (stock_action === "waste") return "The stock stays out as waste.";
+  return undefined;
+}
+
 /** The note under "N orders completed" after Mark All Completed: what it left open, and what to do about it. */
 export function bulkCompleteNote(r: { skipped_unpaid?: number; skipped_overpaid?: number; skipped_empty?: number; skipped_discount?: number }): string | undefined {
   const parts = [
@@ -47,3 +68,17 @@ export function bulkCompleteNote(r: { skipped_unpaid?: number; skipped_overpaid?
   ].filter(Boolean);
   return parts.length ? parts.join(" ") : undefined;
 }
+
+// The till a cash refund leaves (30 Dec 2026, the client's list: a refund came off the sales and not off the cash). A
+// refund from the admin page by someone with no till open went to the company's cash, so no till's expected cash went
+// down though the notes left a drawer. The admin page now names the till; the server refuses when several are open
+// and none is named.
+export interface OpenTill { id: string; cashier_name?: string | null; opened_at?: string | null }
+/** The value sent for "not from a till": the cash came from the company's cash (the office or the safe). */
+export const NO_TILL = "none";
+/** The till chosen for the manager: the only open one. With several open nothing is chosen, so the manager says which. */
+export const defaultRefundTill = (tills: OpenTill[]): string => (tills.length === 1 ? tills[0].id : "");
+/** A cash refund with several tills open cannot be sent until one is chosen. */
+export const refundNeedsTill = (cash: boolean, tills: OpenTill[], chosen: string): boolean => cash && tills.length > 1 && !chosen;
+/** "Ali's till": a till by the cashier who opened it. */
+export const tillLabel = (t: OpenTill): string => (t.cashier_name?.trim() ? `${t.cashier_name.trim()}'s till` : "Open till");

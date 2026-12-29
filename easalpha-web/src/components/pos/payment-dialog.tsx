@@ -6,7 +6,7 @@ import { api } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { billRows, cashSuggestions } from "@/lib/bill";
 import { defaultPaymentMethod, payableTotals, roundsCash } from "@/lib/pos-rules";
-import { lineAmount } from "@/lib/pricing";
+import { lineAmount, lineExtras } from "@/lib/pricing";
 import { chargeAmount, chargeDisplay, deliveryChargeFields, linkedTaxRate, resolveDeliveryCharge, resolveServiceCharge, serviceChargeDefault, serviceChargeFields, taxRateLabel, type ChargeState } from "@/lib/pos-charges";
 import { settingValue, taxEnabled } from "@/lib/pricing";
 import { loyaltyEnabled, type LoyaltySettings } from "@/lib/till-extras";
@@ -392,7 +392,7 @@ export function PaymentDialog({ open, onClose, cart, onPay, busy, onCharges, onT
               <li key={l.key} className="flex justify-between gap-2">
                 <span className="min-w-0">
                   <span className="font-medium">{l.quantity !== 1 ? `${l.quantity} × ` : ""}{l.name}</span>
-                  {l.modifiers.length ? <span className="block text-xs text-fg-secondary">{l.modifiers.map((m) => m.name).join(", ")}</span> : null}
+                  {lineExtras(l).length ? <span className="block text-xs text-fg-secondary">{lineExtras(l).map((m) => m.name).join(", ")}</span> : null}
                   {l.notes ? <span className="block text-xs italic text-fg-secondary">“{l.notes}”</span> : null}
                 </span>
                 <span className="shrink-0 tabular">{formatMoney(lineAmount(l), currency)}</span>
@@ -598,7 +598,7 @@ function SimplePayPage(p: SimplePayPageProps) {
             <tbody>
               {items.map((l) => (
                 <tr key={l.key}>
-                  <td className="border-b border-border/60 px-1 py-2.5 text-[15px] font-semibold">{l.name}{l.modifiers.length ? <span className="block text-xs font-normal text-fg-secondary">{l.modifiers.map((m) => m.name).join(", ")}</span> : null}</td>
+                  <td className="border-b border-border/60 px-1 py-2.5 text-[15px] font-semibold">{l.name}{lineExtras(l).length ? <span className="block text-xs font-normal text-fg-secondary">{lineExtras(l).map((m) => m.name).join(", ")}</span> : null}</td>
                   <td className="border-b border-border/60 px-1 py-2.5 text-center text-[15px] tabular">{l.quantity}</td>
                   <td className="border-b border-border/60 px-1 py-2.5 text-right text-[15px] font-semibold tabular">{formatMoney(lineAmount(l), p.currency)}</td>
                 </tr>

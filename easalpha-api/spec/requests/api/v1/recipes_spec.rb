@@ -64,7 +64,7 @@ RSpec.describe "Recipes and stock deduction", type: :request do
     expect(response).to have_http_status(:ok).or have_http_status(:created)
   end
 
-  it "deducts stock when an order is completed (not when placed), snapshots recipe cost, deducts packaging, and returns stock on a refund" do
+  it "deducts stock when an order is completed (not when placed), snapshots recipe cost, deducts packaging, and returns stock on a refund marked as cancelled before it was made" do
     s = seed_stock!
     api_post "/api/v1/recipes", { product_id: m[:burger].id, name: "Zinger Burger", lines: [ { stock_item_id: s[:chicken].id, unit_id: s[:g].id, quantity: 150 }, { stock_item_id: s[:buns].id, quantity: 1 } ] }, headers: headers
     api_post "/api/v1/packaging_rules", { order_type: "takeaway", stock_item_id: s[:box].id, quantity: 1 }, headers: headers
@@ -87,13 +87,61 @@ RSpec.describe "Recipes and stock deduction", type: :request do
     expect(json[:rows].map { |r| r[:item][:sku] }).to contain_exactly("CHK", "BUN", "BOX")
     expect(json[:total_value_minor]).to eq(15_000 + 5_000 + 1_500)
 
-    api_post "/api/v1/orders/#{order_id}/refunds", { amount_minor: placed[:total_minor], method_code: "cash", reason: "Customer left" }, headers: headers
+    api_post "/api/v1/orders/#{order_id}/refunds", { amount_minor: placed[:total_minor], method_code: "cash", reason: "Punched by mistake", restock: true }, headers: headers
     expect(response).to have_http_status(:created)
+    expect(json[:stock_action]).to eq("returned")
     expect(level(s[:chicken])).to eq(20_000)
     expect(level(s[:buns])).to eq(100)
     expect(level(s[:box])).to eq(100)
     get "/api/v1/stock/deduction_audits?status=reversed", headers: headers
     expect(json[:data].size).to eq(1)
+  end
+
+  # Owner's rule, 30 Dec 2026 (the client's report: refunded prepared food went back to raw material): a refund is
+  # for food that was made, so its stock stays out and its cost stands. Before, every full refund returned the stock.
+  it "keeps the stock of a refunded order out as waste, and returns it only for a full refund marked as cancelled before it was made" do
+    s = seed_stock!
+    api_post "/api/v1/recipes", { product_id: m[:burger].id, name: "Zinger Burger", lines: [ { stock_item_id: s[:buns].id, quantity: 1 } ] }, headers: headers
+    api_post "/api/v1/packaging_rules", { order_type: "takeaway", stock_item_id: s[:box].id, quantity: 1 }, headers: headers
+    sell = lambda do
+      api_post "/api/v1/orders", { order_type: "takeaway", lines: [ { product_id: m[:burger].id, quantity: 2 } ], place: true }, headers: headers
+      expect(response).to have_http_status(:created)
+      json.tap { |o| pay!(o) }
+    end
+
+    cooked = sell.call
+    expect([ level(s[:buns]), level(s[:box]) ]).to eq([ 98, 99 ])
+    api_post "/api/v1/orders/#{cooked[:id]}/refunds", { amount_minor: cooked[:total_minor], method_code: "cash", reason: "Cold food" }, headers: headers
+    expect(response).to have_http_status(:created)
+    expect(json[:stock_action]).to eq("waste")
+    expect(json[:order][:status]).to eq("refunded")
+    expect([ level(s[:buns]), level(s[:box]) ]).to eq([ 98, 99 ]) # the food was made: nothing comes back
+    get "/api/v1/stock/deduction_audits?status=waste", headers: headers
+    expect(json[:data].size).to eq(1)
+    get "/api/v1/stock/deduction_audits?status=reversed", headers: headers
+    expect(json[:data]).to be_empty
+
+    # A part refund moves no stock and says so, whatever the cashier ticked.
+    part = sell.call
+    api_post "/api/v1/orders/#{part[:id]}/refunds", { amount_minor: 100, method_code: "cash", reason: "Small portion", restock: true }, headers: headers
+    expect(response).to have_http_status(:created)
+    expect(json[:stock_action]).to eq("none")
+    expect([ level(s[:buns]), level(s[:box]) ]).to eq([ 96, 98 ])
+
+    # Punched by mistake and already paid: the cashier says so, and the items go back.
+    mistake = sell.call
+    expect([ level(s[:buns]), level(s[:box]) ]).to eq([ 94, 97 ])
+    api_post "/api/v1/orders/#{mistake[:id]}/refunds", { amount_minor: mistake[:total_minor], method_code: "cash", reason: "Wrong order punched", restock: true }, headers: headers
+    expect(response).to have_http_status(:created)
+    expect(json[:stock_action]).to eq("returned")
+    expect([ level(s[:buns]), level(s[:box]) ]).to eq([ 96, 98 ])
+
+    # Return stock on cancellation switched off: nothing comes back, also when the cashier asks.
+    api_patch "/api/v1/inventory_settings", { return_on_cancel: false }, headers: headers
+    off = sell.call
+    api_post "/api/v1/orders/#{off[:id]}/refunds", { amount_minor: off[:total_minor], method_code: "cash", reason: "Wrong order punched", restock: true }, headers: headers
+    expect(json[:stock_action]).to eq("waste")
+    expect([ level(s[:buns]), level(s[:box]) ]).to eq([ 94, 97 ])
   end
 
   it "records waste on a refund when returns are off, re-deducts an edit after completion, and skips when deduction is off" do

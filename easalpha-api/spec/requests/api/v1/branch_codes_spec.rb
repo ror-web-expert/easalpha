@@ -35,12 +35,13 @@ RSpec.describe "Branch codes", type: :request do
 
   it "keeps numbering receipts for a branch with an older odd code" do
     m = build_menu!(biz)
-    within(biz) { Branch.first.update_columns(code: "DHA 2") }
+    # A second branch: the branch code is part of the number only where there are several (30 Dec 2026).
+    within(biz) { Branch.first.update_columns(code: "DHA 2"); Branch.create!(name: "Second", code: "B2") }
     api_post "/api/v1/orders", { order_type: "takeaway", place: true, lines: [ { product_id: m[:chai].id } ] }, headers: headers
     o = json
     api_post "/api/v1/orders/#{o[:id]}/payments", { payments: [ { method_code: "cash", amount_minor: o[:total_minor], tendered_minor: o[:total_minor] } ] }, headers: headers
     number = within(biz) { Order.find(o[:id]).receipt_number }
-    expect(number).to match(/\A\d{6}-DHA 2-\d+\z/)
+    expect(number).to match(/\ADHA 2-\d{6}-\d+\z/)
     get "/api/v1/orders", params: { q: number }, headers: headers
     expect(json[:data].map { |r| r[:id] }).to eq([ o[:id] ])
   end

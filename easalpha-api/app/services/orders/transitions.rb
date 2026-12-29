@@ -380,9 +380,10 @@ module Orders
       order.items.where(status: %w[sent preparing ready]).update_all(status: "served") if order.source == "kiosk"
     end
 
-    # The receipt number: business day, branch code and the day's serial (the barcode on the receipt).
+    # The receipt number (the barcode on the receipt): the order's day number, 281226-6 or MAIN-281226-6 (Order#day_number).
+    # Until 30 Dec 2026 it was year first with the branch in the middle (261228-MAIN-6); those stay as printed.
     def number!(order)
-      order.receipt_number ||= "#{order.business_day&.strftime('%y%m%d')}-#{order.branch.code}-#{order.serial}"
+      order.receipt_number ||= order.day_number
     end
 
     def change!(order, to, actor:, device:, reason: nil)

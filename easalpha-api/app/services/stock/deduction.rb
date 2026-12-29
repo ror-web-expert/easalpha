@@ -97,7 +97,7 @@ module Stock
     # Takes `portions` more of a line: today's recipe, modifiers and the line's consumables for those portions, added to
     # whatever row the line already holds for the same item and section.
     def take!(order, item, portions, have, section_default, actor:, day:, missing:)
-      moves = moves_for_item(item, portions)
+      moves = moves_for_item(item, portions, missing: missing)
       missing << item.name_snapshot if moves.nil?
       wanted = Hash.new(BigDecimal("0"))
       # Consumables belong to a product. 29 Dec 2026 review (recipes-costing-server-4): they were looked up by the
@@ -158,20 +158,25 @@ module Stock
 
     # Ledger moves for `portions` of one order item: [{stock_item, quantity (base), section}], or nil when the product
     # has no recipe.
-    def moves_for_item(item, portions = item.quantity)
+    #
+    # missing: the caller's list of what took no stock. A deal of which only some parts have a recipe adds those
+    # parts to it by name, so the order reads "partial" in Deduction Health instead of "ok" (30 Dec 2026).
+    def moves_for_item(item, portions = item.quantity, missing: nil)
       moves = []
       if item.deal_id
         components = Array(item.deal_components)
         found_any = false
+        without = []
         components.each do |c|
           c = c.with_indifferent_access
           product = Product.find_by(id: c[:product_id]) or next
           recipe = recipe_for(product, c[:variant_id])
-          next unless recipe
+          next without << "#{item.name_snapshot}: #{c[:name].presence || product.name}" unless recipe
           found_any = true
           moves.concat(recipe_moves(recipe, (c[:quantity].presence || 1).to_d * portions))
         end
         return nil unless found_any
+        missing&.concat(without)
       elsif item.product_id
         recipe = recipe_for(item.product, item.variant_id)
         return nil unless recipe

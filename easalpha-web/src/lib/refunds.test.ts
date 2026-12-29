@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bulkCompleteNote, refundOffer } from "./refunds";
+import { bulkCompleteNote, refundCanRestock, refundDoneNote, refundOffer, defaultRefundTill, NO_TILL, refundNeedsTill, tillLabel } from "./refunds";
 
 describe("refundOffer", () => {
   it("offers what a settled order was paid", () => {
@@ -37,5 +37,47 @@ describe("bulkCompleteNote", () => {
     expect(bulkCompleteNote({ skipped_unpaid: 2 })).toBe("2 unpaid left open; they complete through payment.");
     expect(bulkCompleteNote({ skipped_unpaid: 1, skipped_overpaid: 1 })).toBe("1 unpaid left open; they complete through payment. 1 paid above its total left open; refund the excess, then complete.");
     expect(bulkCompleteNote({ skipped_overpaid: 3 })).toBe("3 paid above their total left open; refund the excess, then complete.");
+  });
+});
+
+// Owner's rule, 30 Dec 2026: a refund keeps the stock out as waste; the items go back only for a full refund the
+// cashier marks as cancelled before it was made. The dialogs show that choice only where the server acts on it.
+describe("stock on a refund", () => {
+  it("offers to give the items back only on a full refund of a settled order", () => {
+    const paid = { status: "paid", paid_minor: 99000, total_minor: 99000 };
+    expect(refundCanRestock(paid, 99000)).toBe(true);
+    expect(refundCanRestock(paid, 50000)).toBe(false); // a part refund moves no stock
+    expect(refundCanRestock(paid, 0)).toBe(false);
+    // What is left after a part refund, given back in full, completes the refund.
+    expect(refundCanRestock({ ...paid, settled_refunds_minor: 40000 }, 59000)).toBe(true);
+    // An open order's excess is not a cancelled sale.
+    expect(refundCanRestock({ status: "placed", paid_minor: 99000, total_minor: 46000 }, 53000)).toBe(false);
+  });
+
+  it("says what the server did with the stock", () => {
+    expect(refundDoneNote("returned")).toBe("The items went back to stock.");
+    expect(refundDoneNote("waste")).toBe("The stock stays out as waste.");
+    expect(refundDoneNote("none")).toBeUndefined();
+    expect(refundDoneNote(undefined)).toBeUndefined();
+  });
+});
+
+// 30 Dec 2026: a cash refund names the till it leaves.
+describe("the till a cash refund leaves", () => {
+  const ali = { id: "s1", cashier_name: "Ali" };
+  const sara = { id: "s2", cashier_name: " Sara " };
+  it("chooses the only open till and asks when several are open", () => {
+    expect(defaultRefundTill([])).toBe("");
+    expect(defaultRefundTill([ali])).toBe("s1");
+    expect(defaultRefundTill([ali, sara])).toBe("");
+    expect(refundNeedsTill(true, [ali, sara], "")).toBe(true);
+    expect(refundNeedsTill(true, [ali, sara], "s2")).toBe(false);
+    expect(refundNeedsTill(true, [ali, sara], NO_TILL)).toBe(false);
+    expect(refundNeedsTill(true, [ali], "")).toBe(false);
+    expect(refundNeedsTill(false, [ali, sara], "")).toBe(false);
+  });
+  it("names a till by its cashier", () => {
+    expect(tillLabel(sara)).toBe("Sara's till");
+    expect(tillLabel({ id: "s3", cashier_name: null })).toBe("Open till");
   });
 });

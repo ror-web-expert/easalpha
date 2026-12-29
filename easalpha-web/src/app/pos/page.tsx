@@ -8,10 +8,11 @@ import { useDeviceStore, usePosCan } from "@/store/device";
 import { ApiError, errorMessage } from "@/lib/api";
 import type { Deal, DiningTable, Order, PaymentInput, Product, QuickAddItem, Receipt, Variant } from "@/lib/types";
 import type { BarcodeMatch } from "@/lib/barcode";
-import { attachDiscounts, displaySettings, menuPriced, priceFor, productDiscountFields, repriceLines, sameServerItem, taxFor, withLabel, withTaxChoice, type CartLine } from "@/lib/pricing";
+import { attachDiscounts, displaySettings, menuPriced, priceFor, productDiscountFields, repriceLines, sameServerItem, taxFor, withLabel, withTaxChoice, type CartLine, lineExtras } from "@/lib/pricing";
 import { holdOrder, payOrder, payStep, saveOrder, loadOrderForEdit, completeUnpaid, applyTaxChoice, applyServerDiscount, syncForPayment, TotalChangedError, regularPricing, fetchFullOrder, resumeOrder } from "@/lib/pos-actions";
 import type { LocalOrder } from "@/lib/db";
 import { businessDayFor } from "@/lib/business-day";
+import { dealChoicesFromParts } from "@/lib/deal-choices";
 import { ageThresholds } from "@/lib/order-views";
 import { useOrdersFeed, useSelectedOrder } from "@/lib/orders-feed";
 import { OrdersList, orderName } from "@/components/pos/orders-list";
@@ -303,7 +304,7 @@ function SellScreen() {
     const lines: CartLine[] = (o.items ?? []).filter((i) => i.status !== "cancelled").map((i) => {
       const p = catalog?.products.find((x) => x.id === i.product_id) ?? null;
       const tax = taxFor(p, catalog);
-      return { key: crypto.randomUUID(), product_id: i.product_id ?? undefined, variant_id: i.variant_id, deal_id: i.deal_id ?? undefined, name: i.name, unit_price_minor: p ? (i.variant_id ? p.variants?.find((v) => v.id === i.variant_id)?.price_minor ?? p.base_price_minor : p.base_price_minor) : i.unit_price_minor, quantity: Number(i.quantity), notes: i.notes, modifiers: (i.modifiers ?? []).filter((m) => m.modifier_id).map((m) => ({ modifier_id: m.modifier_id!, name: m.name, price_minor: m.price_minor, quantity: Number(m.quantity) })), tax_rate: tax.rate, tax_inclusive: tax.inclusive, open_item: i.open_item ? { name: i.name, price_minor: i.unit_price_minor } : undefined, ...productDiscountFields(p) };
+      return { key: crypto.randomUUID(), product_id: i.product_id ?? undefined, variant_id: i.variant_id, deal_id: i.deal_id ?? undefined, deal_choices: i.deal_id ? dealChoicesFromParts(i.deal_components) : undefined, name: i.name, unit_price_minor: p ? (i.variant_id ? p.variants?.find((v) => v.id === i.variant_id)?.price_minor ?? p.base_price_minor : p.base_price_minor) : i.unit_price_minor, quantity: Number(i.quantity), notes: i.notes, modifiers: (i.modifiers ?? []).filter((m) => m.modifier_id).map((m) => ({ modifier_id: m.modifier_id!, name: m.name, price_minor: m.price_minor, quantity: Number(m.quantity) })), tax_rate: tax.rate, tax_inclusive: tax.inclusive, open_item: i.open_item ? { name: i.name, price_minor: i.unit_price_minor } : undefined, ...productDiscountFields(p) };
     });
     patch({ lines: repriceLines(lines, cart.order_type, catalog, catalog?.branch?.id).map((l) => withTaxChoice(l, cart, catalog)), order_type: o.order_type });
     toast.success("Last order repeated");
@@ -504,7 +505,7 @@ function SellScreen() {
   /** Everything the confirmation page's "Print slip again" needs: the whole order as slip items. */
   const wholeSlip = (label: string | null): { o: SlipOrder; items: SlipItem[] } => ({
     o: { label, order_type: cart.order_type, table_code: cart.table_code, waiter_name: cart.waiter_name, guest_name: cart.guest_name || null, customer_name: cart.customer?.name ?? null, cashier_name: session?.user?.name ?? null },
-    items: cart.lines.filter((l) => l.status !== "cancelled").map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: l.modifiers })),
+    items: cart.lines.filter((l) => l.status !== "cancelled").map((l) => ({ quantity: l.quantity, name: l.name, notes: l.notes, modifiers: lineExtras(l) })),
   });
   /**
    * The next kitchen slip of the order on the till (lib/order-slip): each line never sent, the extra on a sent line whose

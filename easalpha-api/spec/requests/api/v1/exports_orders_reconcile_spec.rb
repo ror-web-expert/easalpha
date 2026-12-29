@@ -50,7 +50,9 @@ RSpec.describe "Orders, payments and order items exports", type: :request do
     expect(tipped).to include(tip_minor: 2_000, total_minor: 11_280)
 
     rows = export("orders")
-    expect(rows.headers).to eq(%w[business_day serial type source status payment_status customer table subtotal discount service_charge tax tax_in_prices delivery_charge tip rounding total paid refunded staff_meal placed_at paid_at voided_reason])
+    expect(rows.headers).to eq(%w[business_day serial type source status payment_status customer table subtotal discount service_charge tax tax_in_prices delivery_charge tip rounding total paid refunded staff_meal placed_at paid_at voided_reason number])
+    # The last column is the order's day number (30 Dec 2026): day-month-year and the day's serial.
+    expect(rows.map { |r| r["number"] }).to all(match(/\A\d{6}-\d+\z/))
     row = rows.find { |r| r["type"] == "delivery" }
     expect(row.to_h).to include("subtotal" => "500.0", "tax" => "80.0", "delivery_charge" => "150.0", "tip" => "0.0", "rounding" => "0.0", "total" => "730.0", "refunded" => "0.0")
     expect(rows.find { |r| r["serial"] == tipped[:serial].to_s }.to_h).to include("tip" => "20.0", "total" => "112.8")

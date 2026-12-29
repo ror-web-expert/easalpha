@@ -67,10 +67,12 @@ RSpec.describe Finance::ProfitLoss, type: :request do
                            service_charge_minor: 0, delivery_charge_minor: 0, tips_minor: 5_000, rounding_minor: 0, refunds_minor: 53_621)
       expect(r[:gross_sales_minor] - r[:discounts_minor] + r[:service_charge_minor] + r[:delivery_charge_minor] + r[:rounding_minor] - r[:refunds_minor]).to eq(r[:net_sales_minor])
       expect(r[:net_sales_minor] + r[:tax_collected_minor] + r[:tips_minor]).to eq(r[:revenue_minor])
-      # Three buns went out with a sale (the paid, the part-refunded and the staff meal); the refunded one came back.
-      expect(pl).to include(cost_of_goods_minor: 6_000, gross_profit_minor: 75_379, net_profit_minor: 75_379)
-      expect(Reports::Stock.valuation_cogs(branch: branch, from: day, to: day)).to include(revenue_minor: 81_379, cogs_minor: 6_000)
-      expect(Reports::Branches.compare(from: day, to: day)[:rows].first).to include(revenue_minor: 99_400, cost_of_goods_minor: 6_000, gross_profit_minor: 75_379)
+      # Four buns went out with a sale (the paid, the part-refunded, the staff meal and the fully refunded one): a
+      # refund is for food that was made, so its bun stays out and its cost stands (owner's rule, 30 Dec 2026). Until
+      # then the refunded burger's bun came back and the cost was 6,000.
+      expect(pl).to include(cost_of_goods_minor: 8_000, gross_profit_minor: 73_379, net_profit_minor: 73_379)
+      expect(Reports::Stock.valuation_cogs(branch: branch, from: day, to: day)).to include(revenue_minor: 81_379, cogs_minor: 8_000)
+      expect(Reports::Branches.compare(from: day, to: day)[:rows].first).to include(revenue_minor: 99_400, cost_of_goods_minor: 8_000, gross_profit_minor: 73_379)
       expect(Finance::Statements.balance_sheet(as_of: day)[:current_earnings_minor]).to eq(pl[:net_profit_minor])
     end
   end

@@ -434,13 +434,28 @@ module Orders
       end.compact
       # A choice must be one the deal offers (a deal item in a choice group); the deal, not the client, sets its quantity.
       options = deal.deal_items.select(&:choice_group)
+      picked = Hash.new(0)
       Array(line[:deal_choices]).each do |c|
         c = c.to_h.with_indifferent_access
         option = options.find { |di| di.product_id == c[:product_id] && (c[:variant_id].blank? || di.variant_id.nil? || di.variant_id == c[:variant_id]) }
         raise Api::Errors::Unprocessable.new("deal.choice_invalid", "#{deal.name} does not offer that choice") unless option
         product = option.product
         qty = option.quantity.to_d.positive? ? option.quantity : (c[:quantity].presence || 1).to_d
-        components << { product_id: product.id, variant_id: c[:variant_id].presence || option.variant_id, quantity: qty, name: product.name, station_id: product.station_id || product.category.station_id }
+        picked[option.choice_group] += 1
+        # choice_group on the part says it was chosen: the screens read the customer's choice back from it.
+        components << { product_id: product.id, variant_id: c[:variant_id].presence || option.variant_id, quantity: qty, name: product.name, station_id: product.station_id || product.category.station_id,
+                        choice_group: option.choice_group }
+      end
+      # One choice for every group, no more (30 Dec 2026, the client's report: wrong ingredient deductions in deals
+      # with optional products). No screen asked which option the customer took, so a deal line carried its fixed
+      # items only: the drink that was chosen never left stock and never reached the kitchen. A sale replayed from a
+      # till that was offline (till_prices) is taken as it was rung up: it happened, and may predate the picker.
+      unless till_prices
+        options.map(&:choice_group).uniq.each do |group|
+          next if picked[group] == 1
+          raise Api::Errors::Unprocessable.new(picked[group].zero? ? "deal.choice_missing" : "deal.choice_invalid",
+                                               picked[group].zero? ? "#{deal.name}: choose one #{group}" : "#{deal.name}: choose only one #{group}", details: { deal_id: deal.id, choice_group: group })
+        end
       end
       tax = tax_for(deal.tax_rate)
       OrderItem.new(order: order, deal: deal, name_snapshot: deal.name, unit_price_minor: deal.price_minor, quantity: (line[:quantity].presence || 1).to_d,

@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import type { Catalog, Deal, Product, Variant } from "@/lib/types";
 import { priceFor, productDiscountFields, taxFor, type CartLine, type CartModifier } from "@/lib/pricing";
+import { chooseDealOption, dealChoiceGroups, dealIncludes, missingDealGroup, sameOption, validDealChoices, type DealChoice } from "@/lib/deal-choices";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { Button, Field, Input, Sheet } from "@/components/ui";
@@ -26,6 +27,10 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
   const [qty, setQty] = useState(1);
   const [notes, setNotes] = useState("");
   const [picked, setPicked] = useState<Record<string, number>>({});
+  // A deal's options (lib/deal-choices): one choice per group, none chosen for the cashier. The chosen item is what
+  // leaves stock and reaches the kitchen, so the line cannot be added until every group has its choice.
+  const [choices, setChoices] = useState<DealChoice[]>([]);
+  const dealGroups = useMemo(() => dealChoiceGroups(deal, catalog.products), [deal, catalog.products]);
   // What the cashier changed of a line being edited. An edit of its quantity or notes alone keeps its size and extras as
   // the order has them, even one since taken off the menu: rebuilt from the menu, the line became another item, and
   // the server cancelled it and sent it to the kitchen again (review of 22 Dec 2026).
@@ -53,17 +58,21 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
     const p: Record<string, number> = {};
     editing?.modifiers.forEach((m) => { p[m.modifier_id] = m.quantity; });
     setPicked(p);
+    setChoices(validDealChoices(dealChoiceGroups(deal, catalog.products), editing?.deal_choices));
     setSizeTouched(false);
     setExtrasTouched(false);
     // Only a page a scan opened waits out the scanner's late Enter: a cashier's quick second Enter adds as before.
     opened.current = openedByScan ? performance.now() : -Infinity;
     typed.current = { at: -Infinity, run: 0 };
-  }, [open, product, editing, initialVariantId, initialQuantity, openedByScan]);
+  }, [open, product, deal, catalog.products, editing, initialVariantId, initialQuantity, openedByScan]);
   const currency = catalog.business.currency;
   const unit = product ? priceFor(product, orderType, variant, catalog.branch?.id) : deal?.price_minor ?? 0;
   const mods: CartModifier[] = groups.flatMap((g) => g.modifiers.filter((m) => m.active && picked[m.id]).map((m) => ({ modifier_id: m.id, name: m.name, price_minor: m.price_minor, quantity: picked[m.id] })));
   const modsTotal = mods.reduce((s, m) => s + m.price_minor * m.quantity, 0);
   const invalid = groups.find((g) => { const n = g.modifiers.filter((m) => picked[m.id]).reduce((s, m) => s + picked[m.id], 0); return (g.required && n < Math.max(1, g.min_select)) || n < g.min_select || (g.max_select && n > g.max_select); });
+  const missing = deal ? missingDealGroup(dealGroups, choices) : null;
+  const blocked = !!invalid || !!missing;
+  const included = dealIncludes(deal, catalog.products);
   const toggle = (gid: string, mid: string) => {
     const g = groups.find((x) => x.id === gid)!;
     const next = { ...picked };
@@ -86,7 +95,7 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
       onAdd({ id: editing?.id, product_id: product.id, ...sized, quantity: qty, notes: notes || null, modifiers: editing && !extrasTouched ? editing.modifiers : mods, tax_rate: tax.rate, tax_inclusive: tax.inclusive, station_id: product.station_id, price_override_minor: editing?.price_override_minor ?? null, sent: editing?.sent, ...productDiscountFields(product) });
     } else if (deal) {
       const tax = taxFor(null, catalog);
-      onAdd({ id: editing?.id, deal_id: deal.id, name: deal.name, unit_price_minor: deal.price_minor, quantity: qty, notes: notes || null, modifiers: [], tax_rate: tax.rate, tax_inclusive: tax.inclusive });
+      onAdd({ id: editing?.id, deal_id: deal.id, name: deal.name, unit_price_minor: deal.price_minor, quantity: qty, notes: notes || null, modifiers: [], tax_rate: tax.rate, tax_inclusive: tax.inclusive, ...(choices.length ? { deal_choices: validDealChoices(dealGroups, choices) } : {}) });
     }
     onClose();
   };
@@ -125,7 +134,7 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
         const i = Math.max(0, vs.findIndex((v) => v.id === variant?.id));
         pickVariant(vs[(i + (e.key === "ArrowRight" ? 1 : vs.length - 1)) % vs.length]);
       }
-      if (e.key === "Enter" && !invalid) { e.preventDefault(); add(); }
+      if (e.key === "Enter" && !blocked) { e.preventDefault(); add(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -186,7 +195,27 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
                 </div>
               </section>
             ))}
-            {deal?.items?.length ? <p className="text-sm text-fg-secondary">Includes {deal.items.map((i) => `${i.quantity}× ${catalog.products.find((pp) => pp.id === i.product_id)?.name ?? "item"}`).join(", ")}</p> : null}
+            {dealGroups.map((g) => (
+              <section key={g.name} className="flex flex-col gap-3" data-testid="deal-choice-group">
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-lg font-bold">{g.name}</h2>
+                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-800">Choose one</span>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  {g.options.map((o) => {
+                    const on = choices.some((c) => c.group === g.name && sameOption(c, o));
+                    return (
+                      <button key={`${o.product_id}-${o.variant_id ?? ""}`} type="button" aria-pressed={on} onClick={() => setChoices((c) => chooseDealOption(c, g, o))}
+                        className={cn("flex min-h-[64px] max-w-[280px] flex-[1_1_180px] items-center rounded-2xl border-2 px-4 py-3 text-left text-lg font-bold transition",
+                          on ? "border-cta bg-orange-100/70" : "border-border bg-high hover:border-cta/50")}>
+                        {o.quantity > 1 ? `${o.quantity}× ` : ""}{o.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
+            {included ? <p className="text-sm text-fg-secondary">Includes {included}</p> : null}
             <section className="flex flex-col gap-2">
               <label htmlFor="kitchen-note" className="text-sm font-semibold">Note for the kitchen</label>
               <input id="kitchen-note" type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Extra spicy, no onions"
@@ -203,11 +232,12 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
                 <div className="text-[26px] font-bold tabular">{formatMoney((unit + modsTotal) * qty, currency)}</div>
               </div>
             </div>
-            <button type="button" onClick={add} disabled={!!invalid}
+            <button type="button" onClick={add} disabled={blocked}
               className="min-h-14 rounded-2xl bg-cta text-[17px] font-bold text-white transition hover:brightness-110 disabled:opacity-50">
               {editing ? "Update" : "Add to order"} · {formatMoney((unit + modsTotal) * qty, currency)}
             </button>
             {invalid ? <p className="text-center text-sm text-danger">{invalid.name}: pick {Math.max(1, invalid.min_select)} to continue.</p> : null}
+            {!invalid && missing ? <p className="text-center text-sm text-danger">{missing.name}: choose one to continue.</p> : null}
           </main>
           <aside aria-label="Cart" className="flex max-w-[380px] flex-[1_1_300px] flex-col gap-3 rounded-[20px] border border-border bg-high p-4">
             <div className="flex items-center gap-2">
@@ -241,7 +271,7 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
           <span className="w-10 text-center text-lg font-semibold tabular">{qty}</span>
           <button className="grid h-12 w-12 place-items-center" onClick={() => setQty((q) => q + 1)} aria-label="More"><Plus className="h-5 w-5" /></button>
         </div>
-        <Button size="xl" className="flex-1" onClick={add} disabled={!!invalid}>{editing ? "Update" : "Add"} · {formatMoney((unit + modsTotal) * qty, currency)}</Button>
+        <Button size="xl" className="flex-1" onClick={add} disabled={blocked}>{editing ? "Update" : "Add"} · {formatMoney((unit + modsTotal) * qty, currency)}</Button>
       </div>}>
       <div className="space-y-5">
         {product?.variants?.length ? (
@@ -256,7 +286,13 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
             <div className="flex flex-wrap gap-2">{g.modifiers.filter((m) => m.active).map((m) => <Chip key={m.id} active={!!picked[m.id]} onClick={() => toggle(g.id, m.id)}>{m.name}{m.price_minor ? <span className="text-fg-secondary"> +{formatMoney(m.price_minor, currency)}</span> : null}</Chip>)}</div>
           </div>
         ))}
-        {deal?.items?.length ? <p className="text-sm text-fg-secondary">Includes {deal.items.map((i) => `${i.quantity}× ${catalog.products.find((p) => p.id === i.product_id)?.name ?? "item"}`).join(", ")}</p> : null}
+        {dealGroups.map((g) => (
+          <div key={g.name} data-testid="deal-choice-group">
+            <div className="mb-2 text-sm font-semibold">{g.name} <span className={cn("font-normal", missing?.name === g.name ? "text-danger" : "text-fg-muted")}>choose one</span></div>
+            <div className="flex flex-wrap gap-2">{g.options.map((o) => <Chip key={`${o.product_id}-${o.variant_id ?? ""}`} active={choices.some((c) => c.group === g.name && sameOption(c, o))} onClick={() => setChoices((c) => chooseDealOption(c, g, o))}>{o.quantity > 1 ? `${o.quantity}× ` : ""}{o.name}</Chip>)}</div>
+          </div>
+        ))}
+        {included ? <p className="text-sm text-fg-secondary">Includes {included}</p> : null}
         <Field label="Notes for the kitchen"><Input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="No onions, extra spicy…" className="h-12 text-base" /></Field>
       </div>
     </Sheet>
@@ -264,5 +300,5 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
 }
 
 function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return <button onClick={onClick} className={cn("min-h-12 rounded-lg border px-4 text-base font-medium", active ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>{children}</button>;
+  return <button type="button" aria-pressed={active} onClick={onClick} className={cn("min-h-12 rounded-lg border px-4 text-base font-medium", active ? "border-primary bg-primary-soft" : "bg-card hover:bg-muted")}>{children}</button>;
 }

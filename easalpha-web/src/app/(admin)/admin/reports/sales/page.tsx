@@ -12,6 +12,7 @@ import { ReportShell, useArfa } from "@/components/admin/report-shell";
 import { hourLabel, quantityText } from "@/components/admin/report-helpers";
 import { Badge, Card, CardBody, CardHeader, CardTitle, EmptyRow, Select, SummaryCard, Table, TBody, TD, TH, THead, TR, orderTypeVariant, paymentStatusVariant } from "@/components/ui";
 import { BarsChart, Breakdown, DonutChart, TrendChart } from "@/components/charts/charts";
+import { MethodRefunds } from "@/components/method-refunds";
 
 const ORDER_TYPES = ["dine_in", "takeaway", "delivery"];
 const SOURCES = ["till", "qr", "online", "app", "phone", "foodpanda", "kiosk"];
@@ -70,7 +71,7 @@ export default function SalesReportPage() {
         <Card><CardHeader><CardTitle>Daily Sales Trend</CardTitle></CardHeader><CardBody><TrendChart data={days} x="day" series={[{ key: "revenue", label: "Revenue", money: true }]} money empty="No sales in this period" /></CardBody></Card>
         <Card><CardHeader><CardTitle>Hourly Sales Distribution</CardTitle></CardHeader><CardBody><BarsChart data={hours} x="hour" series={[{ key: "revenue", label: "Revenue", money: true }]} money empty="No sales in this period" /></CardBody></Card>
         <Card><CardHeader><CardTitle>Orders by Type</CardTitle></CardHeader><CardBody><DonutChart data={s?.by_type} labelFor={titleCase} empty="No orders in this period" /></CardBody></Card>
-        <Card><CardHeader><CardTitle>Payment Methods</CardTitle></CardHeader><CardBody><Breakdown data={s?.by_payment_method} labelFor={titleCase} /></CardBody></Card>
+        <Card><CardHeader><CardTitle>Payment Methods</CardTitle></CardHeader><CardBody><Breakdown data={s?.by_payment_method} labelFor={titleCase} /><MethodRefunds collected={s?.by_payment_method} refunds={s?.refunds_by_payment_method} /></CardBody></Card>
       </div>
       <div className="mb-4 grid gap-4 xl:grid-cols-3">
         <SoldTable title="Top Selling Products" label="Product" rows={s?.top ?? []} ranked />

@@ -17,6 +17,8 @@ module Shifts
       inclusive_tax = OrderItem.where(order_id: charged.select(:id), tax_inclusive_snapshot: true).where.not(status: "cancelled").sum(:line_tax_minor)
       tax = charged.sum(:tax_minor)
       methods = payments.group(:method_code).sum(:amount_minor)
+      # What went back through each method in the shift: the report lists it beside what the method took.
+      refunded = refunds.by_method_code
       {
         shift_id: shift.id, business_day: shift.business_day, opened_at: shift.opened_at, closed_at: shift.closed_at || Time.current,
         cashier: Membership.unscoped.find_by(id: shift.cashier_membership_id)&.user&.name,
@@ -26,9 +28,9 @@ module Shifts
         sales: { gross_minor: charged.sum(:subtotal_minor), discount_minor: charged.sum(:discount_minor), service_charge_minor: charged.sum(:service_charge_minor),
                  delivery_minor: charged.sum(:delivery_charge_minor), tax_minor: tax, tax_exclusive_minor: tax - inclusive_tax, tax_inclusive_minor: inclusive_tax,
                  rounding_minor: charged.sum(:rounding_minor), tips_minor: charged.sum(:tip_minor), net_minor: charged.sum(:total_minor) },
-        by_payment_method: methods,
+        by_payment_method: methods, refunds_by_payment_method: refunded,
         # The names the report prints for the codes above ("Bank transfer" for Bank).
-        payment_method_names: PaymentMethod.unscoped.where(business_id: shift.business_id, code: methods.keys).pluck(:code, :name).to_h,
+        payment_method_names: PaymentMethod.unscoped.where(business_id: shift.business_id, code: methods.keys | refunded.keys).pluck(:code, :name).to_h,
         by_order_type: charged.group(:order_type).sum(:total_minor),
         refunds: { count: refunds.count, amount_minor: refunds.sum(:amount_minor) },
         voids: { count: Void.where(order_id: orders.select(:id)).count, amount_minor: Void.where(order_id: orders.select(:id)).sum(:amount_minor) },

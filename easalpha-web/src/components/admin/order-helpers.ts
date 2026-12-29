@@ -48,9 +48,9 @@ export function specPaymentVariant(status: SpecPaymentStatus | string | null | u
 
 export const isSpecOpen = (status: SpecStatus | string | null | undefined) => ["pending", "preparing", "ready", "dispatched"].includes(String(status));
 
-/** The order code the SPEC shows beside the serial: receipt number, else the till serial. */
-export function orderCode(o: Pick<OrderSummary, "receipt_number" | "till_serial">): string {
-  return o.receipt_number || o.till_serial || "";
+/** The order code beside the serial: the number with its day (281226-6; a paid order's receipt number), else the till serial. */
+export function orderCode(o: Pick<OrderSummary, "receipt_number" | "till_serial" | "day_number">): string {
+  return o.receipt_number || o.day_number || o.till_serial || "";
 }
 
 /** "cash:50000,card:20000" → "Cash Rs 500, Card Rs 200". */

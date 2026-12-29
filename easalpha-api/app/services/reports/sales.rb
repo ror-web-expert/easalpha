@@ -25,7 +25,7 @@ module Reports
         tax_minor: t[:tax_minor], service_charge_minor: t[:parts][:service_charge], tips_minor: t[:tips_minor], refunds_minor: t[:refunds_minor],
         average_order_minor: count.zero? ? 0 : revenue_minor / count, voided: all.where(status: "voided").count, voided_minor: all.where(status: "voided").sum(:total_minor),
         staff_meals: all.where(is_staff_meal: true).count, open: all.open.count, open_minor: all.open.sum(:total_minor),
-        by_payment_method: payments.group(:method_code).sum(:amount_minor), by_order_type: revenue.grouped(:order_type).transform_values { |r| r[:revenue_minor] },
+        by_payment_method: payments.group(:method_code).sum(:amount_minor), refunds_by_payment_method: Refund.where(branch_id: branch.id, business_day: from..to).by_method_code, by_order_type: revenue.grouped(:order_type).transform_values { |r| r[:revenue_minor] },
         by_source: revenue.grouped(:source).transform_values { |r| r[:revenue_minor] }, customers: paid.where.not(customer_id: nil).distinct.count(:customer_id) }
     end
 

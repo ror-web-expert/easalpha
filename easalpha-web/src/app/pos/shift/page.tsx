@@ -22,6 +22,7 @@ import { ZReportView } from "@/components/z-report";
 import { useApproval } from "@/components/approval";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyState, Field, Input, MoneyInput, Select, Stat, Textarea } from "@/components/ui";
 import { toast } from "@/store/toast";
+import { MethodRefunds } from "@/components/method-refunds";
 
 const DENOMS = [5000, 1000, 500, 100, 50, 20, 10, 5, 2, 1];
 const MOVE_BUTTONS: { kind: DrawerMoveKind; icon: React.ComponentType<{ className?: string }> }[] = [
@@ -228,6 +229,7 @@ function MyTillCard({ t, currency }: { t: MyTill; currency: string | undefined }
           <div><div className="text-xs text-fg-secondary">Unsettled shifts</div><div className={`mt-1 text-2xl font-semibold tabular ${t.unsettled_shifts ? "text-warning" : ""}`}>{t.unsettled_shifts}</div><div className="text-xs text-fg-muted">Closed, waiting for Day-End</div></div>
         </div>
         {methods.length ? <div className="mt-3 flex flex-wrap gap-1">{methods.map((m) => <Badge key={m.code} variant="outline">{m.label} {formatMoney(m.minor, currency)}</Badge>)}</div> : null}
+        <MethodRefunds collected={t.by_method} refunds={t.refunds_by_method} currency={currency} />
         <p className="mt-3 text-xs text-fg-muted">
           {t.last_settlement ? `Last Day-End Settlement: ${formatDate(t.last_settlement.business_day)}, ${t.last_settlement.shifts_count} shift(s), ${formatMoney(t.last_settlement.amount_minor, currency)} cleared.` : "No Day-End Settlement yet."}
           {" "}Orders taken and money collected are different measures and do not reconcile.

@@ -84,7 +84,7 @@ RSpec.describe "Paid orders in the kitchen, and the receipt of a completed staff
     api_post "/api/v1/orders/#{o[:id]}/complete", {}, headers: headers
     expect(response).to have_http_status(:ok), response.body
     branch_code = within(biz) { Branch.first.code }
-    expect(json).to include(status: "closed", payment_status: "paid", receipt_number: "#{today_for(biz).strftime('%y%m%d')}-#{branch_code}-#{o[:serial]}")
+    expect(json).to include(status: "closed", payment_status: "paid", receipt_number: "#{today_for(biz).strftime('%d%m%y')}-#{o[:serial]}")
     expect(json[:paid_at]).to be_present
     get "/api/v1/orders/#{o[:id]}/receipt", headers: headers
     expect(json).to include(receipt_number: be_present)

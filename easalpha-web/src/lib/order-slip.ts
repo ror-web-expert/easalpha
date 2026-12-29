@@ -1,6 +1,7 @@
 // What the kitchen has of an order and what its next slip prints (review 3.0-3.4, 22 Dec 2026). Pure: the till page,
 // the confirmation page and pos-actions share one rule, and the tests check it without a page.
-import type { CartLine } from "@/lib/pricing";
+import { lineExtras, type CartLine } from "@/lib/pricing";
+import { dealChoicesKey } from "@/lib/deal-choices";
 import type { SlipItem } from "@/lib/print";
 
 export interface SlipState {
@@ -101,7 +102,7 @@ export function sentQuantity(l: CartLine): number {
  */
 export function kindOf(l: CartLine): string {
   const extras = (l.modifiers ?? []).map((m) => `${m.modifier_id || m.name}x${m.quantity}`).sort();
-  return JSON.stringify([l.product_id ?? null, l.variant_id ?? null, l.deal_id ?? null, l.open_item ? l.name : null, l.notes || null, extras]);
+  return JSON.stringify([l.product_id ?? null, l.variant_id ?? null, l.deal_id ?? null, l.open_item ? l.name : null, l.notes || null, extras, ...(l.deal_choices?.length ? [dealChoicesKey(l.deal_choices)] : [])]);
 }
 
 /**
@@ -146,7 +147,7 @@ function paperOf(l: CartLine, live: CartLine[], n: Noted | null): Replaced | nul
 }
 
 const slipItem = (l: CartLine, quantity: number, instead: string[]): SlipItem =>
-  ({ quantity, name: l.name, notes: l.notes, modifiers: l.modifiers, ...(instead.length ? { instead } : {}) });
+  ({ quantity, name: l.name, notes: l.notes, modifiers: lineExtras(l), ...(instead.length ? { instead } : {}) });
 
 /** "1 Pizza (Small)" for each kind of replaced line, their quantities together. */
 function insteadText(rs: Replaced[]): string[] {

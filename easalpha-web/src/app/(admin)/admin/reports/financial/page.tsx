@@ -9,13 +9,13 @@ import { formatDate } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 import { Cards, type DateRange, useBusinessToday } from "@/components/admin/page";
 import { ReportShell, StatementLine, useArfa } from "@/components/admin/report-shell";
-import { marginTone, revenueLines, taxAndTips } from "@/components/admin/report-helpers";
+import { financialPnlRows, marginTone, revenueLines, taxAndTips } from "@/components/admin/report-helpers";
 import { Badge, Card, CardBody, CardHeader, CardTitle, EmptyRow, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { Breakdown, DonutChart, TrendChart } from "@/components/charts/charts";
+import { MethodRefunds } from "@/components/method-refunds";
 
 const AGING_LABELS: Record<string, string> = { current: "Current", "31_60": "31-60 days", "61_90": "61-90 days", "90_plus": "90+ days", over_90: "90+ days" };
 const pct = (v: number | null) => (v === null ? "-" : formatPercent(v));
-const withPct = (label: string, v: number | null) => (v === null ? label : `${label} (${formatPercent(v)})`);
 
 export default function FinancialReportPage() {
   const today = useBusinessToday();
@@ -27,10 +27,8 @@ export default function FinancialReportPage() {
   const revenue = p ? revenueLines(p.revenue) : [];
   const beside = p ? taxAndTips(p.revenue) : [];
   const nb = p?.not_booked;
-  const pnl = a ? [
-    ["Total Sales", a.pnl.sales_minor], ["Less sales tax", -a.pnl.tax_minor], ["Revenue (net)", a.pnl.net_minor], ["COGS", -a.pnl.cogs_minor], ["Wastage", -a.pnl.waste_minor],
-    [withPct("Gross Profit", a.pnl.gross_margin_percent), a.pnl.gross_profit_minor], ["General Expenses", -a.pnl.expenses_minor], ["Total Operating Expenses", -a.pnl.operating_minor], [withPct("Net Profit", a.cards.net_margin_percent), a.pnl.net_profit_minor],
-  ] as [string, number][] : [];
+  // The same lines, in the same order, as the books' Profit and Loss below (report-helpers.financialPnlRows).
+  const pnl = a ? financialPnlRows(a.pnl, a.cards.net_margin_percent) : [];
   const trend = (a?.daily ?? []).map((r) => ({ day: formatDate(r.date).slice(0, 6), revenue: r.revenue_minor, expenses: r.expenses_minor, profit: r.profit_minor }));
   const refresh = () => { f.refetch(); q.refetch(); };
   return (
@@ -39,7 +37,7 @@ export default function FinancialReportPage() {
       exportData={{
         name: "financial",
         columns: [{ header: "Line", key: "line" }, { header: "Amount", key: "amount", align: "right" }],
-        rows: pnl.map(([line, minor]) => ({ line, amount: formatMoney(minor) })),
+        rows: pnl.map((r) => ({ line: r.label, amount: formatMoney(r.minor) })),
         footer: a ? [`Sales ${formatMoney(a.cards.sales_minor)}  |  Expenses ${formatMoney(a.cards.expenses_minor)}  |  COGS ${formatMoney(a.cards.cogs_minor)}  |  Net profit ${formatMoney(a.cards.net_profit_minor)} (${pct(a.cards.net_margin_percent)})`] : undefined,
         sections: a ? [
           { title: "Customer Receivables (Khata)", columns: [{ header: "CUSTOMER", key: "customer" }, { header: "KHATA #", key: "khata" }, { header: "OWED NOW", key: "owed", align: "right" }, { header: "OVER 30 DAYS", key: "o30", align: "right" }, { header: "OVER 90 DAYS", key: "o90", align: "right" }],
@@ -61,12 +59,12 @@ export default function FinancialReportPage() {
           <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <Card>
               <CardHeader><CardTitle>Profit & Loss Statement</CardTitle><span className="text-sm text-fg-secondary">{formatDate(a.from)} – {formatDate(a.to)}</span></CardHeader>
-              <CardBody>{pnl.map(([line, minor], i) => <StatementLine key={line} label={line} value={formatMoney(minor)} strong={[2, 5, 8].includes(i)} indent={[1, 3, 4, 6].includes(i)} tone={i === 8 ? (minor < 0 ? "danger" : "success") : undefined} />)}</CardBody>
+              <CardBody>{pnl.map((r) => <StatementLine key={r.label} label={r.label} value={formatMoney(r.minor)} strong={r.strong} indent={r.indent} tone={r.result ? (r.minor < 0 ? "danger" : "success") : undefined} />)}</CardBody>
             </Card>
             <div className="grid gap-4 sm:grid-cols-2">
               <Card className="sm:col-span-2"><CardHeader><CardTitle>Daily Profit/Loss Trend</CardTitle></CardHeader><CardBody><TrendChart data={trend} x="day" series={[{ key: "revenue", label: "Revenue", money: true }, { key: "expenses", label: "Expenses", money: true }, { key: "profit", label: "Profit", money: true }]} money empty="No sales or expenses in this period" /></CardBody></Card>
               <Card><CardHeader><CardTitle>Expenses by Category</CardTitle></CardHeader><CardBody><DonutChart data={Object.fromEntries(a.expenses_by_category.map((r) => [r.category, r.amount_minor]))} money height={200} empty="No expenses in this period" /></CardBody></Card>
-              <Card><CardHeader><CardTitle>Sales by Payment Method</CardTitle></CardHeader><CardBody><Breakdown data={a.by_payment_method} labelFor={titleCase} /></CardBody></Card>
+              <Card><CardHeader><CardTitle>Sales by Payment Method</CardTitle></CardHeader><CardBody><Breakdown data={a.by_payment_method} labelFor={titleCase} /><MethodRefunds collected={a.by_payment_method} refunds={a.refunds_by_payment_method} /></CardBody></Card>
               <Card className="sm:col-span-2"><CardHeader><CardTitle>Receivables Aging</CardTitle><span className="text-sm text-fg-secondary">Customer accounts as of {formatDate(a.to)}</span></CardHeader><CardBody><Breakdown data={a.aging} labelFor={(k) => AGING_LABELS[k] ?? titleCase(k)} empty="No customer owes anything" /></CardBody></Card>
             </div>
           </div>

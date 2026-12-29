@@ -9,7 +9,7 @@ import { Ban, Bike, CheckCircle2, ChevronDown, ChevronLeft, Plus, Printer, Shopp
 import type { LocalOrder } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime, formatTime } from "@/lib/dates";
-import { lineAmount } from "@/lib/pricing";
+import { lineAmount, lineExtras } from "@/lib/pricing";
 import { overpaidMinor } from "@/lib/refunds";
 import { type AgeThresholds, CARRIED_OVER_LABEL, carriedOver, DEFAULT_AGE, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
 import { isOnline } from "@/lib/sync";
@@ -118,6 +118,8 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
       <div className="flex flex-wrap items-center gap-2">
         {onBack ? <button type="button" onClick={onBack} className="flex h-11 items-center gap-0.5 rounded-xl border border-border-strong bg-high pl-1.5 pr-3 text-sm font-semibold hover:bg-muted" title="Back to the menu (Esc)"><ChevronLeft className="h-5 w-5" /> Menu<span className="ml-1 text-xs text-fg-muted">Esc</span></button> : null}
         <h2 className="text-[26px] font-bold leading-none">{orderName(o)}</h2>
+        {/* #6 starts again every day: the number with its day says which day's #6 this is (owner's request, 30 Dec 2026). */}
+        {o.day_number ? <span className="font-mono text-sm font-semibold tabular text-fg-secondary" data-testid="order-day-number" title="Order number with its day">{o.day_number}</span> : null}
         <SimplePill className={st.className}>{st.label}</SimplePill>
         <SimplePill className={typeBadgeClass(o.order_type)}>{typeLabel(o.order_type)}</SimplePill>
         {o.table_code ? <SimplePill className="bg-blue-100 text-blue-900">Table {o.table_code}</SimplePill> : null}
@@ -165,7 +167,7 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
                   <li key={l.key ?? i} className={cn("flex items-start justify-between gap-3 py-2.5", addon && "bg-cta-soft/60 -mx-3 px-3")}>
                     <span className="min-w-0">
                       <span className="block text-[15px] font-semibold leading-tight">{l.name}{addon ? <span className="ml-2 rounded-full bg-cta px-2 py-0.5 align-middle text-[10px] font-bold text-white">Add-on</span> : null}</span>
-                      {l.modifiers.length ? <span className="block text-xs text-fg-secondary">{l.modifiers.map((m) => m.name).join(", ")}</span> : null}
+                      {lineExtras(l).length ? <span className="block text-xs text-fg-secondary">{lineExtras(l).map((m) => m.name).join(", ")}</span> : null}
                       {l.notes ? <span className="block text-xs italic text-fg-secondary">{l.notes}</span> : null}
                       <span className="block text-xs text-fg-muted tabular">{l.quantity} × {formatMoney(unit, currency)}</span>
                     </span>

@@ -3,10 +3,11 @@
 import { api, ApiError } from "@/lib/api";
 import { db, type LocalOrder, type LocalPayment } from "@/lib/db";
 import { enqueue, isOnline, isQueued, noteNetworkFailure, patchQueued, probeHealth, processQueue, reachabilityUnknown, refreshCounts } from "@/lib/sync";
-import { allocatedLineTotals, labelPrice, lineTotals, taxEnabled, toLineInput, type CartLine } from "@/lib/pricing";
+import { allocatedLineTotals, labelPrice, lineExtras, lineTotals, taxEnabled, toLineInput, type CartLine } from "@/lib/pricing";
 import { isCashCode, payableTotals, reconcilePayments, roundsCash, serverDueForPayment } from "@/lib/pos-rules";
 import { deliveryChargeFields, resolveDeliveryCharge, resolveServiceCharge, serviceChargeFields, totalsWithCharges } from "@/lib/pos-charges";
 import { businessDayFor } from "@/lib/business-day";
+import { dealChoicesFromParts } from "@/lib/deal-choices";
 import { kitchenLines, sentBySave } from "@/lib/order-slip";
 import { noteUnprinted, unprintedFor } from "@/lib/held-slips";
 import { uuid } from "@/lib/utils";
@@ -176,7 +177,7 @@ export function serverToLocal(o: Order, prev?: LocalOrder | null): LocalOrder {
   const sameAddress = (prev?.address_id ?? null) === addressId;
   const addressText = full && "address_text" in o ? o.address_text ?? null : sameAddress ? prev?.address_text ?? null : null;
   const lines: CartLine[] = full ? o.items.map((i) => ({
-    key: i.id, id: i.id, product_id: i.product_id ?? undefined, variant_id: i.variant_id, deal_id: i.deal_id ?? undefined, name: i.name, unit_price_minor: i.unit_price_minor, quantity: Number(i.quantity),
+    key: i.id, id: i.id, product_id: i.product_id ?? undefined, variant_id: i.variant_id, deal_id: i.deal_id ?? undefined, deal_choices: i.deal_id ? dealChoicesFromParts(i.deal_components) : undefined, name: i.name, unit_price_minor: i.unit_price_minor, quantity: Number(i.quantity),
     notes: i.notes, modifiers: (i.modifiers ?? []).map((m) => ({ modifier_id: m.modifier_id ?? "", name: m.name, price_minor: m.price_minor, quantity: Number(m.quantity) })),
     open_item: i.open_item ? { name: i.name, price_minor: i.unit_price_minor } : undefined, price_override_minor: i.price_overridden ? i.unit_price_minor : null,
     tax_rate: i.tax_rate, tax_inclusive: i.tax_inclusive, station_id: i.station_id, status: i.status, sent: !!i.sent_at, sent_at: i.sent_at, label_price_minor: i.label_price_minor ?? null,
@@ -184,7 +185,7 @@ export function serverToLocal(o: Order, prev?: LocalOrder | null): LocalOrder {
     sent_quantity: i.sent_at ? Number(i.quantity) : null,
   })) : prev?.lines ?? [];
   return {
-    id: o.id, serial: o.serial, till_serial: o.till_serial, label: o.label, status: o.status, payment_status: o.payment_status, order_type: o.order_type, table_id: o.table_id, table_code: o.table_code,
+    id: o.id, serial: o.serial, till_serial: o.till_serial, label: o.label, day_number: o.day_number ?? prev?.day_number ?? null, status: o.status, payment_status: o.payment_status, order_type: o.order_type, table_id: o.table_id, table_code: o.table_code,
     guest_name: o.guest_name, covers: o.covers, customer_id: o.customer_id, customer_name: o.customer_name ?? prev?.customer_name ?? null, customer_phone: o.customer_phone ?? prev?.customer_phone ?? null, notes: o.notes,
     is_staff_meal: o.is_staff_meal, staff_meal_reason: (full ? o.staff_meal_reason : o.is_staff_meal ? prev?.staff_meal_reason : null) ?? null, lines, subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor,
     tax_minor: o.tax_minor, rounding_minor: o.rounding_minor, cash_rounding_minor: o.cash_rounding_minor ?? o.rounding_minor, tip_minor: o.tip_minor, total_minor: o.total_minor, paid_minor: o.paid_minor, settled_refunds_minor: o.settled_refunds_minor ?? (full ? 0 : prev?.settled_refunds_minor ?? 0), payments: prev?.payments ?? [], payment_method_summary: o.payment_method_summary ?? prev?.payment_method_summary ?? null, receipt_number: o.receipt_number,
@@ -679,8 +680,10 @@ export async function voidOrder(id: string, reason: string, approver_pin?: strin
  * (a timeout) and then pressed again is answered with the one it recorded, never booked twice (web-till#5).
  */
 /** customer_id: on a split bill, whose account a khata refund goes back to (the server asks when it cannot tell). */
-export async function refundOrder(id: string, amount_minor: number, method_code: string, reason: string, approver_pin?: string, refund_id: string = uuid(), customer_id?: string) {
-  const res = await api<{ order: Order }>(`/orders/${id}/refunds`, { method: "POST", auth: "pos", body: { amount_minor, method_code, reason, approver_pin, refund_id, ...(customer_id ? { customer_id } : {}) } });
+// restock: the cashier says the order was cancelled before it was made, so a full refund gives its items back to
+// stock. Left out, the stock stays out as waste (owner's rule, 30 Dec 2026). The answer's stock_action says which.
+export async function refundOrder(id: string, amount_minor: number, method_code: string, reason: string, approver_pin?: string, refund_id: string = uuid(), customer_id?: string, restock = false) {
+  const res = await api<{ order: Order; stock_action?: string | null }>(`/orders/${id}/refunds`, { method: "POST", auth: "pos", body: { amount_minor, method_code, reason, approver_pin, refund_id, ...(customer_id ? { customer_id } : {}), ...(restock ? { restock: true } : {}) } });
   const local = await storeServerOrder(res.order);
   return { ...res, local };
 }
@@ -706,7 +709,7 @@ export async function completeOrder(id: string, approver_pin?: string): Promise<
 export async function findLocalOrder(code: string): Promise<LocalOrder | null> {
   const wanted = code.trim().toLowerCase();
   if (!wanted) return null;
-  const rows = (await db.orders.toArray()).filter((o) => [o.receipt_number, o.till_serial, o.label].some((v) => (v ?? "").toLowerCase() === wanted));
+  const rows = (await db.orders.toArray()).filter((o) => [o.receipt_number, o.day_number, o.till_serial, o.label].some((v) => (v ?? "").toLowerCase() === wanted));
   return rows.sort((a, b) => (a.created_at < b.created_at ? 1 : -1))[0] ?? null;
 }
 
@@ -1068,13 +1071,13 @@ export function buildLocalReceipt(o: LocalOrder, duplicate = false): Receipt {
   const own = accounts.find((a) => a.customer_id === o.customer_id) ?? accounts[0];
   const balance = own?.balance_minor;
   return {
-    receipt_number: o.receipt_number, duplicate, printed_at: new Date().toISOString(),
+    receipt_number: o.receipt_number, day_number: o.day_number ?? o.receipt_number ?? null, duplicate, printed_at: new Date().toISOString(),
     business: { name: biz?.name ?? "", legal_name: null, phone: useDeviceStore.getState().business?.phone ?? null, email: null, logo_key: catalogLogo ?? useDeviceStore.getState().business?.logo_key ?? null, currency: biz?.currency ?? "PKR" },
     branch: { name: branch?.name ?? "", address: branch?.address ?? null, city: branch?.city ?? null, phone: branch?.phone ?? null, tax_registration: taxed ? publicTaxRegistration(branch?.tax_registration) : null },
     header: receipt.header ?? null, footer: receipt.footer ?? null, language: receipt.language ?? "en", paper: receipt.paper ?? "80",
     order: { id: o.id, serial: o.serial, label: o.label, order_type: o.order_type as Receipt["order"]["order_type"], table: o.table_code, business_day: o.business_day, placed_at: o.created_at, paid_at: o.updated_at, cashier: o.cashier_name, till: useDeviceStore.getState().device?.name ?? null, is_staff_meal: o.is_staff_meal, staff_meal_reason: o.staff_meal_reason, customer: o.customer_id ? { name: o.customer_name ?? "", phone: o.customer_phone, khata_no: null } : null, guest_name: o.guest_name, notes: o.notes },
     // A weighed line prints its weight with the unit, and a scale label says it set the amount (as Receipts::Builder).
-    lines: active.map((l) => { const t = lineTotals(l); return { name: l.name, quantity: String(l.quantity), unit: weightUnit(catalog, l), unit_price_minor: l.price_override_minor ?? l.unit_price_minor, label_price_minor: labelPrice(l), modifiers: l.modifiers.map((m) => ({ name: m.name, price_minor: m.price_minor })), line_subtotal_minor: t.line_subtotal_minor, line_total_minor: t.line_total_minor, discount_minor: t.line_discount_minor, notes: l.notes ?? null }; }),
+    lines: active.map((l) => { const t = lineTotals(l); return { name: l.name, quantity: String(l.quantity), unit: weightUnit(catalog, l), unit_price_minor: l.price_override_minor ?? l.unit_price_minor, label_price_minor: labelPrice(l), modifiers: lineExtras(l).map((m) => ({ name: m.name, price_minor: m.price_minor ?? 0 })), line_subtotal_minor: t.line_subtotal_minor, line_total_minor: t.line_total_minor, discount_minor: t.line_discount_minor, notes: l.notes ?? null }; }),
     totals: { subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor, tax_minor: o.tax_minor, tax_lines: [...taxGroups.values()].filter((g) => g.rate), delivery_charge_minor: o.delivery_charge_minor ?? 0, rounding_minor: o.rounding_minor, tip_minor: o.tip_minor, total_minor: o.total_minor, paid_minor: o.paid_minor, due_minor: Math.max(0, o.total_minor - o.paid_minor) },
     payments: o.payments.map((p) => ({ method: p.method_code, method_name: methods.find((x) => x.code === p.method_code)?.name ?? null, amount_minor: p.amount_minor, tendered_minor: p.tendered_minor ?? null, change_minor: p.change_minor ?? 0, reference: p.reference ?? null, customer_id: p.customer_id ?? null, payer: split && nameOf(p) ? { name: nameOf(p)!, khata_no: p.customer_id ? saved(p.customer_id)?.khata_no ?? null : null } : null })),
     refunds: [], khata: balance == null ? null : { balance_minor: balance, accounts },

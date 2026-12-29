@@ -25,7 +25,15 @@ module Orders
       # A receipt number (yymmdd-BRANCH-serial, the barcode on the receipt) matches exactly, whatever day it is from:
       # an equality, so a _ or % in it is a character, not a wildcard (R14). The branch part may be any code a
       # branch was given before codes were limited to A-Z and 0-9 (R15), a space included.
+      # A day number (281226-6, or MAIN-281226-6 where there are several branches; Order#day_number) finds the order
+      # by its day and serial too, so one not paid yet, which has no receipt number, is found as well. A number that
+      # reads both as an old receipt number and as a day number (26 Dec 2027 against 27 Dec 2026) matches either.
       if q.match?(/\A#?\d+\z/) then scope.where(serial: q.delete("#").to_i)
+      elsif (day, serial, code = Order.parse_day_number(q))
+        any_day = scope.unscope(where: :business_day)
+        by_day = any_day.where(business_day: day, serial: serial)
+        by_day = by_day.where(branch_id: Branch.where("lower(code) = lower(?)", code).select(:id)) if code
+        any_day.where("lower(orders.receipt_number) = lower(?)", q).or(by_day)
       elsif q.match?(/\A\d{6}-.+-\d+\z/) then scope.unscope(where: :business_day).where("lower(orders.receipt_number) = lower(?)", q)
       # ... the waiter's name (the till finds a waiter's open orders), or ARFAPOS Orders Management's table code and
       # customer name or phone.

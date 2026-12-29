@@ -12,7 +12,7 @@ import { settingValue } from "@/lib/pricing";
 import { formatQty } from "@/components/pos/receipt";
 import { billRows } from "./bill";
 import { accountBalanceText, itemCount, khataAccountLines, modifierNote, paymentLineLabel, paymentMethodLabel, phoneLine, receiptRegistrationLines, receiptTitle, registrationLines, savingsLine, taxInvoiceBlock, taxRowLabel, unitPriceNote } from "./receipt-format";
-import { zCashRows, zHeaderRows, zMethodLabel, zSalesRows } from "./z-report-rows";
+import { zCashRows, zHeaderRows, zSalesRows, zMethodRows } from "./z-report-rows";
 import { loadSymbol, type CodeSymbol } from "@/components/admin/barcode-labels";
 
 export type PrintLine =
@@ -282,6 +282,8 @@ export function receiptLines(r: Receipt, opts: { settings?: BusinessSettings | n
   lines.push({ divider: true });
   // The order facts: label left, value right
   if (r.receipt_number) lines.push(...row("Receipt", r.receipt_number, width, true));
+  // A bill not paid yet has no receipt number: its number with the day says which day's #6 it is (30 Dec 2026).
+  else if (r.day_number) lines.push(...row("Order no", r.day_number, width, true));
   lines.push(...row("Order", `${r.order?.label ?? ""}  ${titleCase(r.order?.order_type)}`.trim(), width));
   if (r.order?.table) lines.push(...row("Table", r.order.table, width));
   lines.push(...row("Date", formatDateTime(r.order?.paid_at ?? r.printed_at), width));
@@ -408,8 +410,9 @@ export function zReportLines(z: ZReport, opts: { currency?: string; settings?: B
   // The rows add up to Net sales; tax inside the prices is an "includes tax" line after it (lib/z-report-rows).
   zSalesRows(z.sales).forEach((r) => lines.push(...row(r.label, r.minor < 0 ? `-${m(-r.minor)}` : m(r.minor), width, r.key === "net_minor")));
   lines.push({ divider: true }, text("BY PAYMENT METHOD", { bold: true }));
-  const pm = Object.entries(z.by_payment_method ?? {});
-  if (pm.length) pm.forEach(([k, v]) => lines.push(...row(zMethodLabel(z, k), m(v), width))); else lines.push(text("No payments"));
+  // A method that gave money back prints its refunds and what it keeps under it (lib/z-report-rows).
+  const pm = zMethodRows(z);
+  if (pm.length) pm.forEach((r) => lines.push(...row(r.kind === "collected" ? r.label : `  ${r.label}`, r.minor < 0 ? `-${m(-r.minor)}` : m(r.minor), width, r.kind === "net"))); else lines.push(text("No payments"));
   lines.push({ divider: true }, text("BY ORDER TYPE", { bold: true }));
   Object.entries(z.by_order_type ?? {}).forEach(([k, v]) => lines.push(...row(titleCase(k), m(v), width)));
   lines.push({ divider: true }, text("ORDERS", { bold: true }));

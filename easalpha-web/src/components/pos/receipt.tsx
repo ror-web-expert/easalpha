@@ -86,7 +86,7 @@ export function ReceiptView({ r, branding }: { r: Receipt; branding?: ReceiptBra
 
       {/* The order facts */}
       <div className="grid grid-cols-[auto_1fr] gap-x-3">
-        {r.receipt_number ? <><span>Receipt</span><span className="text-right font-bold">{r.receipt_number}</span></> : null}
+        {r.receipt_number ? <><span>Receipt</span><span className="text-right font-bold">{r.receipt_number}</span></> : r.day_number ? <><span>Order no</span><span className="text-right font-bold">{r.day_number}</span></> : null}
         <span>Order</span><span className="text-right">{r.order?.label}  {titleCase(r.order?.order_type)}</span>
         {r.order?.table ? <><span>Table</span><span className="text-right">{r.order.table}</span></> : null}
         <span>Date</span><span className="text-right">{formatDateTime(r.order?.paid_at ?? r.printed_at)}</span>

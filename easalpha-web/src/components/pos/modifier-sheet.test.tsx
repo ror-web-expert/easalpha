@@ -123,3 +123,47 @@ describe("the simple size page and the keyboard", () => {
     expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ variant_id: "v-small" }));
   });
 });
+
+// 30 Dec 2026, the client's report: wrong ingredient deductions in deals with optional products. The till never asked
+// which option the customer took. A deal with options cannot be added until each group has its one choice.
+describe("ModifierSheet with a deal that has options", () => {
+  const meal = {
+    id: "d-meal", name: "Burger meal", description: null, price_minor: 65000,
+    items: [{ product_id: "p-burger", variant_id: null, quantity: 1, choice_group: null }, { product_id: "p-cola", variant_id: null, quantity: 1, choice_group: "Drink", name: "Cola" }, { product_id: "p-chai", variant_id: null, quantity: 1, choice_group: "Drink", name: "Chai" }],
+  } as unknown as import("@/lib/types").Deal;
+  const withBurger = { ...catalog, products: [pizza, { id: "p-burger", name: "Zinger Burger" }] } as unknown as Catalog;
+
+  for (const simple of [false, true]) {
+    it(`asks for the drink before it adds the deal (${simple ? "simple page" : "popup"})`, () => {
+      const onAdd = vi.fn();
+      render(<ModifierSheet simple={simple} product={null} deal={meal} catalog={withBurger} orderType="takeaway" onClose={() => {}} onAdd={onAdd} />);
+      const add = screen.getByRole("button", { name: /^Add/ });
+      expect(add).toBeDisabled();
+      expect(screen.getByText("Includes 1× Zinger Burger")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Cola" }));
+      fireEvent.click(screen.getByRole("button", { name: "Chai" }));
+      expect(screen.getByRole("button", { name: "Chai" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: "Cola" })).toHaveAttribute("aria-pressed", "false");
+      fireEvent.click(add);
+      expect(onAdd).toHaveBeenCalledTimes(1);
+      expect(onAdd.mock.calls[0][0]).toMatchObject({ deal_id: "d-meal", deal_choices: [{ product_id: "p-chai", variant_id: null, name: "Chai", group: "Drink" }] });
+    });
+  }
+
+  it("does not add the deal on Enter while the drink is not chosen", () => {
+    const onAdd = vi.fn();
+    render(<ModifierSheet simple product={null} deal={meal} catalog={withBurger} orderType="takeaway" onClose={() => {}} onAdd={onAdd} />);
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(onAdd).not.toHaveBeenCalled();
+    expect(screen.getByText("Drink: choose one to continue.")).toBeInTheDocument();
+  });
+
+  it("opens a deal line with the drink it was sold with", () => {
+    const onAdd = vi.fn();
+    const sold: CartLine = { key: "srv-9", id: "srv-9", deal_id: "d-meal", name: "Burger meal", unit_price_minor: 65000, quantity: 1, notes: null, modifiers: [], tax_rate: 0, tax_inclusive: false, deal_choices: [{ product_id: "p-cola", variant_id: null, name: "Cola", group: "Drink" }] };
+    render(<ModifierSheet product={null} deal={meal} catalog={withBurger} orderType="takeaway" onClose={() => {}} onAdd={onAdd} editing={sold} />);
+    expect(screen.getByRole("button", { name: "Cola" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: /^Update/ }));
+    expect(onAdd.mock.calls[0][0]).toMatchObject({ id: "srv-9", deal_choices: [{ product_id: "p-cola", group: "Drink" }] });
+  });
+});

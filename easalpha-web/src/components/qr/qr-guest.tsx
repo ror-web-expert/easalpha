@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Bell, Check, ChefHat, Minus, Plus, ReceiptText, ShoppingBag, Trash2, Utensils, X } from "lucide-react";
 import { api, ApiError, errorMessage } from "@/lib/api";
-import type { ModifierGroup, Product, Variant } from "@/lib/types";
+import type { Deal, ModifierGroup, Product, Variant } from "@/lib/types";
+import { chooseDealOption, dealChoiceGroups, missingDealGroup, sameOption, type DealChoice } from "@/lib/deal-choices";
 import { formatMoney } from "@/lib/money";
 import { cn, uuid } from "@/lib/utils";
 import { Dialog, Loading, Sheet, Spinner } from "@/components/ui";
@@ -59,6 +60,7 @@ function GuestMenu({ token, menu }: { token: string; menu: QrMenu }) {
   }, [token]);
 
   const [picking, setPicking] = useState<Product | null>(null);
+  const [pickingDeal, setPickingDeal] = useState<Deal | null>(null);
   const [sheet, setSheet] = useState<"cart" | "order" | "bill" | null>(null);
   const groups = menu.modifier_groups ?? [];
   const byCategory = useMemo(() => (menu.categories ?? []).map((c) => ({ ...c, products: (menu.products ?? []).filter((p) => p.category_id === c.id) })).filter((c) => c.products.length), [menu]);
@@ -87,7 +89,8 @@ function GuestMenu({ token, menu }: { token: string; menu: QrMenu }) {
     if (hasChoices) { setPicking(p); return; }
     update((s) => ({ lines: qrAddLine(s.lines, { product_id: p.id, variant_id: null, deal_id: null, name: p.name, detail: null, unit_minor: qrPrice(p, null, menu.branch.id), modifiers: [], notes: null, quantity: 1 }) }));
   };
-  const addDeal = (d: { id: string; name: string; price_minor: number }) => update((s) => ({ lines: qrAddLine(s.lines, { product_id: null, variant_id: null, deal_id: d.id, name: d.name, detail: "Deal", unit_minor: d.price_minor, modifiers: [], notes: null, quantity: 1 }) }));
+  // A deal with options asks which one first: the chosen item is what the kitchen makes and what leaves stock.
+  const addDeal = (d: Deal) => dealChoiceGroups(d).length ? setPickingDeal(d) : update((s) => ({ lines: qrAddLine(s.lines, { product_id: null, variant_id: null, deal_id: d.id, name: d.name, detail: "Deal", unit_minor: d.price_minor, modifiers: [], notes: null, quantity: 1 }) }));
   const qtyOfProduct = (id: string) => (hydrated ? state.lines.filter((l) => l.product_id === id).reduce((n, l) => n + l.quantity, 0) : 0);
   const qtyOfDeal = (id: string) => (hydrated ? state.lines.filter((l) => l.deal_id === id).reduce((n, l) => n + l.quantity, 0) : 0);
 
@@ -162,7 +165,7 @@ function GuestMenu({ token, menu }: { token: string; menu: QrMenu }) {
                         {d.description ? <p className="mt-0.5 line-clamp-2 text-xs text-fg-secondary">{d.description}</p> : null}
                         <div className="mt-2 flex items-center justify-between gap-2">
                           <span className="font-extrabold tabular text-heading">{formatMoney(d.price_minor, currency)}</span>
-                          {qtyOfDeal(d.id) ? <InCart n={qtyOfDeal(d.id)} onOpen={() => setSheet("cart")} /> : <AddButton label={`Add ${d.name}`} onClick={() => addDeal(d)} />}
+                          {qtyOfDeal(d.id) ? <InCart n={qtyOfDeal(d.id)} onOpen={() => setSheet("cart")} /> : <AddButton label={`Add ${d.name}`} onClick={() => addDeal(d)} choose={dealChoiceGroups(d).length > 0} />}
                         </div>
                       </div>
                     </li>
@@ -223,6 +226,8 @@ function GuestMenu({ token, menu }: { token: string; menu: QrMenu }) {
 
       <ChoiceDialog product={picking} groups={groups} currency={currency} branchId={menu.branch.id} onClose={() => setPicking(null)}
         onAdd={(l) => { update((s) => ({ lines: qrAddLine(s.lines, l) })); setPicking(null); }} />
+      <DealChoiceDialog deal={pickingDeal} currency={currency} onClose={() => setPickingDeal(null)}
+        onAdd={(l) => { update((s) => ({ lines: qrAddLine(s.lines, l) })); setPickingDeal(null); }} />
       <Sheet open={sheet === "cart"} onClose={() => setSheet(null)} title={`Your order · Table ${menu.table.code}`} side="bottom">
         <CartView token={token} menu={menu} state={state} update={update} onPlaced={() => { setSheet("order"); qc.invalidateQueries({ queryKey: ["qr-bill", token] }); }} onClose={() => setSheet(null)} />
       </Sheet>
@@ -250,6 +255,38 @@ function AddButton({ label, onClick, choose }: { label: string; onClick: () => v
 
 function InCart({ n, onOpen }: { n: number; onOpen: () => void }) {
   return <button type="button" onClick={onOpen} className="inline-flex h-9 items-center rounded-full border-2 px-3.5 text-sm font-bold" style={{ borderColor: THEME, color: THEME }}>{n} in order</button>;
+}
+
+/** A deal's options, one per group and none chosen for the guest, then Add. */
+function DealChoiceDialog({ deal, currency, onClose, onAdd }: { deal: Deal | null; currency: string; onClose: () => void; onAdd: (line: Omit<QrCartLine, "key">) => void }) {
+  const [choices, setChoices] = useState<DealChoice[]>([]);
+  const [qty, setQty] = useState(1);
+  useEffect(() => { setChoices([]); setQty(1); }, [deal]);
+  if (!deal) return null;
+  const groups = dealChoiceGroups(deal);
+  const missing = missingDealGroup(groups, choices);
+  return (
+    <Dialog open onClose={onClose} title={deal.name} description={deal.description} size="sm">
+      <div className="space-y-4 px-6 pb-6">
+        {groups.map((g) => (
+          <div key={g.name}>
+            <div className="mb-2 text-sm font-semibold">{g.name} <span className="font-normal text-fg-muted">choose one</span></div>
+            <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={g.name}>
+              {g.options.map((o) => { const on = choices.some((c) => c.group === g.name && sameOption(c, o)); return <Chip key={`${o.product_id}-${o.variant_id ?? ""}`} active={on} onClick={() => setChoices((c) => chooseDealOption(c, g, o))} role="radio" checked={on}>{o.quantity > 1 ? `${o.quantity}× ` : ""}{o.name}</Chip>; })}
+            </div>
+          </div>
+        ))}
+        <div className="flex items-center justify-between gap-3">
+          <Stepper quantity={qty} onDecrement={() => setQty((n) => Math.max(1, n - 1))} onIncrement={() => setQty((n) => Math.min(20, n + 1))} label={deal.name} />
+          <button type="button" disabled={!!missing} onClick={() => onAdd({ product_id: null, variant_id: null, deal_id: deal.id, name: deal.name, detail: choices.map((c) => c.name).join(", ") || "Deal", unit_minor: deal.price_minor, modifiers: [], notes: null, quantity: qty, deal_choices: choices })}
+            className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full text-base font-semibold text-white disabled:opacity-40" style={{ backgroundColor: THEME }}>
+            Add · {formatMoney(deal.price_minor * qty, currency)}
+          </button>
+        </div>
+        {missing ? <p className="text-xs text-fg-muted">{missing.name}: choose one to continue.</p> : null}
+      </div>
+    </Dialog>
+  );
 }
 
 /** Size, modifiers, quantity and a note for one dish, then Add. */

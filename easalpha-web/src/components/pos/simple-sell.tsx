@@ -6,7 +6,7 @@ import { forwardRef, useEffect, useMemo, useRef, useState } from "react";
 import { Gift, Minus, Plus, Search, Star, UtensilsCrossed, X } from "lucide-react";
 import type { BusinessSettings, Catalog, Deal, OrderType, Product } from "@/lib/types";
 import type { Cart } from "@/store/cart";
-import { lineAmount, priceFor, type CartLine } from "@/lib/pricing";
+import { lineAmount, priceFor, type CartLine, lineExtras } from "@/lib/pricing";
 import { totalsWithCharges, chargeDisplay, resolveServiceCharge } from "@/lib/pos-charges";
 import { discountRows } from "@/lib/pos-discounts";
 import { billRows } from "@/lib/bill";
@@ -274,7 +274,7 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
                 <button type="button" onClick={() => onEditLine(l)} className="flex items-start justify-between gap-2 text-left">
                   <span className="min-w-0">
                     <span className="text-[15px] font-bold leading-tight">{l.name}{l.sent ? <Badge className="ml-1.5 align-middle" variant="info">Sent</Badge> : null}</span>
-                    {l.modifiers.length ? <span className="block text-xs text-fg-secondary">{l.modifiers.map((m) => m.name).join(", ")}</span> : null}
+                    {lineExtras(l).length ? <span className="block text-xs text-fg-secondary">{lineExtras(l).map((m) => m.name).join(", ")}</span> : null}
                     {l.notes ? <span className="block text-xs italic text-fg-secondary">&ldquo;{l.notes}&rdquo;</span> : null}
                   </span>
                   <span className="shrink-0 text-[15px] font-bold tabular">{formatMoney(lineAmount(l), currency)}</span>

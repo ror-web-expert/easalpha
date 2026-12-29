@@ -32,7 +32,7 @@ RSpec.describe "Payments and receipts", type: :request do
     expect(json[:order][:serial]).to eq(1)
     expect(json[:change_minor]).to eq(48_000)
     expect(json[:receipt][:totals][:total_minor]).to eq(52_000)
-    expect(json[:receipt][:receipt_number]).to match(/\A\d{6}-B1-1\z/)
+    expect(json[:receipt][:receipt_number]).to eq("#{today_for(biz).strftime('%d%m%y')}-1") # day first, then the day's serial (30 Dec 2026)
     expect(json[:receipt][:payments].first).to include(method: "cash", change_minor: 48_000)
     # The barcode on the receipt: GET /orders?q=<receipt number> finds the order whatever day the list is on
     number = json[:receipt][:receipt_number]

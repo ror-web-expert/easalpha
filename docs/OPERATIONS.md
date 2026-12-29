@@ -738,6 +738,8 @@ docker compose exec -e SLUG=<business slug> api bin/rails finance:backfill_rider
 | `finance:reclass_internal_methods` | the canteen's "Company subsidy" and "Salary deduction" methods that held money under Cash at Bank |
 | `orders:repair_part_refunds` | orders part-refunded before 7 Nov 2026 that still read "Partial" with a balance due |
 | `finance:backfill_rider_float` | rider float spends and adjustments made before the 29 Dec 2026 fix, which posted no voucher, so Petty Cash (1030) is overstated by them |
+| `finance:rebook_import_openings` | opening stock that an items import made before 29 Dec 2026 posted as an Adjustment, which read as profit. Posts a voucher from Waste and Spoilage (5200) to Owner's Capital (3010) on the import's own day and makes the document an Opening Balance. Stock quantities, values and ledger rows are not touched |
+| `orders:repair_order_times` | orders stamped with the time of the order before them (till bug fixed 29 Dec 2026). Sets the time the server received the order. Only orders rung up online at a till, with a stamp more than ten minutes early. The business day, day number, reports and books are not changed; orders that sit on the day before their real time are listed and not moved |
 
 On a database created after those dates the dry runs print nothing.
 
@@ -799,6 +801,33 @@ Also to do by hand after that deploy:
   Sections. Sales take stock from the one that sorts first. Save the right one once.
 - AI Pricing keeps the insights stored before the deploy until the 05:00 job runs or someone presses Refresh on the
   page.
+
+**After the deploy of the client list of 30 Dec 2026** (deal options, refund stock rule, day number, refunds per
+payment method, one profit figure, the till of a cash refund). That deploy runs no migration. Two repair tasks are
+new; run each as a dry run first, read it, then apply:
+
+```bash
+docker compose run --rm backup now
+docker compose exec api bin/rails finance:rebook_import_openings                 # dry run: one voucher per old import
+docker compose exec -e DRY_RUN=0 api bin/rails finance:rebook_import_openings    # write
+docker compose exec api bin/rails orders:repair_order_times                      # dry run: one line per order
+docker compose exec -e DRY_RUN=0 api bin/rails orders:repair_order_times         # write
+```
+
+What changes on the live server with that deploy:
+
+- A deal that has options cannot be added at the till or on the QR page until one option per group is chosen. A deal
+  line already on an open order is left as it is. A deal line in a guest's saved QR cart from before the deploy is
+  refused with "choose one"; the guest removes it and adds it again.
+- A refund no longer puts stock back by itself: it is recorded as waste unless the manager switches on "Cancelled
+  before it was made". A void before cooking still returns the stock.
+- New receipts carry the day number (`281226-6`). Receipts printed earlier keep theirs.
+- The Financial report's gross profit rises by the period's waste (waste is now an operating cost, as in the books),
+  and its net profit changes by the stock count differences and other book entries it left out before. Both now
+  equal the Profit and Loss on the same page.
+- A cash refund from the admin page comes out of the branch's open till. With two or more tills open the dialog
+  asks which one.
+- The payments export has a new last column, `kind`, and refund rows.
 
 **After the deploy of the second part of the 29 Dec 2026 review.** That deploy runs no migration and rewrites no
 stored row. Deploy it when no campaign is due. These checks change nothing; run them as the ones above.

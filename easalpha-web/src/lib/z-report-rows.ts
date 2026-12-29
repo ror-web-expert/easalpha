@@ -4,6 +4,7 @@
 import type { ZReport, ZReportCash } from "@/lib/types";
 import { formatDate } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
+import { methodNetRows } from "./method-refunds";
 
 /** One drawer row: signed, money into the drawer positive and money out negative. */
 export interface ZCashRow { key: keyof ZReportCash; label: string; minor: number }
@@ -74,6 +75,19 @@ export function zHeaderRows(z: Pick<ZReport, "till" | "shift_number" | "cashier"
   if (z.shift_number) rows.push({ label: "Shift", value: `#${z.shift_number}` });
   rows.push({ label: "Cashier", value: z.cashier ?? "-" }, { label: "Day", value: formatDate(z.business_day) || z.business_day || "-" });
   return rows;
+}
+
+/**
+ * The By payment method block, for the screen and the printed slip alike: each method's takings, and under a method
+ * that gave money back its refunds and what it keeps (lib/method-refunds). A Z report stored before 30 Dec 2026 has
+ * no refunds per method and lists the takings as before.
+ */
+export function zMethodRows(z: Pick<ZReport, "by_payment_method" | "refunds_by_payment_method" | "payment_method_names">): { key: string; label: string; minor: number; kind: "collected" | "refunds" | "net" }[] {
+  return methodNetRows(z.by_payment_method, z.refunds_by_payment_method).flatMap((r) => {
+    const name = zMethodLabel(z, r.code);
+    const taken = { key: r.code, label: name, minor: r.collected_minor, kind: "collected" as const };
+    return r.refunds_minor ? [taken, { key: `${r.code}-refunds`, label: `${name} refunds`, minor: -r.refunds_minor, kind: "refunds" as const }, { key: `${r.code}-net`, label: `${name} net`, minor: r.net_minor, kind: "net" as const }] : [taken];
+  });
 }
 
 /** A payment method as the report prints it: its name ("Bank transfer"), else the code made readable. */

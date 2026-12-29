@@ -12,7 +12,7 @@ import type { PaymentInput, PaymentMethod, Receipt } from "@/lib/types";
 import { ApiError, errorMessage } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { smartCashAmounts } from "@/lib/bill";
-import { lineAmount } from "@/lib/pricing";
+import { lineAmount, lineExtras } from "@/lib/pricing";
 import { defaultPaymentMethod, payableTotals, roundsCash, settingBool } from "@/lib/pos-rules";
 import { moduleOn } from "@/lib/modules";
 import { accountSummary } from "@/lib/pos-customers";
@@ -203,7 +203,7 @@ export function QuickPay({ order: given, onClose, onDone, onMoreOptions }: Props
               <ul className="max-h-[200px] divide-y divide-border/60 overflow-y-auto rounded-2xl border border-border bg-high px-3" aria-label="Order items">
                 {lines.length ? lines.map((l, i) => (
                   <li key={l.key ?? i} className="flex items-start justify-between gap-2 py-2 text-sm">
-                    <span className="min-w-0"><span className="font-semibold">{l.quantity} × {l.name}</span>{l.modifiers.length ? <span className="block text-xs text-fg-secondary">{l.modifiers.map((m) => m.name).join(", ")}</span> : null}</span>
+                    <span className="min-w-0"><span className="font-semibold">{l.quantity} × {l.name}</span>{lineExtras(l).length ? <span className="block text-xs text-fg-secondary">{lineExtras(l).map((m) => m.name).join(", ")}</span> : null}</span>
                     <span className="shrink-0 tabular">{formatMoney(lineAmount(l), currency)}</span>
                   </li>
                 )) : <li className="py-3 text-sm text-fg-muted">{order.item_count ? `${order.item_count} item${order.item_count === 1 ? "" : "s"} (details not on this till)` : "No items"}</li>}

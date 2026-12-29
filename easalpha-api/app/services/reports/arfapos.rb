@@ -17,7 +17,7 @@ module Reports
       { from: from, to: to,
         cards: { revenue_minor: o[:revenue_minor], orders: o[:orders], customers: o[:customers], average_order_minor: o[:average_order_minor],
                  products_sold: products.sum { |i| i[:quantity] }.round(2), deals_sold: deals.sum { |i| i[:quantity] }.round(2) },
-        by_day: s.by_day, by_hour: s.by_hour, by_type: o[:by_order_type], by_payment_method: o[:by_payment_method],
+        by_day: s.by_day, by_hour: s.by_hour, by_type: o[:by_order_type], by_payment_method: o[:by_payment_method], refunds_by_payment_method: o[:refunds_by_payment_method],
         top: products.first(10), products: products, deals: deals }
     end
 
@@ -25,12 +25,16 @@ module Reports
     def grand_detail(branch:, from:, to:)
       payments = Payment.where(branch_id: branch.id, business_day: from..to, status: "captured")
       per_day = payments.group(:business_day, :method_code).sum(:amount_minor).each_with_object(Hash.new { |h, k| h[k] = {} }) { |((d, m), v), h| h[d][m] = v }
-      codes = payments.distinct.pluck(:method_code).sort
+      # Each day's refunds by the method they went back through, beside what the method took that day.
+      back_day = Refund.where(branch_id: branch.id, business_day: from..to).joins(:payment_method).group(:business_day, "payment_methods.code").sum(:amount_minor)
+                       .each_with_object(Hash.new { |h, k| h[k] = {} }) { |((d, m), v), h| h[d][m] = v }
+      codes = (payments.distinct.pluck(:method_code) | back_day.values.flat_map(&:keys)).sort
       orders = Order.where(branch_id: branch.id, business_day: from..to)
       unpaid_scope = orders.where(status: Catalogue::UNPAID_OPEN_STATUSES).or(orders.where(unpaid_direct: true)).where("paid_minor < total_minor")
       unpaid_day = unpaid_scope.group(:business_day).sum("total_minor - paid_minor")
       revenue_day = Revenue.period(branch: branch, from: from, to: to).grouped(:business_day)
-      days = (from..to).map { |d| { date: d, methods: per_day[d], unpaid_minor: unpaid_day[d].to_i, total_minor: revenue_day.dig(d, :revenue_minor) || 0 } }.reject { |d| d[:methods].empty? && d[:unpaid_minor].zero? && d[:total_minor].zero? }
+      days = (from..to).map { |d| { date: d, methods: per_day[d], refunds: back_day[d], unpaid_minor: unpaid_day[d].to_i, total_minor: revenue_day.dig(d, :revenue_minor) || 0 } }
+                       .reject { |d| d[:methods].empty? && d[:refunds].empty? && d[:unpaid_minor].zero? && d[:total_minor].zero? }
       received = CustomerPayment.where(branch_id: branch.id, business_day: from..to, direction: "received").includes(:customer, :payment_method).order(business_day: :desc, created_at: :desc).limit(LIST)
       sold = Revenue.sold(orders)
       open = orders.open.where.not(status: "draft")
@@ -60,7 +64,7 @@ module Reports
       g = Catalogue.grand(branch: branch, from: day, to: day)
       period = Revenue.period(branch: branch, from: day, to: day)
       t = period.totals
-      methods = g[:methods].map { |m| { method: m[:method], count: m[:count], amount_minor: m[:amount_minor] } }
+      methods = g[:methods].map { |m| m.slice(:method, :count, :amount_minor, :refunds_minor, :net_minor) }
       # The sales split, by the kind of each method and never its code. 29 Dec 2026 review (reports-server-0,
       # screens-money-2): this looked for a method coded "account", which does not exist (khata's code is "khata"), so
       # On Account was always 0 and a khata sale read as money in the bank. Each line is also less the money that
@@ -98,15 +102,20 @@ module Reports
     # expenses, with no cost of goods and no waste; the Net Profit margin was a share of sales including tax beside a
     # gross margin on income; and each order's profit came from its total including tax, less every sale row it ever
     # had (rows reversed when a reopened order was edited too) and without its packaging.
+    #
+    # One profit figure (30 Dec 2026, the client's report: "P&L and financial reports are not properly aligned"). This
+    # page worked its own profit out beside the books' Profit and Loss, which the same screen shows below it: gross
+    # profit here was after waste and there before it, and net profit here left out the stock count differences and
+    # every other entry in the books (drawer payouts, depreciation, vouchers), so the page showed two gross profits and
+    # two net profits for the same days. Every profit line now comes from Finance::ProfitLoss, line for line, and the
+    # daily trend is the books' net of each day, so the days add up to that Net Profit.
     def financial(branch:, from:, to:)
       period = Revenue.period(branch: branch, from: from, to: to)
-      t = period.totals
-      cogs = Stock.valuation_cogs(branch: branch, from: from, to: to)
-      waste = -StockLedgerEntry.where(branch_id: branch.id, business_day: from..to, kind: "waste").sum(:value_minor)
-      ex = Expenses.summary(branch: branch, from: from, to: to)
-      sales, tax, net = t[:revenue_minor], t[:tax_minor], t[:income_minor]
-      gross = net - cogs[:cogs_minor] - waste
-      net_profit = gross - ex[:total_minor]
+      pl = Finance::ProfitLoss.run(branch: branch, from: from, to: to)
+      op = pl[:operating]
+      sales, tax, net = pl[:revenue][:revenue_minor], pl[:revenue][:tax_collected_minor], pl[:revenue][:net_sales_minor]
+      cogs_minor, gross, net_profit = pl[:cost_of_goods_minor], pl[:gross_profit_minor], pl[:net_profit_minor]
+      book_days = Finance::ProfitLoss.book_net_by_day(branch, from, to)
       days = period.grouped(:business_day)
       income_days = income_by_day(period)
       # Cost of goods and waste per day, the same ledger rows the two P&L lines above are summed from.
@@ -132,14 +141,18 @@ module Reports
         h[l.order.id][:income] += Revenue::INCOME.sum { |k| l.parts[k] }
       end
       { from: from, to: to,
-        cards: { sales_minor: sales, expenses_minor: ex[:total_minor], cogs_minor: cogs[:cogs_minor], net_profit_minor: net_profit, net_margin_percent: net.positive? ? (net_profit * 100.0 / net).round(1) : nil },
-        pnl: { sales_minor: sales, tax_minor: tax, net_minor: net, cogs_minor: cogs[:cogs_minor], waste_minor: waste, gross_profit_minor: gross, gross_margin_percent: net.positive? ? (gross * 100.0 / net).round(1) : nil,
-               expenses_minor: ex[:total_minor], operating_minor: ex[:total_minor], net_profit_minor: net_profit },
-        # revenue_minor stays the day's sales including tax (the Total Sales card); the day's profits add up to Net Profit.
-        daily: (from..to).map { |d| income, cost = income_days[d], -cost_days[d].to_i
-          { date: d, revenue_minor: days.dig(d, :revenue_minor) || 0, income_minor: income, cost_minor: cost, expenses_minor: ex_days[d].to_i, profit_minor: income - cost - ex_days[d].to_i } },
-        expenses_by_category: ex[:by_category].map { |c| c.merge(percent: ex[:total_minor].positive? ? (c[:amount_minor] * 100.0 / ex[:total_minor]).round(1) : 0) },
+        cards: { sales_minor: sales, expenses_minor: op[:expenses_minor], cogs_minor: cogs_minor, net_profit_minor: net_profit, net_margin_percent: pl[:net_margin_percent] },
+        # The books' Profit and Loss, line for line: gross profit is net sales less cost of goods; waste, the stock
+        # count differences and the other entries in the books are operating costs with the expenses.
+        pnl: { sales_minor: sales, tax_minor: tax, net_minor: net, cogs_minor: cogs_minor, gross_profit_minor: gross, gross_margin_percent: pl[:gross_margin_percent],
+               expenses_minor: op[:expenses_minor], waste_minor: op[:waste_minor], stock_differences_minor: op[:stock_differences_minor], other_minor: op[:other_minor],
+               operating_minor: op[:total_minor], net_profit_minor: net_profit },
+        # revenue_minor stays the day's sales including tax (the Total Sales card); profit_minor is the books' net of
+        # the day, so the days add up to Net Profit.
+        daily: (from..to).map { |d| { date: d, revenue_minor: days.dig(d, :revenue_minor) || 0, income_minor: income_days[d], cost_minor: -cost_days[d].to_i, expenses_minor: ex_days[d].to_i, profit_minor: book_days[d].to_i } },
+        expenses_by_category: op[:expenses_by_category].map { |c| c.merge(percent: op[:expenses_minor].positive? ? (c[:amount_minor] * 100.0 / op[:expenses_minor]).round(1) : 0) },
         by_payment_method: Payment.where(branch_id: branch.id, business_day: from..to, status: "captured").group(:method_code).sum(:amount_minor),
+        refunds_by_payment_method: Refund.where(branch_id: branch.id, business_day: from..to).by_method_code,
         aging: aging[:totals],
         receivables: aging[:rows].first(LIST).map { |r| a = r[:aging]; { customer_id: r[:customer][:id], customer: r[:customer][:name], khata_no: r[:customer][:khata_no], owed_minor: a["total"], over_30_minor: a["31_60"] + a["61_90"] + a["over_90"], over_90_minor: a["over_90"] } },
         # revenue_minor: what the customer paid and the order keeps, tax included; net_minor: the same before tax and

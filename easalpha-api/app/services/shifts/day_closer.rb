@@ -67,6 +67,7 @@ module Shifts
         orders: orders.count, paid: sold[:orders], voided: orders.where(status: "voided").count,
         net_sales_minor: sold[:revenue_minor], discount_minor: sold[:discount_minor], tax_minor: sold[:tax_minor],
         by_payment_method: payments.group(:method_code).sum(:amount_minor), refunds_minor: Refund.where(branch_id: branch.id, business_day: day).sum(:amount_minor),
+        refunds_by_payment_method: Refund.where(branch_id: branch.id, business_day: day).by_method_code,
         # Who counted what against what was expected, so the day's page shows each drawer and not only its over or short.
         shifts: shifts.map do |s|
           { id: s.id, cashier_membership_id: s.cashier_membership_id, cashier: names[s.cashier_membership_id], status: s.status, settlement_status: s.settlement_status,

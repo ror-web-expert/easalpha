@@ -158,6 +158,10 @@ Payment status is separate:
    phone, or add a new one.
 5. The cashier adds items: tap a tile, scan a barcode, use Quick Add, or search. An item with sizes or extras opens the
    modifier screen (size, modifier groups, kitchen note, quantity). A deal adds its fixed items as one line.
+   A deal with options (items in a choice group, for example a drink: cola or chai) asks for one choice per group
+   before it can be added; nothing is chosen for the cashier. The chosen item shows under the deal on the order, the
+   kitchen slip and the receipt. The server refuses a deal sent without its choice (`deal.choice_missing`) or with
+   two of one group (`deal.choice_invalid`). The QR page asks the same way.
    An extra must be one that the line's product offers, in a whole number from 1 to 20. An extra that lowers the
    price counts once, and the extras never take a line below zero. A line from a guest (QR page, website) carries a
    whole quantity from 1 to 99 and only extras that are on sale.
@@ -167,7 +171,10 @@ Payment status is separate:
 
 What the system records when an order is placed (`Orders::Transitions.place!`):
 
-- the business day and the day's serial number for the branch;
+- the business day and the day's serial number for the branch. Together they make the order's day number,
+  day-month-year then the serial: `281226-6` is order 6 of 28 Dec 2026. A business with more than one branch has the
+  branch code in front (`MAIN-281226-6`). The till shows it beside `#6` on the order and in the Orders list, and the
+  search finds an order by it;
 - status `placed`, each line marked `sent`;
 - a kitchen ticket of kind `new`;
 - a story entry "punched" with the user, device and amount;
@@ -324,10 +331,19 @@ Reopen:
 | Needs | A reason | A reason, an amount and a method |
 | Order becomes | `voided` | `refunded` when the whole amount goes back |
 | Kitchen | A `cancelled` ticket if it was sent | Nothing |
-| Stock | Not cooked yet: returned (when Return stock on cancellation is on). Ready, served or dispatched: recorded as waste | Full refund: returned or wasted by the same rule. Part refund: no stock moves |
+| Stock | Not cooked yet: returned (when Return stock on cancellation is on). Ready, served or dispatched: recorded as waste | Full refund: the stock stays out and is recorded as waste, because the food was made. Only when the manager switches on "Cancelled before it was made" in the refund dialog do the items go back (and only while Return stock on cancellation is on). Part refund: no stock moves |
 | Also | Table freed, vouchers and coupon uses given back, loyalty points returned, owner alerted on a large void | Money leaves the account it is refunded from. Full refund: the points the order earned are taken back and the points spent on it are returned. Part refund: no points move |
 
 - A paid order cannot be voided. It is refunded.
+- Cancel and refund are two things (owner's rule, 30 Dec 2026). A cancel (void) is an order punched by mistake or
+  called off before it was made: its items go back to stock. A refund is money given back for food that was made:
+  the stock is used up and its full cost stands as waste. Stock leaves at payment, so an order punched by mistake
+  and already paid can only be refunded; for that case the refund dialog has the switch "Cancelled before it was
+  made: items go back to stock", off unless the manager turns it on.
+- A cash refund leaves a till. At the till it is the cashier's own open shift. From the admin page the dialog asks
+  "Cash comes from": the branch's only open till is chosen, several open tills must be picked from, and "Company
+  cash, not a till" books it to the company's cash account. With several tills open and none named the server
+  refuses (`refund.till_required`). The till's expected cash goes down by the refund.
 - A void after cooking writes the recipe ingredients and extras of the order's lines out of stock as waste, also when
   the order had taken no stock yet. Packaging is not wasted. Nothing is written while Deduct on sale is off.
 - A delivery order cannot be voided while its rider still holds the cash collected for it (section 4.3).
@@ -352,8 +368,10 @@ Reopen:
 | Reprint | On request (`receipts.reprint`) | The same receipt marked DUPLICATE. Logged |
 | Order slip, add-on slip, payment slip | Simple mode | Order slip on placing, add-on slip for new items with the same token, payment slip on completion |
 
-- The receipt number is the business day, the branch code and the day's serial. The barcode on the receipt finds the
-  order again when scanned at the till.
+- The receipt number is the order's day number (section 2.4): `281226-6`, with the branch code in front when the
+  business has more than one branch. An order paid before 30 Dec 2026 keeps the number it was printed with (year
+  first, `261228-MAIN-6`) and is still found by it. The barcode on the receipt finds the order again when scanned
+  at the till. A slip printed before payment shows the same number as "Order no".
 - The waiter's name always prints. The cashier's name and the business email print only when their switches are on
   (Settings, Branding).
 - Paper width is 58 or 80 mm.
@@ -625,7 +643,9 @@ Rules:
 - A recipe's source section counts only at its own branch. A sale at another branch takes that branch's default
   section and books the cost there. A refund returns stock to the section the sale took it from.
 - A deal takes the order-type consumables (box, bag) of every product inside it, and its recipe cost is the sum of
-  its parts' recipes.
+  its parts' recipes. Of a deal's options only the one the customer chose takes stock, packaging and a kitchen
+  line; the others take nothing. A deal part that has no recipe, when another part has one, shows the order as
+  "partial" in Deduction Health with the part named.
 - A branch has one default section. Saving a section as the default takes the mark off the branch's other sections.
 - Stock in Hand, Items, the item page with its ledger, Demand (also its "on order" figure) and the Low only filter
   read the stock of the branch being viewed, not the whole business.
@@ -677,7 +697,10 @@ request):
 - Opening stock: the item import posts opening quantities as one Opening Balance document per section. In the books
   an opening balance goes against 3010 Owner's Capital, not against Waste and Spoilage as a count or an adjustment
   does. An item that already has stock movements in the section keeps its level; the import leaves that quantity out
-  and says so. Movements of a voided document do not count as movements.
+  and says so. Movements of a voided document do not count as movements. An import made before 29 Dec 2026 posted
+  an Adjustment, which read as profit; `finance:rebook_import_openings` moves its value to Owner's Capital
+  (`OPERATIONS.md` 8.4). The stock ledger is insert-only, so those rows stay adjustment rows; the Profit and Loss
+  leaves the adjustment rows of an Opening Balance document out of its stock differences.
 
 ### 6.4 Purchasing and receiving
 
@@ -1478,9 +1501,18 @@ Two rules worth knowing when reading reports:
   shows open orders in an Open column and a Still Open card (`PLAN.md` D44). Discount Rate is the discounts as a
   share of gross sales.
 - Profit and margin start from income before tax and tips: in Product & Deal Reports, in the Financial report's
-  Daily Profit/Loss Trend (income, less cost of goods and waste, less expenses), its net margin and its Orders COGS
-  rows, in the Business Overview's gross profit, and in AI Pricing, which sets the cost of one serving against the
-  price before tax.
+  net margin and its Orders COGS rows, in the Business Overview's gross profit, and in AI Pricing, which sets the
+  cost of one serving against the price before tax.
+- There is one profit figure: the books' Profit and Loss (`Finance::ProfitLoss`). The Financial report's cards and
+  its Profit & Loss Statement take every line from it: gross profit is net sales less cost of goods; waste, stock
+  count differences and the other entries in the books are operating costs with the expenses; net profit is gross
+  profit less total operating. The Daily Profit/Loss Trend shows the books' net profit of each day, so the days add
+  up to Net Profit. The Business Overview and the branch comparison show the same gross profit.
+- Every table of money per payment method also carries the refunds: what the method took, what went back through
+  it and what it keeps. This is on the Z report (screen and print), Sales Reports, the Grand Report (also its daily
+  table), the Sales Calendar day, the Financial report, Day close, the Cashier Till report (per cashier, by who gave
+  the money back) and My Till. The "After refunds" table appears only when the period has a refund. The payments
+  export lists each refund on its own row, on the method it went back through, with a minus amount.
 - Cost of goods in Product & Deal Reports and in the Orders COGS rows is read from the stock ledger: the rows that
   still stand for each sold line (its recipe, a size's own recipe, packaging, the parts of a deal). A reopened and
   lowered order costs what it kept. Product & Deal uses a recipe estimate only for a line that holds no stock rows

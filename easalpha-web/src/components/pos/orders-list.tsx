@@ -25,7 +25,7 @@ export function filterOrders(rows: readonly LocalOrder[], f: { q?: string; type?
   return rows.filter((o) => {
     if (typed && o.order_type !== typed) return false;
     if (!term) return true;
-    const fields = [o.label, o.till_serial, o.customer_name, o.table_code, o.waiter_name, o.guest_name, o.receipt_number];
+    const fields = [o.label, o.till_serial, o.customer_name, o.table_code, o.waiter_name, o.guest_name, o.receipt_number, o.day_number];
     if (fields.some((v) => (v ?? "").toLowerCase().includes(term))) return true;
     // "#12" or "12" finds token 12; "t5" or "table 5" finds table 5.
     const bare = term.replace(/^#/, "");
@@ -125,6 +125,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
               <button type="button" aria-current={current || undefined} onClick={() => p.onSelect(o)} className="flex flex-col gap-1 text-left">
                 <span className="flex items-center gap-2">
                   <span className="text-lg font-bold leading-tight">{orderName(o)}</span>
+                  {o.day_number ? <span className="truncate font-mono text-[11px] text-fg-muted" data-testid="row-day-number">{o.day_number}</span> : null}
                   <span className="ml-auto text-base font-bold tabular">{formatMoney(o.total_minor, p.currency)}</span>
                 </span>
                 <span className="flex items-center gap-1.5 text-[13px] text-fg-secondary">

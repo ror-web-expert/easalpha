@@ -51,8 +51,8 @@ export default function CashierTillPage() {
     exportTablePdf({
       title: "Cashier Till Report", subtitle: rangeLabel(range.from, range.to), landscape: true, filename: `cashier-till-${range.from}-${range.to}.pdf`,
       columns: [{ header: "Cashier", key: "name" }, { header: "Orders taken", key: "orders", align: "right" }, { header: "Taken", key: "taken", align: "right" }, { header: "Payments", key: "payments", align: "right" }, { header: "Collected", key: "collected", align: "right" }, { header: "By method", key: "methods" }, { header: "In tills now", key: "tills", align: "right" }, { header: "Shifts", key: "shifts" }],
-      rows: rows.map((x) => ({ name: x.name, orders: x.orders_taken, taken: formatMoney(x.taken_minor), payments: x.payments, collected: formatMoney(x.collected_minor), methods: methodChips(x.collected_by_method).map((m) => `${m.label} ${formatMoney(m.minor)}`).join(", "), tills: formatMoney(x.in_tills_now_minor), shifts: tillShiftsText(x) })),
-      footer: [`Orders taken ${r.totals.orders_taken} (${formatMoney(r.totals.taken_minor)})  |  Collected ${formatMoney(r.totals.collected_minor)}  |  In tills now ${formatMoney(r.totals.in_tills_now_minor)}  |  Unsettled shifts ${r.totals.shifts_unsettled}`, r.note],
+      rows: rows.map((x) => ({ name: x.name, orders: x.orders_taken, taken: formatMoney(x.taken_minor), payments: x.payments, collected: formatMoney(x.collected_minor), methods: [...methodChips(x.collected_by_method).map((m) => `${m.label} ${formatMoney(m.minor)}`), ...methodChips(x.refunded_by_method).map((m) => `${m.label} refunded -${formatMoney(m.minor)}`)].join(", "), tills: formatMoney(x.in_tills_now_minor), shifts: tillShiftsText(x) })),
+      footer: [`Orders taken ${r.totals.orders_taken} (${formatMoney(r.totals.taken_minor)})  |  Collected ${formatMoney(r.totals.collected_minor)}${r.totals.refunded_minor ? `  |  Refunded ${formatMoney(r.totals.refunded_minor)}` : ""}  |  In tills now ${formatMoney(r.totals.in_tills_now_minor)}  |  Unsettled shifts ${r.totals.shifts_unsettled}`, r.note],
     });
   };
   return (
@@ -88,7 +88,7 @@ export default function CashierTillPage() {
                 <TD className="text-fg-secondary">{lastSettled(x.membership_id)}</TD>
                 <TD right className="text-fg-secondary">{formatMoney(x.taken_minor)}</TD>
                 <TD right>{x.payments}</TD>
-                <TD><div className="flex flex-wrap gap-1">{methodChips(x.collected_by_method).map((m) => <Badge key={m.code} variant="outline">{m.label} {formatMoney(m.minor)}</Badge>)}{!Object.keys(x.collected_by_method).length ? <span className="text-xs text-fg-muted">-</span> : null}</div></TD>
+                <TD><div className="flex flex-wrap gap-1">{methodChips(x.collected_by_method).map((m) => <Badge key={m.code} variant="outline">{m.label} {formatMoney(m.minor)}</Badge>)}{!Object.keys(x.collected_by_method).length ? <span className="text-xs text-fg-muted">-</span> : null}{methodChips(x.refunded_by_method).map((m) => <Badge key={`r-${m.code}`} variant="danger">{m.label} refunded -{formatMoney(m.minor)}</Badge>)}</div></TD>
                 <TD right className={x.in_tills_now_minor ? "font-medium text-warning-ink" : "text-fg-muted"}>{formatMoney(x.in_tills_now_minor)}</TD>
                 <TD className="text-fg-secondary">{tillShiftsText(x)}</TD>
               </TR>

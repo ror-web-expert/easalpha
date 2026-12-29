@@ -481,7 +481,8 @@ module Sync
       order = own_branch!(Order.find(need(payload, :order_id)), actor)
       approver = approver_for("orders.refund", actor)
       Payments::Refunder.call(order, amount_minor: payload[:amount_minor].to_i, method_code: payload[:method_code], reason: payload[:reason].to_s, actor: actor, approver: approver, device: @device, id: id,
-                                     shift: Shift.for_till(device: @device, membership: actor, branch: @branch), customer_id: payload[:customer_id].presence)
+                                     shift: Shift.for_till(device: @device, membership: actor, branch: @branch), customer_id: payload[:customer_id].presence,
+                                     restock: ActiveModel::Type::Boolean.new.cast(payload[:restock]) || false)
       "accepted"
     end
 

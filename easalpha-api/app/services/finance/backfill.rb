@@ -32,6 +32,41 @@ module Finance
       end
     end
 
+    # Opening stock that the items import booked as an Adjustment (until 29 Dec 2026). An adjustment's counter account
+    # is Waste and Spoilage, so stock the owner already had read as a gain: profit on a day with no sale (the client's
+    # list of 29 Dec 2026, "opening inventory incorrectly recorded as profit"). The import now posts an Opening
+    # Balance, which is the owner's capital; this books the old ones the same way:
+    # - a voucher on the import's own day moves the value of the stock it brought in from Waste and Spoilage to
+    #   Owner's Capital;
+    # - the document becomes an Opening Balance, unless the same file also took stock out (a negative opening
+    #   quantity, which was a real adjustment: that document stays an Adjustment).
+    # The stock ledger is insert-only (the database refuses any change to a row), so its rows stay adjustment rows
+    # with their quantities, values and days. Finance::ProfitLoss leaves the adjustment rows of an Opening Balance
+    # document out of its stock differences, so the import is on no line of the Profit and Loss once it is rebooked.
+    # A document is found by its voucher, so a second run posts nothing.
+    def import_openings!(dry_run: true)
+      docs = StockDocument.where(kind: "adjustment", status: "posted", reason: IMPORT_REASON)
+                          .where.not(id: JournalEntry.where(ref_table: "stock_documents").where("description LIKE ?", "%#{IMPORT_VOUCHER}%").select(:ref_id)).order(:posted_at, :created_at).to_a
+      run(dry_run) do
+        docs.map do |doc|
+          entries = StockLedgerEntry.where(ref_table: "stock_documents", ref_id: doc.id, kind: "adjustment", reverses_entry_id: nil, reversed_by_entry_id: nil)
+          value = entries.where("quantity > 0").sum(:value_minor).to_i
+          next unless value.positive? # an import with no cost moved no money: nothing was booked as profit
+          mixed = entries.where("quantity < 0").exists?
+          doc.update_columns(kind: "opening_balance", to_section_id: doc.to_section_id || doc.from_section_id, from_section_id: nil, updated_at: Time.current) unless mixed
+          e = Journal.post!(business_day: doc.business_day, description: "#{doc.label} #{IMPORT_VOUCHER}", ref: doc, branch_id: doc.branch_id,
+                            lines: [ { account: "5200", debit_minor: value }, { account: "3010", credit_minor: value } ])
+          row("#{doc.label} opening stock #{doc.business_day} #{money(value)}#{mixed ? ' (the file also took stock out: stays an Adjustment)' : ''}#{locked(doc.branch_id, doc.business_day)}", e)
+        end
+      end
+    end
+
+    # What the rebooking voucher says; the step finds the documents it has already done by it.
+    IMPORT_VOUCHER = "opening stock import: from Waste and Spoilage to Owner's Capital".freeze
+
+    # The reason the items import gives its opening document (Stock::Import), before and after 29 Dec 2026.
+    IMPORT_REASON = "Opening stock import".freeze
+
     # Rider float spends and adjustments recorded before they were booked (29 Dec 2026 review): the float moved and no
     # voucher was posted, so 1030 Petty Cash drifted from what the riders hold and a spend was in no profit figure. A
     # live spend gets the voucher a spend posts now, its category out of Petty Cash. A spend voided back then lowered

@@ -1,5 +1,6 @@
 import type { Deal, ModifierGroup, Product, Variant } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
+import { dealChoicesInput, dealChoicesKey, type DealChoice } from "./deal-choices";
 
 // Pure helpers for the guest QR ordering page (/q/<table token>): the cart a guest builds on their phone, modifier
 // rules, totals and the wording of an order's state. No React; tested in qr-guest.test.ts.
@@ -36,12 +37,15 @@ export interface QrCartModifier { modifier_id: string; name: string; price_minor
 export interface QrCartLine {
   key: string; product_id: string | null; variant_id: string | null; deal_id: string | null; name: string; detail: string | null;
   unit_minor: number; modifiers: QrCartModifier[]; notes: string | null; quantity: number;
+  /** A deal's chosen options, one per choice group (lib/deal-choices). */
+  deal_choices?: DealChoice[];
 }
 
 /** One line per product, size, modifier set and note; the same choice tapped twice bumps the quantity. */
-export function qrLineKey(productId: string | null, variantId: string | null, dealId: string | null, modifiers: QrCartModifier[], notes: string | null): string {
+export function qrLineKey(productId: string | null, variantId: string | null, dealId: string | null, modifiers: QrCartModifier[], notes: string | null, choices?: DealChoice[] | null): string {
   const mods = [...modifiers].sort((a, b) => a.modifier_id.localeCompare(b.modifier_id)).map((m) => `${m.modifier_id}x${m.quantity}`).join(",");
-  return [dealId ? `d:${dealId}` : `p:${productId}`, variantId ?? "", mods, (notes ?? "").trim()].join("|");
+  // A deal with another drink chosen is another line; a line with no choices keeps the key it always had.
+  return [dealId ? `d:${dealId}` : `p:${productId}`, variantId ?? "", mods, (notes ?? "").trim(), ...(choices?.length ? [dealChoicesKey(choices)] : [])].join("|");
 }
 
 export function qrLineTotal(line: QrCartLine): number {
@@ -58,7 +62,7 @@ export function qrCount(lines: QrCartLine[]): number {
 
 /** Adds a line or bumps the matching one. */
 export function qrAddLine(lines: QrCartLine[], line: Omit<QrCartLine, "key">): QrCartLine[] {
-  const key = qrLineKey(line.product_id, line.variant_id, line.deal_id, line.modifiers, line.notes);
+  const key = qrLineKey(line.product_id, line.variant_id, line.deal_id, line.modifiers, line.notes, line.deal_choices);
   const existing = lines.find((l) => l.key === key);
   if (existing) return lines.map((l) => (l.key === key ? { ...l, quantity: l.quantity + line.quantity } : l));
   return [...lines, { ...line, key }];
@@ -110,7 +114,7 @@ export function qrPrice(product: Product & { price_minor?: number }, variant: Va
 /** The lines as POST /qr/:token/orders wants them. */
 export function qrOrderLines(lines: QrCartLine[]) {
   return lines.map((l) => ({
-    ...(l.deal_id ? { deal_id: l.deal_id } : { product_id: l.product_id, variant_id: l.variant_id ?? undefined }),
+    ...(l.deal_id ? { deal_id: l.deal_id, deal_choices: dealChoicesInput(l.deal_choices) } : { product_id: l.product_id, variant_id: l.variant_id ?? undefined }),
     quantity: l.quantity,
     modifiers: l.modifiers.length ? l.modifiers.map((m) => ({ modifier_id: m.modifier_id, quantity: m.quantity })) : undefined,
     notes: l.notes ?? undefined,

@@ -22,7 +22,12 @@ module Reports
       # reopened or refunded (its payments stay on the books while the order leaves the paid set).
       methods = payments.group(:method_code).pluck(Arel.sql("method_code, count(*), sum(amount_minor)")).map do |code, c, amt|
         { method: code, count: c, amount_minor: amt.to_i, share_percent: collected.zero? ? 0 : (amt.to_i * 100.0 / collected).round(1) }
-      end.sort_by { |r| -r[:amount_minor] }
+      end
+      # What went back through each method in the period, and what the method keeps (30 Dec 2026: refunds were one
+      # figure for the period, on no method). A method that only gave money back in the period has a row too.
+      back = Refund.where(branch_id: branch.id, business_day: from..to).by_method_code
+      (back.keys - methods.map { |r| r[:method] }).each { |code| methods << { method: code, count: 0, amount_minor: 0, share_percent: 0 } }
+      methods = methods.map { |r| r.merge(refunds_minor: back[r[:method]].to_i, net_minor: r[:amount_minor] - back[r[:method]].to_i) }.sort_by { |r| -r[:amount_minor] }
       unpaid = Order.where(branch_id: branch.id, business_day: from..to).where(status: UNPAID_OPEN_STATUSES).where("paid_minor < total_minor")
       unpaid_direct = Order.where(branch_id: branch.id, business_day: from..to, unpaid_direct: true)
       complimentary = Order.where(branch_id: branch.id, business_day: from..to, is_staff_meal: true)
@@ -31,6 +36,7 @@ module Reports
       # Unpaid: open orders not yet paid in full and orders completed unpaid, one amount for the figure and its share.
       unpaid_minor = unpaid_amount(unpaid) + unpaid_amount(direct_only)
       { from: from, to: to, sales_minor: sales, orders: sold[:orders], methods: methods, methods_total_minor: collected, collected_minor: collected,
+        refunds_minor: back.values.sum, net_collected_minor: collected - back.values.sum,
         unpaid: { count: unpaid.count + direct_only.count, amount_minor: unpaid_minor, share_percent: sales.zero? ? 0 : (unpaid_minor * 100.0 / sales).round(1) },
         complimentary: { count: complimentary.count, amount_minor: complimentary.sum(:subtotal_minor), share_percent: sales.zero? ? 0 : (complimentary.sum(:subtotal_minor) * 100.0 / sales).round(1) },
         account_receipts: { count: account_receipts.count, amount_minor: account_receipts.sum(:amount_minor), by_method: account_receipts.joins(:payment_method).group("payment_methods.code").sum(:amount_minor) },

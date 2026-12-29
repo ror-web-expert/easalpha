@@ -3,7 +3,7 @@ import type { ZReport } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
-import { zCashRows, zHeaderRows, zMethodLabel, zSalesRows } from "@/lib/z-report-rows";
+import { zCashRows, zHeaderRows, zSalesRows, zMethodRows } from "@/lib/z-report-rows";
 import { Stat } from "@/components/ui";
 
 export function ZReportView({ z, currency, hideExpected }: { z: ZReport; currency?: string; hideExpected?: boolean }) {
@@ -26,8 +26,9 @@ export function ZReportView({ z, currency, hideExpected }: { z: ZReport; currenc
       </section>
       <section>
         <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-fg-secondary">By payment method</h4>
-        {Object.entries(z.by_payment_method ?? {}).map(([k, v]) => <Stat key={k} label={zMethodLabel(z, k)} value={m(v)} />)}
-        {!Object.keys(z.by_payment_method ?? {}).length ? <p className="text-xs text-fg-muted">No payments</p> : null}
+        {/* A method that gave money back lists its refunds and what it keeps under it (lib/z-report-rows). */}
+        {zMethodRows(z).map((r) => <Stat key={r.key} label={r.label} className={r.kind === "collected" ? undefined : "pl-3"} value={r.kind === "refunds" ? `-${m(-r.minor)}` : r.kind === "net" ? <b>{m(r.minor)}</b> : m(r.minor)} tone={r.kind === "refunds" ? "danger" : undefined} />)}
+        {!zMethodRows(z).length ? <p className="text-xs text-fg-muted">No payments</p> : null}
       </section>
       <section>
         <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-fg-secondary">By order type</h4>

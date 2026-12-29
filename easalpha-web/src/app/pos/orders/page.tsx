@@ -94,7 +94,7 @@ function OrdersScreen() {
   const openByReceipt = useCallback(async (code: string) => {
     const wanted = code.trim().toLowerCase();
     const serial = isTillSerial(code);
-    const same = (o: LocalOrder) => [o.receipt_number, o.till_serial, o.label].some((v) => (v ?? "").toLowerCase() === wanted);
+    const same = (o: LocalOrder) => [o.receipt_number, o.day_number, o.till_serial, o.label].some((v) => (v ?? "").toLowerCase() === wanted);
     const local = (await listLocalOrders(day).catch(() => [])).find(same) ?? (serial ? await findLocalOrder(code).catch(() => null) : null);
     const open = (o: LocalOrder) => { setTab("all"); setSel(o); };
     if (local && (local.business_day === day || local.local_only || !isOnline())) { open(local); return; }
@@ -102,7 +102,7 @@ function OrdersScreen() {
     try {
       const page = await api<{ data: Order[] }>("/orders", { auth: "pos", query: serial ? { q: code.trim(), all_days: true } : { q: code.trim() } });
       // Only the exact code: GET /orders?q= also matches customers and labels, and a scan must never open someone else's order.
-      const found = page.data.find((o) => ((serial ? o.till_serial : o.receipt_number) ?? "").toLowerCase() === wanted);
+      const found = page.data.find((o) => (serial ? [o.till_serial] : [o.receipt_number, o.day_number]).some((v) => (v ?? "").toLowerCase() === wanted));
       if (!found) { if (local) open(local); else toast.error("No such receipt", `No order has the receipt number ${code}.`); return; }
       // The search answers with summary rows, which carry no lines: the full order is what the detail, a refund or a
       // reopen need (review R2). Should that call fail, the summary is stored and the lines already cached are kept.

@@ -64,17 +64,20 @@ RSpec.describe "Financial report: every profit figure agrees with its profit and
     ok!
 
     f = financial(day - 2, day)
-    expect(f[:pnl]).to include(sales_minor: 104_400, tax_minor: 14_400, net_minor: 90_000, cogs_minor: 40_000, waste_minor: 20_000, gross_profit_minor: 30_000, expenses_minor: 5_000, net_profit_minor: 25_000)
+    # Gross profit is net sales less cost of goods, as the books' Profit and Loss on the same page has it (30 Dec
+    # 2026: this page took the waste off it too, so the page held two gross profits); waste is an operating cost.
+    expect(f[:pnl]).to include(sales_minor: 104_400, tax_minor: 14_400, net_minor: 90_000, cogs_minor: 40_000, gross_profit_minor: 50_000, expenses_minor: 5_000, waste_minor: 20_000,
+                               stock_differences_minor: 0, other_minor: 0, operating_minor: 25_000, net_profit_minor: 25_000)
     today = f[:daily].find { |r| r[:date] == day.iso8601 }
     expect(today).to include(revenue_minor: 104_400, income_minor: 90_000, cost_minor: 60_000, expenses_minor: 5_000, profit_minor: 25_000)
     expect(f[:daily].sum { |r| r[:profit_minor] }).to eq(f[:pnl][:net_profit_minor])
     expect(f[:daily].first).to include(revenue_minor: 0, profit_minor: 0) # a day with no trade
     # Both margins are a share of revenue before tax.
-    expect(f[:pnl][:gross_margin_percent]).to eq(33.3)
+    expect(f[:pnl][:gross_margin_percent]).to eq(55.6)
     expect(f[:cards]).to include(net_profit_minor: 25_000, net_margin_percent: 27.8)
     # The books' own statement on the same page says the same.
     get "/api/v1/finance/profit_loss?from=#{day}&to=#{day}", headers: headers
-    expect(ok!).to include(net_profit_minor: 25_000, net_margin_percent: 27.8)
+    expect(ok!).to include(gross_profit_minor: 50_000, gross_margin_percent: 55.6, net_profit_minor: 25_000, net_margin_percent: 27.8)
 
     # Each order: profit and margin on its revenue before tax.
     expect(f[:orders_cogs].size).to eq(2)
@@ -83,6 +86,34 @@ RSpec.describe "Financial report: every profit figure agrees with its profit and
     # Business Overview: the gross profit beside the margin is the same income less the same cost.
     get "/api/v1/reports/business_overview", headers: headers
     expect(ok![:today]).to include(revenue_minor: 104_400, gross_margin_percent: 55.6, gross_profit_minor: 50_000)
+  end
+
+  # 30 Dec 2026, the client's report: "P&L and financial reports are not properly aligned". The Financial page left
+  # the stock count differences and every other entry in the books out of its net profit, so a day with a stock
+  # adjustment or a cash payout showed one net profit in its cards and another in the Profit and Loss under them.
+  it "shows the books' net profit, line for line, on a day with a stock adjustment and a journal voucher" do
+    bun = item!("Bun", 20_000)
+    api_post "/api/v1/recipes", { product_id: m[:burger].id, name: "Burger", lines: [ { stock_item_id: bun[:id], quantity: 1 } ] }, headers: headers
+    ok!
+    sell!([ { product_id: m[:burger].id } ])
+    # Three buns lost in a stock adjustment (Rs 600), and Rs 30 of bank charges booked by a journal voucher.
+    api_post "/api/v1/stock_documents", { kind: "adjustment", from_section_id: kitchen.id, reason: "Recount", post: true, lines: [ { stock_item_id: bun[:id], quantity: -3 } ] }, headers: headers
+    ok!
+    api_post "/api/v1/finance/journal", { description: "Bank charges", lines: [ { code: "5190", debit_minor: 3_000 }, { code: "1010", credit_minor: 3_000 } ] }, headers: headers
+    ok!
+
+    get "/api/v1/finance/profit_loss?from=#{day}&to=#{day}", headers: headers
+    books = ok!
+    f = financial
+    expect(books[:operating][:stock_differences_minor]).to be_positive
+    expect(books[:operating][:other_minor]).to eq(3_000)
+    expect(f[:pnl]).to include(net_minor: books[:revenue][:net_sales_minor], cogs_minor: books[:cost_of_goods_minor], gross_profit_minor: books[:gross_profit_minor],
+                               gross_margin_percent: books[:gross_margin_percent], expenses_minor: books[:operating][:expenses_minor], waste_minor: books[:operating][:waste_minor],
+                               stock_differences_minor: books[:operating][:stock_differences_minor], other_minor: books[:operating][:other_minor],
+                               operating_minor: books[:operating][:total_minor], net_profit_minor: books[:net_profit_minor])
+    expect(f[:cards]).to include(net_profit_minor: books[:net_profit_minor], net_margin_percent: books[:net_margin_percent], cogs_minor: books[:cost_of_goods_minor])
+    expect(f[:pnl][:gross_profit_minor] - f[:pnl][:operating_minor]).to eq(f[:pnl][:net_profit_minor])
+    expect(f[:daily].sum { |r| r[:profit_minor] }).to eq(books[:net_profit_minor])
   end
 
   it "counts an order's stock once after it was reopened and lowered, as its Cost Analysis and the P&L do" do

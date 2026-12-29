@@ -11,6 +11,7 @@ import { GrandSections } from "@/components/admin/report-sections";
 import { methodTotalsText, pctOf } from "@/components/admin/report-helpers";
 import { Badge, Card, CardBody, CardHeader, CardTitle, EmptyRow, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { Breakdown, DonutChart } from "@/components/charts/charts";
+import { MethodRefunds } from "@/components/method-refunds";
 
 const BREAKDOWN_LABELS: Record<string, string> = { counted_in_sales: "Counted in Sales", still_open: "Still Open", complimentary: "Complimentary", cancelled: "Cancelled" };
 const methodTone = (code: string) => (code === "cash" ? "success" : code === "account" ? "warning" : "info");
@@ -30,6 +31,11 @@ export default function GrandReportPage() {
   const methodCodes = d?.method_codes ?? methods.map((m) => m.method);
   const exportRows = [
     ...methods.map((m) => ({ line: titleCase(m.method), count: m.count, amount: formatMoney(m.amount_minor), share: `${m.share_percent}% of collected` })),
+    // What went back through each method, and what it keeps, when the period has a refund.
+    ...methods.filter((m) => m.refunds_minor).flatMap((m) => [
+      { line: `${titleCase(m.method)} refunds`, count: "", amount: `-${formatMoney(m.refunds_minor ?? 0)}`, share: "" },
+      { line: `${titleCase(m.method)} net`, count: "", amount: formatMoney(m.net_minor ?? m.amount_minor), share: "" },
+    ]),
     ...(s ? [
       { line: "Unpaid", count: s.unpaid.count, amount: formatMoney(s.unpaid.amount_minor), share: `${s.unpaid.share_percent}% of sales` },
       { line: "Complimentary", count: s.complimentary.count, amount: formatMoney(s.complimentary.amount_minor), share: `${s.complimentary.share_percent}% of sales` },
@@ -44,12 +50,12 @@ export default function GrandReportPage() {
         name: "grand-report",
         columns: [{ header: "Line", key: "line" }, { header: "Count", key: "count", align: "right" }, { header: "Amount", key: "amount", align: "right" }, { header: "Share", key: "share", align: "right" }],
         rows: exportRows,
-        footer: s ? [`Sales ${formatMoney(s.sales_minor)}  |  ${s.orders} orders sold  |  Money collected ${formatMoney(collected)}  |  On account ${formatMoney(s.on_account_minor)}`] : undefined,
+        footer: s ? [`Sales ${formatMoney(s.sales_minor)}  |  ${s.orders} orders sold  |  Money collected ${formatMoney(collected)}${s.refunds_minor ? `  |  Refunds ${formatMoney(s.refunds_minor)}  |  Net collected ${formatMoney(s.net_collected_minor ?? collected - s.refunds_minor)}` : ""}  |  On account ${formatMoney(s.on_account_minor)}`] : undefined,
         sections: d ? [
           { title: "Payments Received (Customer Accounts)", columns: [{ header: "DATE", key: "date" }, { header: "CUSTOMER", key: "customer" }, { header: "METHOD", key: "method" }, { header: "NOTE", key: "note" }, { header: "AMOUNT", key: "amount", align: "right" }],
             rows: d.payments_received.map((p) => ({ date: formatDate(p.date), customer: p.customer ?? "", method: titleCase(p.method ?? ""), note: p.note ?? "", amount: formatMoney(p.amount_minor) })) },
           { title: "Daily Sales Breakdown", columns: [{ header: "DATE", key: "date" }, ...methodCodes.map((c) => ({ header: titleCase(c).toUpperCase(), key: c, align: "right" as const })), { header: "UNPAID", key: "unpaid", align: "right" }, { header: "TOTAL", key: "total", align: "right" }],
-            rows: d.daily.map((r) => ({ date: formatDate(r.date), ...Object.fromEntries(methodCodes.map((c) => [c, formatMoney(r.methods[c] ?? 0)])), unpaid: formatMoney(r.unpaid_minor), total: formatMoney(r.total_minor) })) },
+            rows: d.daily.map((r) => ({ date: formatDate(r.date), ...Object.fromEntries(methodCodes.map((c) => [c, r.refunds?.[c] ? `${formatMoney(r.methods[c] ?? 0)} (-${formatMoney(r.refunds[c])} refunded)` : formatMoney(r.methods[c] ?? 0)])), unpaid: formatMoney(r.unpaid_minor), total: formatMoney(r.total_minor) })) },
         ] : undefined,
       }}>
       {g && s ? (
@@ -62,7 +68,7 @@ export default function GrandReportPage() {
           </Cards>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card><CardHeader><CardTitle>Sales by Payment Method</CardTitle><span className="text-sm text-fg-secondary">Rs collected</span></CardHeader><CardBody><Breakdown data={Object.fromEntries(methods.map((m) => [titleCase(m.method), m.amount_minor]))} /></CardBody></Card>
+            <Card><CardHeader><CardTitle>Sales by Payment Method</CardTitle><span className="text-sm text-fg-secondary">Rs collected</span></CardHeader><CardBody><Breakdown data={Object.fromEntries(methods.map((m) => [titleCase(m.method), m.amount_minor]))} /><MethodRefunds collected={Object.fromEntries(methods.map((m) => [m.method, m.amount_minor]))} refunds={Object.fromEntries(methods.map((m) => [m.method, m.refunds_minor ?? 0]))} /></CardBody></Card>
             <Card><CardHeader><CardTitle>Payment Distribution</CardTitle><span className="text-sm text-fg-secondary">Share of money collected</span></CardHeader><CardBody><DonutChart data={Object.fromEntries(methods.map((m) => [titleCase(m.method), m.amount_minor]))} money empty="No payments in this period" /></CardBody></Card>
           </div>
 
@@ -110,10 +116,10 @@ export default function GrandReportPage() {
               <THead><tr><TH>DATE</TH>{methodCodes.map((c) => <TH key={c} right>{titleCase(c).toUpperCase()}</TH>)}<TH right>UNPAID</TH><TH right>TOTAL</TH></tr></THead>
               <TBody>
                 {d?.daily.length ? d.daily.map((r) => (
-                  <TR key={r.date}><TD className="font-medium">{formatDate(r.date)}</TD>{methodCodes.map((c) => <TD key={c} right className={r.methods[c] ? "" : "text-fg-muted"}>{r.methods[c] ? formatMoney(r.methods[c]) : "-"}</TD>)}<TD right className={r.unpaid_minor ? "text-danger" : "text-fg-muted"}>{r.unpaid_minor ? formatMoney(r.unpaid_minor) : "-"}</TD><TD right className="font-medium">{formatMoney(r.total_minor)}</TD></TR>
+                  <TR key={r.date}><TD className="font-medium">{formatDate(r.date)}</TD>{methodCodes.map((c) => <TD key={c} right className={r.methods[c] ? "" : "text-fg-muted"}>{r.methods[c] ? formatMoney(r.methods[c]) : "-"}{r.refunds?.[c] ? <span className="block text-xs text-danger">-{formatMoney(r.refunds[c])} refunded</span> : null}</TD>)}<TD right className={r.unpaid_minor ? "text-danger" : "text-fg-muted"}>{r.unpaid_minor ? formatMoney(r.unpaid_minor) : "-"}</TD><TD right className="font-medium">{formatMoney(r.total_minor)}</TD></TR>
                 )) : <EmptyRow colSpan={methodCodes.length + 3}>No sales in this period</EmptyRow>}
               </TBody>
-              {d?.daily.length ? <tfoot><tr className="border-t bg-muted/40 font-medium"><TD>Total</TD>{methodCodes.map((c) => <TD key={c} right>{formatMoney(d.daily.reduce((a, r) => a + (r.methods[c] ?? 0), 0))}</TD>)}<TD right>{formatMoney(d.daily.reduce((a, r) => a + r.unpaid_minor, 0))}</TD><TD right>{formatMoney(d.daily.reduce((a, r) => a + r.total_minor, 0))}</TD></tr></tfoot> : null}
+              {d?.daily.length ? <tfoot><tr className="border-t bg-muted/40 font-medium"><TD>Total</TD>{methodCodes.map((c) => { const back = d.daily.reduce((a, r) => a + (r.refunds?.[c] ?? 0), 0); return <TD key={c} right>{formatMoney(d.daily.reduce((a, r) => a + (r.methods[c] ?? 0), 0))}{back ? <span className="block text-xs font-normal text-danger">-{formatMoney(back)} refunded</span> : null}</TD>; })}<TD right>{formatMoney(d.daily.reduce((a, r) => a + r.unpaid_minor, 0))}</TD><TD right>{formatMoney(d.daily.reduce((a, r) => a + r.total_minor, 0))}</TD></tr></tfoot> : null}
             </Table>
           </Card>
 

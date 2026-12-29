@@ -11,6 +11,7 @@ import { Cards, FilterBar, PageHeader, useBusinessToday } from "@/components/adm
 import { useAction } from "@/components/admin/crud";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Checkbox, Dialog, Field, Input, Loading, Stat, SummaryCard, Textarea } from "@/components/ui";
 import { Breakdown } from "@/components/charts/charts";
+import { MethodRefunds } from "@/components/method-refunds";
 
 export default function DayClosePage() {
   // The page opens on the branch's business day, not the calendar date: after midnight the day still trading is
@@ -57,7 +58,7 @@ export default function DayClosePage() {
             </Card>
             <Card>
               <CardHeader><CardTitle>By payment method</CardTitle></CardHeader>
-              <CardBody><Breakdown data={d.summary?.by_payment_method} /></CardBody>
+              <CardBody><Breakdown data={d.summary?.by_payment_method} /><MethodRefunds collected={d.summary?.by_payment_method} refunds={d.summary?.refunds_by_payment_method} /></CardBody>
             </Card>
           </div>
         </>

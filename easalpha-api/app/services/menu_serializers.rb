@@ -67,7 +67,14 @@ module MenuSerializers
   def deal(d)
     { id: d.id, name: d.name, description: d.description, image_key: d.image_key, price_minor: d.price_minor, active: d.active, show_online: d.show_online, is_favourite: d.is_favourite,
       valid_from: d.valid_from_day&.iso8601, valid_to: d.valid_to_day&.iso8601, tax_rate_id: d.tax_rate_id, sort_order: d.sort_order, # days, as the date boxes take them (S9)
-      items: d.deal_items.map { |i| { id: i.id, product_id: i.product_id, variant_id: i.variant_id, quantity: i.quantity, choice_group: i.choice_group } } }
+      # name: only on an option (an item in a choice group), for the till's and the QR page's "choose one" buttons: an
+      # option may be a dish the guest menu does not list, so the page cannot look its name up (30 Dec 2026).
+      items: d.deal_items.map { |i| { id: i.id, product_id: i.product_id, variant_id: i.variant_id, quantity: i.quantity, choice_group: i.choice_group, name: i.choice_group ? deal_option_name(i) : nil } } }
+  end
+
+  def deal_option_name(item)
+    size = item.variant_id && item.product.variants.find { |v| v.id == item.variant_id }&.name
+    size ? "#{item.product.name} (#{size})" : item.product.name
   end
 
   def promotion(p)

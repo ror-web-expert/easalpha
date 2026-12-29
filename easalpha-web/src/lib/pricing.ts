@@ -1,5 +1,6 @@
 // Local pricing for the till, mirroring easalpha-api app/services/orders/pricing.rb and Product#price_for.
 import type { BusinessSettings, Catalog, DiscountType, Product, TaxRate, Variant } from "@/lib/types";
+import { dealChoicesInput, dealChoicesKey, type DealChoice } from "./deal-choices";
 
 export interface CartModifier { modifier_id: string; name: string; price_minor: number; quantity: number }
 export interface CartLine {
@@ -8,6 +9,8 @@ export interface CartLine {
   product_id?: string;
   variant_id?: string | null;
   deal_id?: string;
+  /** A deal's chosen options, one per choice group (lib/deal-choices): sent with the line, shown under its name. */
+  deal_choices?: DealChoice[];
   name: string;
   unit_price_minor: number;
   quantity: number;
@@ -289,6 +292,7 @@ export function toLineInput(l: CartLine) {
     product_id: l.product_id,
     variant_id: l.variant_id ?? undefined,
     deal_id: l.deal_id,
+    deal_choices: l.deal_id ? dealChoicesInput(l.deal_choices) : undefined,
     quantity: l.quantity,
     // Always sent: null clears a line's notes on the server, which keeps them when the key is left out (the cashier
     // emptied the note, the server kept it, and the line's kind for the kitchen slip no longer matched; 22 Dec 2026).
@@ -310,7 +314,7 @@ export function sameServerItem(a: Omit<CartLine, "key">, b: Omit<CartLine, "key"
   const extras = (l: Omit<CartLine, "key">) => JSON.stringify((l.modifiers ?? []).map((m) => `${m.modifier_id}x${m.quantity}`).sort());
   const open = (l: Omit<CartLine, "key">) => (l.open_item ? `${l.open_item.name}|${l.open_item.price_minor}` : null);
   return (a.product_id ?? null) === (b.product_id ?? null) && (a.variant_id ?? null) === (b.variant_id ?? null)
-    && (a.deal_id ?? null) === (b.deal_id ?? null) && open(a) === open(b) && extras(a) === extras(b);
+    && (a.deal_id ?? null) === (b.deal_id ?? null) && dealChoicesKey(a.deal_choices) === dealChoicesKey(b.deal_choices) && open(a) === open(b) && extras(a) === extras(b);
 }
 
 /**
@@ -340,4 +344,12 @@ export function menuPriced<T extends Omit<CartLine, "key">>(line: T, catalog: Ca
     tax_inclusive: tax.inclusive,
     modifiers: line.modifiers.map((m) => { const x = menu.find((y) => y.id === m.modifier_id); return x ? { ...m, name: x.name, price_minor: x.price_minor } : m; }),
   };
+}
+
+/**
+ * What a line shows and prints under its name: its extras, and for a deal the options the customer chose (the
+ * kitchen must read which drink). One list, so no screen or slip shows the one and forgets the other.
+ */
+export function lineExtras(l: Pick<CartLine, "modifiers" | "deal_choices">): { name: string; price_minor?: number | null }[] {
+  return [...(l.deal_choices ?? []).map((c) => ({ name: c.name })), ...(l.modifiers ?? [])];
 }

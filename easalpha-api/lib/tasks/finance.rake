@@ -33,6 +33,11 @@ namespace :finance do
     backfill.call(:rider_float!, "rider float spend(s) and adjustment(s)")
   end
 
+  desc "Book opening stock that old item imports posted as an Adjustment (before 29 Dec 2026) to Owner's Capital. Dry run unless DRY_RUN=0; SLUG=... for one business."
+  task rebook_import_openings: :environment do
+    backfill.call(:import_openings!, "opening stock import(s)")
+  end
+
   desc "Move the canteen subsidy and salary deduction balances out of Cash at Bank and close those accounts (7 Nov 2026). Dry run unless DRY_RUN=0; SLUG=... for one business."
   task reclass_internal_methods: :environment do
     backfill.call(:internal_methods!, "line(s) for internal methods")

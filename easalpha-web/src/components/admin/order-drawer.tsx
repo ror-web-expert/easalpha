@@ -5,12 +5,12 @@ import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError, errorMessage } from "@/lib/api";
-import type { CostAnalysis, Delivery, Order, PaymentMethod, Receipt, Refund, Rider } from "@/lib/types";
+import type { CostAnalysis, Delivery, Order, PaymentMethod, Receipt, Refund, Rider, Shift } from "@/lib/types";
 import { defaultRefundMethod, paidBy } from "@/lib/refund-method";
 import { formatMoney, formatPercent, formatQty } from "@/lib/money";
 import { formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
-import { Badge, Button, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, Sheet, Stat, SummaryCard, Table, TBody, TD, TH, THead, TR, Tabs, Textarea, orderStatusVariant, orderTypeVariant } from "@/components/ui";
+import { Badge, Button, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, Sheet, Stat, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Tabs, Textarea, orderStatusVariant, orderTypeVariant } from "@/components/ui";
 import { useApproval } from "@/components/approval";
 import { toast } from "@/store/toast";
 import { useAuthStore, useCan } from "@/store/auth";
@@ -18,7 +18,7 @@ import { useList } from "@/components/admin/crud";
 import { OrderStory } from "@/components/admin/order-story";
 import { isSpecOpen, orderCode, paymentMethods, reopenLine, sourceLabel, specPaymentVariant, specStatusVariant } from "@/components/admin/order-helpers";
 import { billRows } from "@/lib/bill";
-import { refundOffer } from "@/lib/refunds";
+import { defaultRefundTill, NO_TILL, refundCanRestock, refundDoneNote, refundNeedsTill, refundOffer, RESTOCK_HINT, RESTOCK_OFF_LABEL, RESTOCK_ON_LABEL, tillLabel } from "@/lib/refunds";
 
 type Tab = "details" | "cost" | "payments";
 
@@ -45,7 +45,15 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
   const [method, setMethod] = useState("cash");
   // A split bill on several accounts: whose account a khata refund goes back to (the server asks when it cannot tell).
   const [creditTo, setCreditTo] = useState<string>("");
+  // Owner's rule, 30 Dec 2026: a refund keeps the stock out as waste; the items go back only for an order cancelled
+  // before it was made, and the manager says so here.
+  const [restock, setRestock] = useState(false);
   const methods = useQuery({ queryKey: ["payment_methods"], queryFn: () => api<{ data: PaymentMethod[] }>("/payment_methods"), enabled: refundOpen });
+  // The till a cash refund leaves (lib/refunds): the open tills of the branch, the only one chosen for the manager.
+  const [till, setTill] = useState("");
+  const tills = useQuery({ queryKey: ["shifts", "open"], queryFn: () => api<{ data: (Shift & { cashier_name?: string | null })[] }>("/shifts", { query: { status: "open" } }), enabled: refundOpen });
+  const openTills = tills.data?.data ?? [];
+  useEffect(() => { if (refundOpen) setTill(defaultRefundTill(tills.data?.data ?? [])); }, [refundOpen, tills.data]);
   const invalidate = () => {
     ["order", "order_receipt", "order_delivery", "order_cost"].forEach((k) => qc.invalidateQueries({ queryKey: [k, id] }));
     ["orders", "orders_summary", "orders_pending", "pills", "dashboard"].forEach((k) => qc.invalidateQueries({ queryKey: [k] }));
@@ -57,8 +65,8 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
     onError: (e) => toast.error("Could not void", errorMessage(e)),
   });
   const refundM = useMutation({
-    mutationFn: () => run((pin) => api<{ refund: Refund; order: Order }>(`/orders/${id}/refunds`, { method: "POST", body: { amount_minor: amount, method_code: method, reason, approver_pin: pin, ...(isKhata(method) && creditTo ? { customer_id: creditTo } : {}) } }), `Refund ${formatMoney(amount)} on ${o?.label}`),
-    onSuccess: () => { toast.success("Refund recorded"); setRefundOpen(false); setReason(""); invalidate(); },
+    mutationFn: () => run((pin) => api<{ refund: Refund; order: Order; stock_action?: string | null }>(`/orders/${id}/refunds`, { method: "POST", body: { amount_minor: amount, method_code: method, reason, approver_pin: pin, ...(isKhata(method) && creditTo ? { customer_id: creditTo } : {}), ...(isCash(method) && till ? { shift_id: till } : {}), ...(restock && o && refundCanRestock(o, amount) ? { restock: true } : {}) } }), `Refund ${formatMoney(amount)} on ${o?.label}`),
+    onSuccess: (r) => { toast.success("Refund recorded", refundDoneNote(r.stock_action)); setRefundOpen(false); setReason(""); setRestock(false); invalidate(); },
     onError: (e) => toast.error("Could not refund", errorMessage(e)),
   });
   const reopenM = useMutation({
@@ -87,6 +95,7 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
   const refundable = o ? refundOffer(o) : null;
   const accounts = receipt.data?.khata?.accounts ?? [];
   const isKhata = (code: string) => methods.data?.data.find((m) => m.code === code)?.kind === "khata";
+  const isCash = (code: string) => (methods.data?.data.find((m) => m.code === code)?.kind ?? code) === "cash";
   const canReopen = o && o.spec_status === "completed" && can("REOPEN_ORDER", "orders.refund");
   const canComplete = o && isSpecOpen(o.spec_status) && sent && can("COMPLETE_ORDER", "orders.create");
   const header = o ? reopenLine(o.reopen_count, o.edit_count) : null;
@@ -204,7 +213,7 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
         <Field label="Reason"><Textarea value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Customer left, wrong order…" autoFocus /></Field>
       </Dialog>
       <Dialog open={refundOpen} onClose={() => setRefundOpen(false)} title={`Refund ${o?.label}`} description={`Paid ${formatMoney(o?.paid_minor, currency)}. Manager only.`} size="sm"
-        footer={<><Button variant="secondary" onClick={() => setRefundOpen(false)}>Cancel</Button><Button variant="destructive" loading={refundM.isPending} disabled={!reason.trim() || amount <= 0} onClick={() => refundM.mutate()}>Refund {formatMoney(amount, currency)}</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setRefundOpen(false)}>Cancel</Button><Button variant="destructive" loading={refundM.isPending} disabled={!reason.trim() || amount <= 0 || refundNeedsTill(isCash(method), openTills, till)} onClick={() => refundM.mutate()}>Refund {formatMoney(amount, currency)}</Button></>}>
         <div className="space-y-3">
           <Field label="Amount"><MoneyInput value={amount} onChange={setAmount} /></Field>
           <Field label="Method">
@@ -212,6 +221,15 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
               {(methods.data?.data ?? [{ code: "cash", name: "Cash" } as PaymentMethod]).filter((m) => m.active !== false).map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}
             </Select>
           </Field>
+          {isCash(method) && openTills.length ? (
+            <Field label="Cash comes from" hint="The till this cash leaves: its expected cash goes down by the refund.">
+              <Select value={till} onChange={(e) => setTill(e.target.value)} data-testid="refund-till">
+                {openTills.length > 1 ? <option value="">Choose a till…</option> : null}
+                {openTills.map((t) => <option key={t.id} value={t.id}>{tillLabel(t)}</option>)}
+                <option value={NO_TILL}>Company cash, not a till</option>
+              </Select>
+            </Field>
+          ) : null}
           {isKhata(method) && accounts.length > 1 ? (
             <Field label="Credit to" hint="This bill was split on several accounts: whose account does the refund go back to?">
               <Select value={creditTo} onChange={(e) => setCreditTo(e.target.value)}>
@@ -221,6 +239,11 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
             </Field>
           ) : null}
           <Field label="Reason"><Input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Cold food, wrong item…" /></Field>
+          {o && refundCanRestock(o, amount) ? (
+            <Field label="Stock" hint={RESTOCK_HINT}>
+              <Switch checked={restock} onChange={setRestock} label={restock ? RESTOCK_ON_LABEL : RESTOCK_OFF_LABEL} />
+            </Field>
+          ) : null}
         </div>
       </Dialog>
       {dialog}

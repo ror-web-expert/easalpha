@@ -38,7 +38,7 @@ RSpec.describe "Stock::Ledger average cost and a sale return with nothing on han
   end
 
   def refund!(order)
-    api_post "/api/v1/orders/#{order[:id]}/refunds", { amount_minor: order[:total_minor], method_code: "cash", reason: "wrong order" }, headers: headers
+    api_post "/api/v1/orders/#{order[:id]}/refunds", { amount_minor: order[:total_minor], method_code: "cash", reason: "wrong order", restock: true }, headers: headers # the cashier says it was cancelled before it was made, so the stock comes back (a plain refund keeps it out as waste, 30 Dec 2026)
     expect(response).to have_http_status(:created), response.body
   end
 

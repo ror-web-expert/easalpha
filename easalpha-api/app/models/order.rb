@@ -52,6 +52,40 @@ class Order < ApplicationRecord
   # A refunded or voided order owes nothing: its reprint never reads BALANCE DUE (QA T8).
   def due_minor = status.in?(%w[voided refunded]) ? 0 : [ total_minor - paid_minor, 0 ].max
   def label = serial ? "##{serial}" : (till_serial || "draft")
+
+  # The order's number with its day, so #6 of one day is told from #6 of another (owner's request, 30 Dec 2026): the
+  # business day as day, month and year, then the day's serial: 281226-6. A business with more than one branch puts
+  # the branch code first: MAIN-281226-6. Branch first, so a number never reads like one of the receipt numbers
+  # printed until this date (year first: 261228-MAIN-6). The day is the business day: an order at 1 am belongs to the
+  # day that is still open. Nothing before the order is placed (no serial yet).
+  def day_number
+    return nil unless serial && business_day
+    core = "#{business_day.strftime('%d%m%y')}-#{serial}"
+    codes = Order.branch_codes(business_id)
+    codes.size > 1 ? "#{codes[branch_id] || branch.code}-#{core}" : core
+  end
+
+  # What the screens show and the receipt prints: the number the order was given when it was paid, else the one it
+  # would get now. A paid order keeps its number whatever happens to the business's branches afterwards.
+  def display_number = receipt_number.presence || day_number
+
+  # The business's branch codes by branch id, asked once per request: a list of two hundred orders must not read the
+  # branches two hundred times.
+  def self.branch_codes(business_id)
+    memo = (Current.branch_codes ||= {})
+    memo.fetch(business_id) { memo[business_id] = Branch.unscoped.where(business_id: business_id).pluck(:id, :code).to_h }
+  end
+
+  # A number typed or scanned, read back into its day and serial: [date, serial, branch code or nil]. nil when the
+  # text is not a day number. The old receipt number (year first, branch in the middle) is not one: it is found by
+  # its text.
+  def self.parse_day_number(text)
+    m = text.to_s.strip.match(/\A(?:(?<code>.+)-)?(?<d>\d{2})(?<m>\d{2})(?<y>\d{2})-(?<serial>\d+)\z/)
+    return nil unless m
+    [ Date.new(2000 + m[:y].to_i, m[:m].to_i, m[:d].to_i), m[:serial].to_i, m[:code] ]
+  rescue Date::Error
+    nil
+  end
   # Who the sale is credited to in the Order Takers report and the order-taker commission (docs/FLOWS.md,
   # D3): the waiter picked on the till when there is one, else whoever punched the order.
   def order_taker_membership_id = waiter_membership_id || taken_by_membership_id

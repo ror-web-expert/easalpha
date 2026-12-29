@@ -11,6 +11,7 @@ import { useReport } from "@/components/admin/report-shell";
 import { Badge, Card, CardBody, CardHeader, CardTitle, EmptyRow, Loading, Stat, SummaryCard, Table, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { BarsChart, Breakdown, TrendChart } from "@/components/charts/charts";
 import { ITEM_SALES_NOTE, quantitiesText, quantityByUnit, quantityText, shownOfText } from "@/components/admin/report-helpers";
+import { MethodRefunds } from "@/components/method-refunds";
 
 /** One row of the Order Takers report: the waiter picked on the order, else whoever punched it (reports/sales.rb order_takers). */
 export type OrderTakerRow = OrderTakerReportRow;
@@ -34,7 +35,7 @@ export function OverviewCharts({ o, byDay, byHour }: { o: ReportOverview; byDay:
       <Card><CardHeader><CardTitle>Revenue by day (Rs)</CardTitle></CardHeader><CardBody><TrendChart data={days} x="day" series={[{ key: "revenue", label: "Revenue", money: true }, { key: "discount", label: "Discounts", money: true }]} money /></CardBody></Card>
       <Card><CardHeader><CardTitle>Orders by day (count)</CardTitle></CardHeader><CardBody><BarsChart data={days} x="day" series={[{ key: "orders", label: "Orders" }]} /></CardBody></Card>
       <Card><CardHeader><CardTitle>Revenue by hour (Rs)</CardTitle></CardHeader><CardBody><BarsChart data={hours} x="hour" series={[{ key: "revenue", label: "Revenue", money: true }]} money /></CardBody></Card>
-      <Card><CardHeader><CardTitle>By payment method</CardTitle></CardHeader><CardBody><Breakdown data={o.by_payment_method} /></CardBody></Card>
+      <Card><CardHeader><CardTitle>By payment method</CardTitle></CardHeader><CardBody><Breakdown data={o.by_payment_method} /><MethodRefunds collected={o.by_payment_method} refunds={o.refunds_by_payment_method} /></CardBody></Card>
       <Card><CardHeader><CardTitle>By order type</CardTitle></CardHeader><CardBody><Breakdown data={o.by_order_type} /></CardBody></Card>
       <Card><CardHeader><CardTitle>By source</CardTitle></CardHeader><CardBody><Breakdown data={o.by_source} /></CardBody></Card>
     </div>
@@ -222,7 +223,7 @@ export function GrandSections({ g, heading = true }: { g: GrandReport; heading?:
       {heading ? <h2 className="text-lg font-semibold">Grand report {formatDate(g.from)} – {formatDate(g.to)}</h2> : null}
       <OverviewCards o={g.overview} />
       <div className="grid gap-4 lg:grid-cols-2">
-        <Card><CardHeader><CardTitle>Payment methods</CardTitle></CardHeader><CardBody><Breakdown data={g.overview.by_payment_method} /></CardBody></Card>
+        <Card><CardHeader><CardTitle>Payment methods</CardTitle></CardHeader><CardBody><Breakdown data={g.overview.by_payment_method} /><MethodRefunds collected={g.overview.by_payment_method} refunds={g.overview.refunds_by_payment_method} /></CardBody></Card>
         <Card><CardHeader><CardTitle>Voids and discounts</CardTitle></CardHeader><CardBody>
           <Stat label="Voids" value={`${g.voids.count} · ${formatMoney(g.voids.amount_minor)}`} tone="danger" />
           {/* Given at the till plus the products' own discounts make the Discounts figure above (Reports::Sales#discounts). */}

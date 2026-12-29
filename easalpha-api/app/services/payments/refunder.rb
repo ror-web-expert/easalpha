@@ -86,7 +86,9 @@ module Payments
     # online or from the sync queue, never may (final round, item 14).
     # customer_id: for an account refund of a split order, whose account the money goes back to (Payments::Processor
     # put each person's share on their own account); left out, the order's customer.
-    def self.call(order, amount_minor:, method_code:, reason:, actor:, approver: nil, device: nil, shift: nil, id: nil, internal: false, customer_id: nil)
+    # restock: the cashier says the order was cancelled before it was made (punched by mistake and already paid), so
+    # its items go back to stock. Left out, a refund never gives stock back: the food was made (owner's rule, 30 Dec 2026).
+    def self.call(order, amount_minor:, method_code:, reason:, actor:, approver: nil, device: nil, shift: nil, id: nil, internal: false, customer_id: nil, restock: false)
       method = PaymentMethod.active.find_by!(code: method_code)
       raise Api::Errors::Unprocessable.new("refund.method_internal", "#{method.name} is the system's own method: refund in cash, by card, wallet or bank, or to the account") if method.internal? && !internal
       refund = nil
@@ -135,12 +137,18 @@ module Payments
           # The sale is gone: the points it earned are taken back and the points spent on it are returned, as a void
           # returns them (29 Dec 2026 review, orders-payments-server-8).
           Loyalty.reverse_on_refund!(order)
-          # SPEC Return stock on cancellation: a completed order's ingredients come back when the setting is on; otherwise staff record waste.
+          # Owner's rule (30 Dec 2026): a refund is for food that was made, so what the order took stays out of stock
+          # and its cost stands (the client's report: refunded prepared food went back to raw material). Stock comes
+          # back only when the cashier says the order was cancelled before it was made, and only while Return stock
+          # on cancellation is on, as for a void. Until this date every full refund returned the stock with that
+          # setting on, cooked or not.
           if order.stock_deducted_at
-            if InventorySetting.current.return_on_cancel
-              Stock::Deduction.return!(order, actor: actor, reason: "refund")
+            if restock && InventorySetting.current.return_on_cancel
+              Stock::Deduction.return!(order, actor: actor, reason: "refund: cancelled before it was made")
+              stock_action = "returned"
             else
               Stock::Deduction.waste!(order, reason: "refund: #{reason}")
+              stock_action = "waste"
             end
           end
         end
@@ -150,7 +158,8 @@ module Payments
         # The customer's spend counted the order when it was first paid in full (paid_at); a part payment going back on an
         # order never completed was never counted.
         Customer.where(id: order.customer_id).update_all([ "net_spent_minor = net_spent_minor - ?", amount_minor ]) if order.customer_id && order.paid_at
-        AuditLog.record(action: "refund", record: order, after: { amount_minor: amount_minor, method: method.code, reason: reason, full: full, **(credited ? { customer_id: credited.id, customer: credited.name } : {}) }, approved_by: approver&.user)
+        refund.stock_action = stock_action || "none"
+        AuditLog.record(action: "refund", record: order, after: { amount_minor: amount_minor, method: method.code, reason: reason, full: full, stock_action: refund.stock_action, **(credited ? { customer_id: credited.id, customer: credited.name } : {}) }, approved_by: approver&.user)
       end
       Realtime.order_changed(order)
       refund

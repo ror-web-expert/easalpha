@@ -33,5 +33,16 @@ class OrderItem < ApplicationRecord
   end
   def gross_unit_minor = unit_price_minor + modifiers_minor
   # A price-embedded scale label prices the line (Orders::Pricing); an override replaces it.
+  # The options the customer chose in a deal (its parts that carry a choice group), as the receipt names them under
+  # the deal: "Chai", "2× Cola". A deal with no options, and any other line, has none.
+  def deal_choice_names
+    Array(deal_components).filter_map do |part|
+      part = part.to_h.with_indifferent_access
+      next if part[:choice_group].blank?
+      qty = part[:quantity].to_d
+      qty > 1 ? "#{qty.to_s('F').sub(/\.0+\z/, '')}× #{part[:name]}" : part[:name].to_s
+    end
+  end
+
   def label_priced? = label_price_minor.present? && !price_overridden
 end

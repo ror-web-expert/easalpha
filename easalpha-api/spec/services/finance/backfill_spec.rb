@@ -85,6 +85,73 @@ RSpec.describe Finance::Backfill, type: :request do
     end
   end
 
+  # 30 Dec 2026, the client's list: "opening inventory incorrectly recorded as profit". Until 29 Dec 2026 the items
+  # import posted opening stock as an Adjustment, whose counter account is Waste and Spoilage: a gain.
+  describe "opening stock that old imports booked as an Adjustment" do
+    let(:kitchen) { within(biz) { StockSection.default_for(branch) } }
+    let(:pcs) { within(biz) { Unit.seed_defaults!; Unit.find_by!(code: "pcs") } }
+
+    # The document as the import before 29 Dec 2026 posted it.
+    def old_import!(quantities)
+      within(biz) do
+        lines = quantities.map.with_index { |q, i| { stock_item_id: StockItem.create!(name: "Imported #{i}", base_unit: pcs).id, unit_id: pcs.id, quantity: q, unit_cost_minor: 10_000 } }
+        doc = Stock::Posting.create!({ kind: "adjustment", from_section_id: kitchen.id, reason: "Opening stock import", note: "Imported #{today}" }, lines: lines, actor: owner, branch: branch)
+        Stock::Posting.post!(doc, actor: owner)
+      end
+    end
+
+    def profit_loss = within(biz) { Finance::ProfitLoss.run(branch: branch, from: today, to: today) }
+
+    it "moves the value from Waste and Spoilage to Owner's Capital, so it is no profit, and runs once" do
+      doc = old_import!([ 50 ]) # 50 pieces at Rs 100: Rs 5,000 of stock the owner already had
+      expect(profit_loss).to include(net_profit_minor: 500_000) # read as a gain, on a day with no sale
+      expect(balance("3010")).to eq(0)
+
+      expect { rake!("finance:rebook_import_openings") }.to output(/Steel Works Mess .*1 opening stock import\(s\) \(dry run, nothing written\)/).to_stdout
+      expect(profit_loss[:net_profit_minor]).to eq(500_000)
+      within(biz) { expect(doc.reload.kind).to eq("adjustment") }
+
+      expect { rake!("finance:rebook_import_openings", dry_run: false) }.to output(/5200 Waste and Spoilage: Dr Rs 5000.00 Cr Rs 0.00/).to_stdout
+      pl = profit_loss
+      expect(pl[:net_profit_minor]).to eq(0)
+      expect(pl[:operating]).to include(stock_differences_minor: 0, other_minor: 0)
+      expect(balance("3010").abs).to eq(500_000)
+      expect(balance("5200")).to eq(0)
+      expect(balance("1200")).to eq(500_000) # the stock is still there, at its value
+      within(biz) do
+        expect(doc.reload).to have_attributes(kind: "opening_balance", to_section_id: kitchen.id, from_section_id: nil)
+        # The stock ledger is insert-only: its row is as it was, and the Profit and Loss leaves it out.
+        expect(StockLedgerEntry.where(ref_table: "stock_documents", ref_id: doc.id).pluck(:kind, :quantity, :value_minor)).to eq([ [ "adjustment", 50, 500_000 ] ])
+        expect(StockLevel.where(stock_section_id: kitchen.id).sum(:quantity)).to eq(50)
+      end
+      expect { rake!("finance:rebook_import_openings", dry_run: false) }.not_to output.to_stdout
+    end
+
+    it "leaves a real adjustment alone, and keeps a file that also took stock out as an Adjustment" do
+      within(biz) do
+        item = StockItem.create!(name: "Counted", base_unit: pcs)
+        doc = Stock::Posting.create!({ kind: "adjustment", from_section_id: kitchen.id, reason: "Found in the store" }, lines: [ { stock_item_id: item.id, unit_id: pcs.id, quantity: 5, unit_cost_minor: 10_000 } ], actor: owner, branch: branch)
+        Stock::Posting.post!(doc, actor: owner)
+      end
+      expect(within(biz) { described_class.import_openings!(dry_run: false) }).to eq([])
+
+      within(biz) { InventorySetting.current.update!(allow_manual_below_zero: true) }
+      mixed = old_import!([ 10, -2 ])
+      rows = within(biz) { described_class.import_openings!(dry_run: false) }
+      expect(rows.size).to eq(1)
+      expect(rows.first[:text]).to include("stays an Adjustment")
+      within(biz) do
+        expect(mixed.reload.kind).to eq("adjustment")
+        # Rs 1,000 of stock brought in goes to Owner's Capital; the Rs 200 taken out stays a stock difference.
+        expect(JournalEntry.where(ref_table: "stock_documents", ref_id: mixed.id).order(:created_at).last.lines.map { |l| [ l.gl_account.code, l.debit_minor, l.credit_minor ] }).to eq([ [ "5200", 100_000, 0 ], [ "3010", 0, 100_000 ] ])
+      end
+      # What is left as profit is the stock the real adjustment found (5 pieces at Rs 100); the two pieces the file
+      # took out were of an item with no stock and no cost, so they had no value.
+      expect(profit_loss[:net_profit_minor]).to eq(50_000)
+      expect(within(biz) { described_class.import_openings!(dry_run: false) }).to eq([])
+    end
+  end
+
   describe "supplier openings (B10)" do
     it "posts the openings entered before they were journaled, on the day the supplier was added" do
       api_post "/api/v1/suppliers", { name: "Dawn Bread", opening_balance_minor: 500_000 }, headers: headers

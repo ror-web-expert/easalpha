@@ -11,7 +11,7 @@ module Receipts
       # without the NTN / STRN / POS ID lines or a fiscal invoice (owner's report, 5 Dec 2026).
       taxed = Tax::Invoicer.taxed?(order)
       {
-        receipt_number: order.receipt_number, duplicate: duplicate, printed_at: Time.current,
+        receipt_number: order.receipt_number, day_number: order.display_number, duplicate: duplicate, printed_at: Time.current,
         business: { name: business.name, legal_name: business.legal_name, phone: business.phone, email: business.email, logo_key: business.logo_key, currency: business.currency },
         branch: { name: branch.name, address: branch.address, city: branch.city, phone: branch.phone, tax_registration: taxed ? branch.public_tax_registration : nil },
         header: receipt["header"], footer: receipt["footer"], language: receipt["language"] || "en", paper: receipt["paper"] || "80",
@@ -22,7 +22,7 @@ module Receipts
                  customer: order.customer && { name: order.customer.name, phone: order.customer.phone, khata_no: order.customer.khata_no }, guest_name: order.guest_name, notes: order.notes,
                  is_staff_meal: order.is_staff_meal, staff_meal_reason: order.staff_meal_reason },
         # unit ("kg") and label_price_minor let the receipt print a weighed line's weight and say a scale label set its amount.
-        lines: order.active_items.map { |i| { name: i.name_snapshot, quantity: i.quantity.to_s("F"), unit: i.unit, unit_price_minor: i.unit_price_minor, label_price_minor: i.label_priced? ? i.label_price_minor : nil, modifiers: i.modifiers.map { |m| { name: m.name_snapshot, price_minor: m.price_minor_snapshot } }, line_subtotal_minor: i.line_subtotal_minor, line_total_minor: i.line_total_minor, discount_minor: i.line_discount_minor, notes: i.notes } },
+        lines: order.active_items.map { |i| { name: i.name_snapshot, quantity: i.quantity.to_s("F"), unit: i.unit, unit_price_minor: i.unit_price_minor, label_price_minor: i.label_priced? ? i.label_price_minor : nil, modifiers: i.deal_choice_names.map { |n| { name: n, price_minor: 0 } } + i.modifiers.map { |m| { name: m.name_snapshot, price_minor: m.price_minor_snapshot } }, line_subtotal_minor: i.line_subtotal_minor, line_total_minor: i.line_total_minor, discount_minor: i.line_discount_minor, notes: i.notes } },
         totals: { subtotal_minor: order.subtotal_minor, discount_minor: order.discount_minor, service_charge_minor: order.service_charge_minor, tax_minor: order.tax_minor,
                   tax_lines: tax_lines(order), delivery_charge_minor: order.delivery_charge_minor, rounding_minor: order.rounding_minor, tip_minor: order.tip_minor, total_minor: order.total_minor, paid_minor: order.paid_minor, due_minor: order.due_minor },
         # method is the code (the till matches on it); method_name is what prints ("Bank transfer", not "Bank").
