@@ -13,6 +13,7 @@ import { uuid } from "@/lib/utils";
 import { OPEN_STATUSES, type SyncChanges, type SyncPushResponse, type SyncRecordType } from "@/lib/types";
 import { sessionSyncKey, signRecord, type SyncKey } from "@/lib/sync-sign";
 import { forgetStashes } from "@/lib/session-stash";
+import { backupQueued, backupSettled, keepStorage, nextBackupV, restoreFromBackup } from "@/lib/till-backup";
 
 let running = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -95,8 +96,10 @@ export async function enqueue(rec: { type: SyncRecordType; id: string; membershi
 }
 
 async function putQueued(rec: { type: SyncRecordType; id: string; membership_id?: string; payload: Record<string, unknown> }, key: SyncKey | null) {
-  const item: QueueItem = { id: rec.id, type: rec.type, membership_id: rec.membership_id, payload: rec.payload, created_at: new Date().toISOString(), attempts: 0, next_at: 0, last_error: null, status: "pending", ...keyFields(key) };
+  const item: QueueItem = { id: rec.id, type: rec.type, membership_id: rec.membership_id, payload: rec.payload, created_at: new Date().toISOString(), attempts: 0, next_at: 0, last_error: null, status: "pending", ...keyFields(key), backup_v: nextBackupV() };
   await db.queue.put(item);
+  // And on the computer's disk, before the sale is shown as saved (desktop app; lib/till-backup.ts).
+  await backupQueued(item);
   await refreshCounts();
   schedule(500);
 }
@@ -132,12 +135,17 @@ export async function patchQueued(id: string, patch: (p: Record<string, unknown>
       if (item.type !== "order" && item.type !== "order_update") return "none";
       const by = useDeviceStore.getState().session?.membership?.id;
       const key = by ? makerKey(by) : null;
-      await db.queue.put({ ...item, patched_payload: patch(item.patched_payload ?? item.payload), ...(by ? { patched_by: by, patched_key_id: key?.id, patched_key: key?.key } : {}) });
+      await db.queue.put({ ...item, patched_payload: patch(item.patched_payload ?? item.payload), ...(by ? { patched_by: by, patched_key_id: key?.id, patched_key: key?.key } : {}), backup_v: nextBackupV() });
       return "kept";
     }
-    await db.queue.put({ ...item, payload: patch(item.payload) });
+    await db.queue.put({ ...item, payload: patch(item.payload), backup_v: nextBackupV() });
     return "patched";
   });
+  if (outcome !== "none") {
+    // The backup file holds the record as it is now, the payment just added included.
+    const row = (await db.queue.get(id)) as QueueItem | undefined;
+    if (row) await backupQueued(row);
+  }
   if (outcome === "patched") schedule(500);
   return outcome !== "none";
 }
@@ -384,6 +392,8 @@ export async function processQueue(): Promise<void> {
     noteReachable();
     const results = res.results ?? [];
     const rejectedNow = new Map(results.filter((r) => r.status === "rejected" && r.type === "order").map((r) => [r.id, r.message]));
+    // The rows the server has now: the backup file stops holding them as waiting, once everything they led to is queued.
+    const settled: QueueItem[] = [];
     for (const r of results) {
       // The row as it is now, if it is still the one this push carried (enqueue may have put a newer record there).
       const row = await takeSentRow(r.id, now);
@@ -391,6 +401,7 @@ export async function processQueue(): Promise<void> {
         // Synced first: a save made from here on finds the order on the server and updates it there.
         await markSynced(r.type as SyncRecordType, r.id, items.find((i) => i.id === r.id));
         if (row?.patched_payload) await sendChangesMadeDuringPush(row);
+        if (row) settled.push(row);
       } else {
         const item = items.find((i) => i.id === r.id);
         const parent = item ? parentOrderId(item) : null;
@@ -411,6 +422,7 @@ export async function processQueue(): Promise<void> {
         if (parent && rejectedNow.has(parent)) await blockDependent(q, parent, rejectedNow.get(parent));
       }
     }
+    await backupSettled(settled);
     store.set({ status: "online", lastSyncAt: res.server_time ?? new Date().toISOString(), lastError: null });
     await refreshCounts();
     // The server is answering: rows still waiting on an earlier network failure go next, in their order.
@@ -618,7 +630,10 @@ export function startSync(opts: { pull?: boolean } = {}) {
   refreshCounts();
   void settleResolvedAttention();
   // Nothing is in flight on a fresh start: rows left "sending" by a crash go back to pending before the first push.
-  recoverStuck(true).catch(() => {}).then(() => schedule(1000));
+  // Then what the desktop app's backup file still holds and this queue lost (storage cleared, app set up again).
+  recoverStuck(true).catch(() => {}).then(() => restoreFromBackup()).catch(() => 0).then((n) => { if (n) void refreshCounts(); schedule(n ? 0 : 1000); });
+  // The browser is asked once never to delete this till's storage when the disk runs low.
+  void keepStorage();
   // A push refused while the till was locked (session.required) goes again as soon as someone signs in.
   const unsubscribe = useDeviceStore.subscribe((s, prev) => { if (s.session && !prev.session) schedule(0); });
   const interval = setInterval(() => {
@@ -686,9 +701,18 @@ export async function retryAttention(id: string, approverPin?: string, codes?: s
 export async function dismissAttention(id: string) {
   const dropped = [await db.attention.get(id), ...((await db.attention.toArray()) as AttentionItem[]).filter((x) => x.blocked_by === id)].filter((x): x is AttentionItem => !!x);
   for (const a of dropped) await db.attention.delete(a.id);
+  await settleInBackup(dropped.map((a) => a.id));
   await refreshCounts();
   // A record held back on the till ("blocked") never reached the server: nothing to resolve for it.
   void flushDismissals(dropped.filter((a) => a.code !== "blocked").map((a) => a.id));
+}
+
+/** Records that left the Attention page for good: the backup file lets go of them, unless a newer record of the same
+ *  id (an update of the same order) is waiting in the queue. */
+async function settleInBackup(ids: string[]) {
+  const gone: { id: string }[] = [];
+  for (const id of ids) if (!(await db.queue.get(id))) gone.push({ id });
+  await backupSettled(gone);
 }
 
 // ---- Dismissals the server has not heard of yet ----
@@ -765,6 +789,7 @@ export async function settleResolvedAttention(): Promise<number> {
     if (!a || a.type !== r.type || a.code === "blocked" || a.created_at > askedAt) continue;
     const held = ((await db.attention.toArray()) as AttentionItem[]).filter((x) => x.blocked_by === a.id);
     for (const x of [a, ...held]) await db.attention.delete(x.id);
+    await settleInBackup([a, ...held].map((x) => x.id));
     dropped += 1 + held.length;
     // The server holds it now: the order loses its Rejected mark once nothing else of it is listed (markSynced).
     if (r.resolution === "accepted") await markSynced(a.type as SyncRecordType, a.id, a);

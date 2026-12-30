@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, type MenuItemConstructorOptions } from "electron";
 import path from "node:path";
+import { backupDir, backupDone, backupInfo, backupPending, backupPut, backupSaveShift, initBackup, prune as pruneBackup } from "./backup";
 import { getSettingsPath, initSettings, loadSettings, newId, saveSettings } from "./settings";
 import { listPrinters, print, testPrint } from "./printers";
 import { printServerStatus, restartPrintServer, startPrintServer } from "./printServer";
@@ -224,6 +225,7 @@ function buildMenu(): void {
         { type: "separator" },
         { label: "Printers", accelerator: "CmdOrCtrl+Shift+P", click: openPrinterSettings },
         { label: "Print server status", click: showPrintServerStatus },
+        { label: "Backup folder", click: () => void shell.openPath(backupDir()) },
         { type: "separator" },
         { label: "Set up this device again...", click: setUpDeviceAgain },
         { label: "Check for updates...", click: () => void checkForUpdatesInteractive() },
@@ -252,6 +254,12 @@ function registerIpc(): void {
   ipcMain.handle("easalpha:print", (_e, job: PrintJob) => print(job));
   ipcMain.handle("easalpha:openPrinterSettings", () => openPrinterSettings());
   ipcMain.handle("easalpha:printServer", () => printServerStatus());
+  ipcMain.handle("easalpha:backupPut", (_e, rec: unknown) => backupPut(rec));
+  ipcMain.handle("easalpha:backupDone", (_e, ids: unknown) => backupDone(ids));
+  ipcMain.handle("easalpha:backupPending", (_e, businessId: unknown) => backupPending(businessId));
+  ipcMain.handle("easalpha:backupSaveShift", (_e, doc: unknown) => backupSaveShift(doc));
+  ipcMain.handle("easalpha:backupInfo", () => backupInfo());
+  ipcMain.handle("easalpha:openBackupFolder", () => { void shell.openPath(backupDir()); });
 
   // Settings window
   ipcMain.handle("settings:load", () => ({ ...loadSettings(), version: VERSION, usbAvailable: usbAvailable() }));
@@ -288,6 +296,9 @@ function registerIpc(): void {
 
 app.whenReady().then(async () => {
   initSettings(app.getPath("userData"));
+  // The till's unsent sales and closed shifts, copied to this computer's disk and kept a week (backup.ts).
+  initBackup(app.getPath("userData"));
+  setInterval(() => { try { pruneBackup(); } catch {} }, 6 * 60 * 60 * 1000).unref();
   process.env.EASALPHA_DESKTOP_VERSION = VERSION;
   registerIpc();
   buildMenu();

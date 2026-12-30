@@ -478,6 +478,19 @@ Principle: the till never stops. Every action is saved on the device first and s
 | Local database | IndexedDB through Dexie (`lib/db.ts`) | Tables `kv`, `orders`, `queue`, `attention`, `customers`. |
 | Catalog, staff, settings | Zustand stores, persisted | Menu, prices, tax, staff with PIN checks, tables, settings. Loaded from `GET /sync/changes`. |
 | Device and session | `store/device.ts` | The device token and the signed-in member's session. |
+| Backup file (desktop app 0.7.0 and later) | `backup/` in the Electron user-data folder (`easalpha-desktop/src/backup.ts`) | A second copy of every queued record until the server has it, and the orders of each closed shift. Kept 7 days. |
+
+### The backup file
+
+The queue is in the browser's storage. That survives closing the app and the computer, but not "Clear browsing data", a broken profile or a re-install. On the desktop app the till also writes to the computer's disk (`lib/till-backup.ts` through `window.easalphaDesktop`):
+
+1. Every record put in the queue, or changed while it waits, is appended to `backup/queue-<date>.jsonl` and flushed to the disk before the sale is shown as saved. The line carries the business id and a copy number (`backup_v`).
+2. When the server accepts the record (or answers duplicate), or a manager dismisses it on the Attention page, a `done` line naming that copy is appended. A copy made later (the order was changed while it was being sent) stays waiting.
+3. When the till starts, `restoreFromBackup` asks the file for the records of this business that are still waiting. One that is neither in the queue nor on the Attention page goes back into the queue and is sent. The server takes a record it already has as a duplicate, so a record sent twice changes nothing. A till paired to another business gets nothing.
+4. When a shift is closed, with or without internet, the till's copies of the shift's orders are written to `backup/shift-<date>-<time>-<id>.json` and a `.csv` for a spreadsheet, with the Z report when the server gave one and the list of records not yet on the server.
+5. Files older than 7 days are deleted at start and every 6 hours. A record still waiting in an old file is first written into today's file, so it is never deleted. In the files of earlier days a sent record loses the key that signed it.
+
+A till in a plain browser, or on an older desktop app, has no backup file and sells as before. Every till asks the browser to keep its storage (`navigator.storage.persist()`), so it is not deleted when the disk runs low.
 
 ### The queue
 
@@ -573,6 +586,7 @@ Facts:
 | `src/printServer.ts` | HTTP print server on the LAN for tablets. `/health` is open. `/printers` and `/print` need the install's token as a Bearer header. |
 | `src/updater.ts` | Self-update with electron-updater: checks after start and every 4 hours, downloads in the background, installs on quit with a Restart now or Later prompt. |
 | `src/settings.ts` | `settings.json` in the Electron user-data folder: `webUrl`, printers, `kiosk`, `fullScreen`, `updateUrl`. |
+| `src/backup.ts` | The till's backup files in `backup/` of the user-data folder: unsent records, closed shifts, 7 days kept (section 11). Menu: EasAlpha, Backup folder. |
 | `ui/settings.html`, `ui/offline.html` | The printer settings window and the "Cannot reach the server" page. |
 
 Builds: `pnpm dist:win` (NSIS, x64), `pnpm dist:linux` (AppImage and deb), `pnpm dist:mac` (dmg and zip). The `desktop` workflow builds on every change to the folder and publishes installers on a `v*` tag. The Download page serves the files from `deploy/downloads/`. Windows NSIS and Linux AppImage update themselves. The deb and unsigned macOS builds do not.

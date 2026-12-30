@@ -37,6 +37,14 @@ export interface EasAlphaDesktop {
   print(job: PrintJob): Promise<{ ok: boolean; error?: string }>;
   openPrinterSettings(): void;
   printServer(): Promise<{ host: string; port: number; running: boolean }>;
+  // A copy on the computer's disk of what the till has not sent yet and of each closed shift (lib/till-backup.ts).
+  // Desktop app 0.7.0 and later; an older app has none of these.
+  backupPut?(rec: unknown): Promise<boolean>;
+  backupDone?(ids: { id: string; v?: number }[]): Promise<boolean>;
+  backupPending?(businessId: string): Promise<unknown[]>;
+  backupSaveShift?(doc: unknown): Promise<{ ok: boolean; file?: string; error?: string }>;
+  backupInfo?(): Promise<{ dir: string; files: number; pending: number; keepDays: number; bytes: number }>;
+  openBackupFolder?(): void;
 }
 
 declare global {

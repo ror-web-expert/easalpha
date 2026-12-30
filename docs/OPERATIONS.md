@@ -1323,7 +1323,27 @@ It is read on every access, so an edit applies without a rebuild.
 | `updateUrl` | a folder holding `latest.yml` and the installers, for self-hosted updates | the feed built into the app |
 | `fullScreen`, `kiosk` | open full screen, or in kiosk mode, at launch | off |
 
-### 12.5 A whole shop on its own server (no internet)
+### 12.5 The till's backup folder (desktop app 0.7.0 and later)
+
+Location: Linux `~/.config/easalpha-desktop/backup/`, Windows `%APPDATA%\easalpha-desktop\backup\`. The app's menu
+opens it: EasAlpha, Backup folder.
+
+| File | Holds |
+|---|---|
+| `queue-2026-12-30.jsonl` | every sale and action of that day the till queued, and a line when the server took it |
+| `shift-2026-12-30-2140-1a2b3c4d.json` | a closed shift: its orders as the till had them, the count, the Z report when online |
+| `shift-2026-12-30-2140-1a2b3c4d.csv` | the same orders as a table for Excel |
+
+- Files are kept 7 days. A sale that never reached the server is carried into the newest file and is never deleted.
+- If the till's own storage is lost (browser data cleared, app set up again), the till reads this folder when it
+  starts, puts the unsent sales back and sends them. It says "N unsent records brought back from the backup file".
+- The folder is on the same disk as the till. It does not protect against a dead disk: a till that was offline
+  should be brought online before the computer is replaced or Windows is re-installed.
+- "The backup file could not be written" on the till means the disk is full or read-only. Sales are still saved in
+  the till's own storage.
+- A till in Chrome, or on a desktop app older than 0.7.0, has no backup folder.
+
+### 12.6 A whole shop on its own server (no internet)
 
 Run the stack on a machine in the shop. Any machine with Docker Compose v2 works. Minimum 2 CPU, 4 GB RAM,
 40 GB disk.

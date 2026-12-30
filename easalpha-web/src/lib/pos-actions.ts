@@ -11,6 +11,7 @@ import { dealChoicesFromParts } from "@/lib/deal-choices";
 import { kitchenLines, sentBySave } from "@/lib/order-slip";
 import { noteUnprinted, unprintedFor } from "@/lib/held-slips";
 import { uuid } from "@/lib/utils";
+import { backupSettled, saveShiftBackup } from "@/lib/till-backup";
 import { useCartStore, type Cart } from "@/store/cart";
 import { useCatalogStore } from "@/store/catalog";
 import { useDeviceStore } from "@/store/device";
@@ -67,6 +68,7 @@ async function dropSupersededUpdate(id: string) {
   const row = await db.queue.get(id);
   if (row?.type !== "order_update" || row.status !== "pending" || row.payload.complete) return;
   await db.queue.delete(id);
+  await backupSettled([row]);
   await refreshCounts();
 }
 
@@ -1016,6 +1018,8 @@ export async function closeShift(shift: Shift, counted_cash_minor: number, count
     try {
       const closed = await api<Shift>(`/shifts/${shift.id}/close`, { method: "POST", auth: "pos", body: { counted_cash_minor, count_detail, note, approver_pin } });
       const z = await api<ZReport>(`/shifts/${shift.id}/z_report`, { auth: "pos" }).catch(() => null);
+      // The shift's orders, saved on the computer too (desktop app): kept a week, whatever happens to the till's storage.
+      await saveShiftBackup(closed, { counted_cash_minor, count_detail, note, offline: false, z });
       useCatalogStore.getState().setShift(null);
       return { shift: closed, z, offline: false };
     } catch (e) { if (!isNetwork(e)) throw e; }
@@ -1023,6 +1027,7 @@ export async function closeShift(shift: Shift, counted_cash_minor: number, count
   // A record id of its own: under the shift's id it replaced the queued shift_open of a shift opened offline too (the
   // queue keeps one record per id), and the server never heard of the shift. The server finds it by shift_id.
   await enqueue({ type: "shift_close", id: uuid(), membership_id: membershipId ?? undefined, payload: { shift_id: shift.id, counted_cash_minor, count_detail, note } });
+  await saveShiftBackup(shift, { counted_cash_minor, count_detail, note, offline: true, z: null });
   useCatalogStore.getState().setShift(null);
   return { shift: { ...shift, status: "closed", closed_at: new Date().toISOString(), counted_cash_minor }, z: null, offline: true };
 }

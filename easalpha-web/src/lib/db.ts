@@ -112,6 +112,8 @@ export interface QueueItem {
   /** The sync key of the session that made the record, which signs it at every push (lib/sync-sign.ts). None on a
    *  record queued before the signatures, or by a session without a key. */
   sync_key_id?: string; sync_key?: string;
+  /** The number of this copy in the desktop app's backup file (lib/till-backup.ts): a later copy has a higher one. */
+  backup_v?: number;
 }
 
 export interface AttentionItem {
