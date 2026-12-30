@@ -127,6 +127,31 @@ RSpec.describe Finance::Backfill, type: :request do
       expect { rake!("finance:rebook_import_openings", dry_run: false) }.not_to output.to_stdout
     end
 
+    # The live server's dry run, 30 Dec 2026: a business that already had Opening Balance OPB-000001 could not take the
+    # old import (ADJ-000001) as a second document with that number.
+    it "numbers the document in the Opening Balance series when the business already has one with its number" do
+      within(biz) do
+        item = StockItem.create!(name: "Entered by hand", base_unit: pcs)
+        ob = Stock::Posting.create!({ kind: "opening_balance", to_section_id: kitchen.id }, lines: [ { stock_item_id: item.id, unit_id: pcs.id, quantity: 1, unit_cost_minor: 10_000 } ], actor: owner, branch: branch)
+        Stock::Posting.post!(ob, actor: owner)
+        expect(ob.label).to eq("OPB-000001")
+      end
+      doc = old_import!([ 50 ])
+      expect(within(biz) { doc.label }).to eq("ADJ-000001")
+
+      expect(within(biz) { described_class.import_openings!(dry_run: true) }.size).to eq(1)
+      within(biz) { expect(doc.reload.label).to eq("ADJ-000001") } # a dry run takes no number
+      rows = within(biz) { described_class.import_openings!(dry_run: false) }
+      expect(rows.first[:text]).to include("OPB-000002 (was ADJ-000001)")
+      within(biz) do
+        expect(doc.reload).to have_attributes(kind: "opening_balance", number: 2)
+        expect(JournalEntry.where(ref_table: "stock_documents", ref_id: doc.id).order(:created_at).last.description).to start_with("OPB-000002 (was ADJ-000001) opening stock import")
+        # The next Opening Balance entered by hand carries on after it.
+        expect(Stock::Posting.next_number("opening_balance")).to eq(3)
+      end
+      expect(within(biz) { described_class.import_openings!(dry_run: false) }).to eq([])
+    end
+
     it "leaves a real adjustment alone, and keeps a file that also took stock out as an Adjustment" do
       within(biz) do
         item = StockItem.create!(name: "Counted", base_unit: pcs)

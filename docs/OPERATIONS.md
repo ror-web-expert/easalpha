@@ -738,7 +738,7 @@ docker compose exec -e SLUG=<business slug> api bin/rails finance:backfill_rider
 | `finance:reclass_internal_methods` | the canteen's "Company subsidy" and "Salary deduction" methods that held money under Cash at Bank |
 | `orders:repair_part_refunds` | orders part-refunded before 7 Nov 2026 that still read "Partial" with a balance due |
 | `finance:backfill_rider_float` | rider float spends and adjustments made before the 29 Dec 2026 fix, which posted no voucher, so Petty Cash (1030) is overstated by them |
-| `finance:rebook_import_openings` | opening stock that an items import made before 29 Dec 2026 posted as an Adjustment, which read as profit. Posts a voucher from Waste and Spoilage (5200) to Owner's Capital (3010) on the import's own day and makes the document an Opening Balance. Stock quantities, values and ledger rows are not touched |
+| `finance:rebook_import_openings` | opening stock that an items import made before 29 Dec 2026 posted as an Adjustment, which read as profit. Posts a voucher from Waste and Spoilage (5200) to Owner's Capital (3010) on the import's own day and makes the document an Opening Balance with the next number of that type (the voucher reads "OPB-000002 (was ADJ-000001)"; an Adjustment number is left unused). Stock quantities, values and ledger rows are not touched |
 | `orders:repair_order_times` | orders stamped with the time of the order before them (till bug fixed 29 Dec 2026). Sets the time the server received the order. Only orders rung up online at a till, with a stamp more than ten minutes early. The business day, day number, reports and books are not changed; orders that sit on the day before their real time are listed and not moved |
 
 On a database created after those dates the dry runs print nothing.

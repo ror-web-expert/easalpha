@@ -38,8 +38,9 @@ module Finance
     # Balance, which is the owner's capital; this books the old ones the same way:
     # - a voucher on the import's own day moves the value of the stock it brought in from Waste and Spoilage to
     #   Owner's Capital;
-    # - the document becomes an Opening Balance, unless the same file also took stock out (a negative opening
-    #   quantity, which was a real adjustment: that document stays an Adjustment).
+    # - the document becomes an Opening Balance with the next number of that type (OPB-000002, was ADJ-000001), unless
+    #   the same file also took stock out (a negative opening quantity, which was a real adjustment: that document
+    #   stays an Adjustment with its number).
     # The stock ledger is insert-only (the database refuses any change to a row), so its rows stay adjustment rows
     # with their quantities, values and days. Finance::ProfitLoss leaves the adjustment rows of an Opening Balance
     # document out of its stock differences, so the import is on no line of the Profit and Loss once it is rebooked.
@@ -53,10 +54,17 @@ module Finance
           value = entries.where("quantity > 0").sum(:value_minor).to_i
           next unless value.positive? # an import with no cost moved no money: nothing was booked as profit
           mixed = entries.where("quantity < 0").exists?
-          doc.update_columns(kind: "opening_balance", to_section_id: doc.to_section_id || doc.from_section_id, from_section_id: nil, updated_at: Time.current) unless mixed
-          e = Journal.post!(business_day: doc.business_day, description: "#{doc.label} #{IMPORT_VOUCHER}", ref: doc, branch_id: doc.branch_id,
+          was = doc.label
+          unless mixed
+            # Documents are numbered per type, so it takes the next Opening Balance number: its Adjustment number may
+            # be one an Opening Balance already has (the live dry run of 30 Dec 2026 was refused on that).
+            number = DocumentCounter.next!("stock_opening_balance", after: StockDocument.where(kind: "opening_balance").maximum(:number).to_i)
+            doc.update_columns(kind: "opening_balance", number: number, to_section_id: doc.to_section_id || doc.from_section_id, from_section_id: nil, updated_at: Time.current)
+          end
+          name = mixed ? was : "#{doc.label} (was #{was})"
+          e = Journal.post!(business_day: doc.business_day, description: "#{name} #{IMPORT_VOUCHER}", ref: doc, branch_id: doc.branch_id,
                             lines: [ { account: "5200", debit_minor: value }, { account: "3010", credit_minor: value } ])
-          row("#{doc.label} opening stock #{doc.business_day} #{money(value)}#{mixed ? ' (the file also took stock out: stays an Adjustment)' : ''}#{locked(doc.branch_id, doc.business_day)}", e)
+          row("#{name} opening stock #{doc.business_day} #{money(value)}#{mixed ? ' (the file also took stock out: stays an Adjustment)' : ''}#{locked(doc.branch_id, doc.business_day)}", e)
         end
       end
     end
