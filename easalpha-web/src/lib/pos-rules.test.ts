@@ -60,8 +60,8 @@ describe("canTakeOrderType", () => {
     expect(canTakeOrderType(perms, "delivery")).toBe(false);
     expect(canTakeOrderType(perms, "dine_in")).toBe(true);
   });
-  it("keeps every type for a role with orders.create and no SALES_* code", () => {
-    expect(allowedOrderTypes(["orders.create"])).toEqual(["dine_in", "takeaway", "delivery", "walk_in"]);
+  it("offers every till type, Walk-in no longer one, to a role with orders.create and no SALES_* code", () => {
+    expect(allowedOrderTypes(["orders.create"])).toEqual(["dine_in", "takeaway", "delivery"]);
   });
   it("allows nothing without permissions", () => {
     expect(canTakeOrderType(undefined, "walk_in")).toBe(false);
@@ -122,8 +122,9 @@ describe("kds alerts", () => {
     expect(kdsTimeoutMinutes({ "pos.kds.timeout_minutes": 0 })).toBeNull();
     expect(kdsTimeoutMinutes({})).toBeNull();
   });
-  it("defaults both sounds to off", () => {
-    expect(kdsAlerts({})).toEqual({ newOrderSound: false, timeoutMinutes: null, redSound: false });
+  it("sounds on a new order unless switched off, and on a late one only when switched on", () => {
+    expect(kdsAlerts({})).toEqual({ newOrderSound: true, timeoutMinutes: null, redSound: false });
+    expect(kdsAlerts({ "pos.kds.new_order_sound": false }).newOrderSound).toBe(false);
     expect(kdsAlerts({ "pos.kds.new_order_sound": true, "pos.kds.red_sound": true, "pos.kds.timeout_minutes": 10 })).toEqual({ newOrderSound: true, timeoutMinutes: 10, redSound: true });
   });
   it("colours the timer red at the timeout and amber from half of it, never without a timeout", () => {

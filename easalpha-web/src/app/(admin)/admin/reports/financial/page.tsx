@@ -63,12 +63,12 @@ export default function FinancialReportPage() {
             </Card>
             <div className="grid gap-4 sm:grid-cols-2">
               <Card className="sm:col-span-2"><CardHeader><CardTitle>Daily Profit/Loss Trend</CardTitle></CardHeader><CardBody><TrendChart data={trend} x="day" series={[{ key: "revenue", label: "Revenue", money: true }, { key: "expenses", label: "Expenses", money: true }, { key: "profit", label: "Profit", money: true }]} money empty="No sales or expenses in this period" /></CardBody></Card>
-              <Card><CardHeader><CardTitle>Expenses by Category</CardTitle></CardHeader><CardBody><DonutChart data={Object.fromEntries(a.expenses_by_category.map((r) => [r.category, r.amount_minor]))} money height={200} empty="No expenses in this period" /></CardBody></Card>
-              <Card><CardHeader><CardTitle>Sales by Payment Method</CardTitle></CardHeader><CardBody><Breakdown data={a.by_payment_method} labelFor={titleCase} /><MethodRefunds collected={a.by_payment_method} refunds={a.refunds_by_payment_method} /></CardBody></Card>
+              <Card className="sm:col-span-2 2xl:col-span-1"><CardHeader><CardTitle>Expenses by Category</CardTitle></CardHeader><CardBody><DonutChart data={Object.fromEntries(a.expenses_by_category.map((r) => [r.category, r.amount_minor]))} money height={200} empty="No expenses in this period" /></CardBody></Card>
+              <Card className="sm:col-span-2 2xl:col-span-1"><CardHeader><CardTitle>Sales by Payment Method</CardTitle></CardHeader><CardBody><Breakdown data={a.by_payment_method} labelFor={titleCase} /><MethodRefunds collected={a.by_payment_method} refunds={a.refunds_by_payment_method} /></CardBody></Card>
               <Card className="sm:col-span-2"><CardHeader><CardTitle>Receivables Aging</CardTitle><span className="text-sm text-fg-secondary">Customer accounts as of {formatDate(a.to)}</span></CardHeader><CardBody><Breakdown data={a.aging} labelFor={(k) => AGING_LABELS[k] ?? titleCase(k)} empty="No customer owes anything" /></CardBody></Card>
             </div>
           </div>
-          <div className="grid gap-4 xl:grid-cols-2">
+          <div className="grid gap-4 2xl:grid-cols-2">
             <Card>
               <CardHeader><CardTitle>Customer Receivables (Khata)</CardTitle><Badge variant="outline">{a.receivables.length}</Badge></CardHeader>
               <Table>

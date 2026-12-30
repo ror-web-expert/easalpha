@@ -11,8 +11,11 @@ module Canteen
       end
       existing = employee.phone.present? ? Customer.active.find_by(phone: employee.phone) : nil
       existing = nil if existing && (existing.is_walk_in || Employee.where(customer_id: existing.id).where.not(id: employee.id).exists?)
+      # A CNIC already on a customer's account is this same person's, unless another worker has that account.
+      existing ||= Customer.with_roll(employee.cnic).where(is_walk_in: false).where.not(id: Employee.where.not(customer_id: nil).select(:customer_id)).first if employee.cnic.present?
+      cnic_free = employee.cnic.present? && !Customer.with_roll(employee.cnic).exists?
       customer = existing || Customer.create!(name: employee.name, phone: (employee.phone if employee.phone.present? && !Customer.active.exists?(phone: employee.phone)),
-                                              source: "in_store", company: employee.department&.name, member_no: employee.cnic.presence, notes: "Canteen worker")
+                                              source: "in_store", company: employee.department&.name, member_no: (employee.cnic if cnic_free), notes: "Canteen worker")
       employee.update!(customer_id: customer.id)
       customer
     end

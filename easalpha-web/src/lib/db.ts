@@ -45,6 +45,8 @@ export interface LocalOrder {
   receipt_number: string | null;
   /** The order's number with its day (281226-6), from the server once the order is placed there. */
   day_number?: string | null;
+  /** When the kitchen finished it. */
+  ready_at?: string | null;
   void_reason: string | null;
   membership_id: string | null;
   cashier_name: string | null;

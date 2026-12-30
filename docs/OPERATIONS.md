@@ -740,6 +740,9 @@ docker compose exec -e SLUG=<business slug> api bin/rails finance:backfill_rider
 | `finance:backfill_rider_float` | rider float spends and adjustments made before the 29 Dec 2026 fix, which posted no voucher, so Petty Cash (1030) is overstated by them |
 | `finance:rebook_import_openings` | opening stock that an items import made before 29 Dec 2026 posted as an Adjustment, which read as profit. Posts a voucher from Waste and Spoilage (5200) to Owner's Capital (3010) on the import's own day and makes the document an Opening Balance with the next number of that type (the voucher reads "OPB-000002 (was ADJ-000001)"; an Adjustment number is left unused). Stock quantities, values and ledger rows are not touched |
 | `orders:repair_order_times` | orders stamped with the time of the order before them (till bug fixed 29 Dec 2026). Sets the time the server received the order. Only orders rung up online at a till, with a stamp more than ten minutes early. The business day, day number, reports and books are not changed; orders that sit on the day before their real time are listed and not moved |
+| `finance:rebook_late_sales` | orders paid on a later business day before the 30 Dec 2026 fix, whose income was booked on the day of the payment. Two vouchers per payment move it to the order's day through Unpaid Orders (1110). Locked days are listed and left |
+| `orders:repair_offline_times` | orders taken offline before the 30 Dec 2026 fix, which carry the time they were sent. Sets the time they were punched and paid on the till. The business day, number and books are not changed |
+| `customers:backfill_old_names` | customers renamed before old names were kept (30 Dec 2026). Reads the audit log; fills only customers with no old name yet |
 
 On a database created after those dates the dry runs print nothing.
 
@@ -812,6 +815,12 @@ docker compose exec api bin/rails finance:rebook_import_openings                
 docker compose exec -e DRY_RUN=0 api bin/rails finance:rebook_import_openings    # write
 docker compose exec api bin/rails orders:repair_order_times                      # dry run: one line per order
 docker compose exec -e DRY_RUN=0 api bin/rails orders:repair_order_times         # write
+docker compose exec api bin/rails customers:backfill_old_names                  # dry run: one line per customer
+docker compose exec -e DRY_RUN=0 api bin/rails customers:backfill_old_names     # write
+docker compose exec api bin/rails finance:rebook_late_sales                     # dry run: two vouchers per payment
+docker compose exec -e DRY_RUN=0 api bin/rails finance:rebook_late_sales        # write
+docker compose exec api bin/rails orders:repair_offline_times                   # dry run: one line per order
+docker compose exec -e DRY_RUN=0 api bin/rails orders:repair_offline_times      # write
 ```
 
 What changes on the live server with that deploy:

@@ -1,6 +1,6 @@
 import { forwardRef } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Product } from "@/lib/types";
 
 // The sell screen with its heavy children stubbed: what matters here is the paused flag it hands the barcode scanner.
@@ -86,8 +86,8 @@ vi.mock("@/components/pos/payment-dialog", () => ({
   ) : null),
 }));
 vi.mock("@/components/pos/simple-sell", () => ({
-  SimpleSell: forwardRef<HTMLInputElement, { onProduct: (p: Product) => void; onPay: () => void; covered?: boolean; children: React.ReactNode }>(function SimpleSell({ onProduct, onPay, covered, children }, ref) {
-    return <div><div data-testid="menu" data-covered={String(!!covered)}><input ref={ref} aria-label="Search" /><button onClick={() => onProduct(tea)}>Add tea</button><button onClick={() => void onPay()}>Order and pay</button></div>{children}</div>;
+  SimpleSell: forwardRef<HTMLInputElement, { onProduct: (p: Product) => void; onPay: () => void; onPayNow: () => void; onClear: () => void; onWaiter: () => void; covered?: boolean; children: React.ReactNode }>(function SimpleSell({ onProduct, onPay, onPayNow, onClear, onWaiter, covered, children }, ref) {
+    return <div><div data-testid="menu" data-covered={String(!!covered)}><input ref={ref} aria-label="Search" /><button onClick={() => onProduct(tea)}>Add tea</button><button onClick={() => void onPay()}>Place Order</button><button onClick={() => void onPayNow()}>Pay</button><button onClick={onClear}>Clear the cart</button><button onClick={onWaiter}>Waiter</button></div>{children}</div>;
   }),
 }));
 vi.mock("@/components/pos/simple-confirmed", () => ({
@@ -119,14 +119,16 @@ vi.mock("@/lib/pos-actions", () => ({
   listLocalOrders: async () => [], refreshOrdersFromServer: async () => {}, fetchFullOrder: async () => null, resumeOrder: vi.fn(),
   fetchReceipt: vi.fn(), refundOrder: vi.fn(), reopenOrder: vi.fn(), voidOrder: vi.fn(), completeOrder: vi.fn(), localToCart: (o: unknown) => o,
 }));
+vi.mock("@/components/pos/quick-pay", () => ({ QuickPay: ({ order }: { order: { label: string } | null }) => (order ? <div>Quick Pay {order.label}</div> : null) }));
 vi.mock("@/lib/orders-live", () => ({ listenToOrders: () => () => {} }));
 
 import PosPage from "./page";
 import { useCartStore } from "@/store/cart";
 import { useSyncStore } from "@/store/sync";
+import { useToastStore } from "@/store/toast";
 import { ApiError } from "@/lib/api";
 import { toLineInput } from "@/lib/pricing";
-import { completeUnpaid, payOrder, saveOrder, syncForPayment } from "@/lib/pos-actions";
+import { completeUnpaid, payOrder, saveOrder, syncForPayment, voidOrder } from "@/lib/pos-actions";
 import { noteUnprinted, unprintedFor } from "@/lib/held-slips";
 import { sentBySave } from "@/lib/order-slip";
 
@@ -438,43 +440,78 @@ describe("the manager PIN dialog's title (QA T6)", () => {
   });
 });
 
-describe("simple mode: Unpaid, pay later keeps the order open (22 Dec 2026)", () => {
-  // The client placed an order unpaid, added an item to it later and chose Unpaid again: the till completed the
-  // order on the server, and the Orders screen read Paid with no money taken.
+describe("simple mode: Place Order, Pay and the waiter (owner's request, 30 Dec 2026)", () => {
   beforeEach(() => {
-    h.catalog.business.settings = { "pos.simple_mode": true, "pos.order_behavior.direct_unpaid_orders": true };
-    h.session.membership.staff_type = "admin";
+    h.catalog.business.settings = { "pos.simple_mode": true };
+    vi.mocked(saveOrder).mockResolvedValue({ local: { id: "o-1", label: "#12", total_minor: 10000, paid_minor: 0 }, offline: false } as never);
+    vi.mocked(voidOrder).mockReset();
+    vi.mocked(voidOrder).mockResolvedValue({ offline: false });
+    useToastStore.setState({ toasts: [] });
   });
-  afterEach(() => { h.session.membership.staff_type = "cashier"; });
+  const click = (name: string) => act(async () => { fireEvent.click(screen.getByText(name)); });
+  const lines = () => useCartStore.getState().cart.lines;
 
-  async function chooseUnpaid() {
-    await act(async () => { fireEvent.click(screen.getByText("Order and pay")); });
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Unpaid, pay later" })); });
-  }
-
-  it("places a fresh order and keeps it open", async () => {
-    vi.mocked(saveOrder).mockResolvedValue({ local: { id: "o-1", label: "#12", total_minor: 10000 }, offline: false } as never);
+  it("Place Order sends it, keeps it unpaid and frees the cart", async () => {
     render(<PosPage />);
-    fireEvent.click(screen.getByText("Add tea"));
-    expect(screen.getByTestId("menu").dataset.covered).toBe("false");
-    await act(async () => { fireEvent.click(screen.getByText("Order and pay")); });
-    expect(screen.getByTestId("menu").dataset.covered).toBe("true"); // the payment page is over it: the menu is inert
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Unpaid, pay later" })); });
+    await click("Add tea");
+    await click("Place Order");
     expect(saveOrder).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ place: true }));
     expect(completeUnpaid).not.toHaveBeenCalled();
-    expect(screen.getByText("Confirmed #12 · Unpaid, pay later")).toBeInTheDocument();
-    expect(screen.getByTestId("menu").dataset.covered).toBe("true"); // and the order confirmed page
+    expect(payOrder).not.toHaveBeenCalled();
+    expect(lines()).toEqual([]);
+    expect(screen.queryByText(/Quick Pay/)).toBeNull();
   });
 
-  it("sends the items added to an order already placed and keeps it open, never completing it", async () => {
-    vi.mocked(saveOrder).mockResolvedValue({ local: { id: "o-1", label: "#12", total_minor: 20000 }, offline: false } as never);
+  it("Pay places it and opens Quick Pay on it", async () => {
     render(<PosPage />);
-    fireEvent.click(screen.getByText("Add tea"));
-    act(() => useCartStore.getState().patch({ saved: true, id: "o-1", status: "preparing", label: "#12" }));
-    await chooseUnpaid();
-    expect(saveOrder).toHaveBeenCalledWith(expect.objectContaining({ id: "o-1" }), expect.objectContaining({ place: true }));
-    expect(completeUnpaid).not.toHaveBeenCalled();
-    expect(screen.getByText("Confirmed #12 · Unpaid, pay later")).toBeInTheDocument();
+    await click("Add tea");
+    await click("Pay");
+    expect(saveOrder).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ place: true }));
+    expect(screen.getByText("Quick Pay #12")).toBeInTheDocument();
+    expect(lines()).toEqual([]);
+  });
+
+  it("keeps the cart when the order could not be placed", async () => {
+    vi.mocked(saveOrder).mockRejectedValue(new ApiError("server", "Something went wrong", 500));
+    render(<PosPage />);
+    await click("Add tea");
+    await click("Pay");
+    expect(lines()).toHaveLength(1);
+    expect(screen.queryByText(/Quick Pay/)).toBeNull();
+  });
+
+  it("picking a waiter places the order under them, and Undo cancels it and brings the items back", async () => {
+    render(<PosPage />);
+    await click("Add tea");
+    await click("Waiter");
+    await act(async () => { fireEvent.click(screen.getByText(/Usman/)); });
+    expect(saveOrder).toHaveBeenCalledTimes(1);
+    expect(saveOrder).toHaveBeenCalledWith(expect.objectContaining({ waiter_id: "w-1" }), expect.objectContaining({ place: true }));
+    expect(lines()).toEqual([]);
+    const undo = useToastStore.getState().toasts.find((t) => t.action?.label === "Undo")!;
+    await act(async () => { undo.action!.onClick(); });
+    expect(voidOrder).toHaveBeenCalledWith("o-1", "Placed by mistake", undefined);
+    expect(lines()).toHaveLength(1);
+    expect(useCartStore.getState().cart.id).not.toBe("o-1");
+  });
+
+  it("only names the waiter while the cart is empty", async () => {
+    render(<PosPage />);
+    await click("Waiter");
+    await act(async () => { fireEvent.click(screen.getByText(/Usman/)); });
+    expect(saveOrder).not.toHaveBeenCalled();
+    expect(useCartStore.getState().cart.waiter_id).toBe("w-1");
+  });
+
+  it("goes on to Quick Pay when Pay was stopped for a missing waiter", async () => {
+    h.catalog.business.settings = { "pos.simple_mode": true, "pos.order_taker.required.takeaway": true };
+    render(<PosPage />);
+    await click("Add tea");
+    await click("Pay");
+    expect(saveOrder).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByText(/Usman/)); });
+    expect(saveOrder).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Quick Pay #12")).toBeInTheDocument();
   });
 });
 
@@ -519,7 +556,7 @@ describe("the kitchen slip (review 3.1-3.4, 22 Dec 2026)", () => {
   });
 
   // 3.1: the confirmation page's Print slip again printed the whole order after an add-on.
-  it("gives the simple till's confirmation page the add-on slip to print again, not the whole order", async () => {
+  it("prints only the added item, as an add-on slip, when Place Order updates an order already placed", async () => {
     h.catalog.business.settings = { "pos.simple_mode": true, "pos.order_behavior.direct_unpaid_orders": true };
     h.session.membership.staff_type = "admin";
     try {
@@ -527,10 +564,9 @@ describe("the kitchen slip (review 3.1-3.4, 22 Dec 2026)", () => {
       render(<PosPage />);
       fireEvent.click(screen.getByText("Add tea"));
       act(() => useCartStore.getState().patch({ saved: true, id: "o-1", status: "preparing", label: "#12", lines: [sentTea(), ...useCartStore.getState().cart.lines] }));
-      await act(async () => { fireEvent.click(screen.getByText("Order and pay")); });
-      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Unpaid, pay later" })); });
+      await act(async () => { fireEvent.click(screen.getByText("Place Order")); });
       expect(slipText(kitchenJobs()[0])).toContain("ADD-ON SLIP");
-      expect(h.confirmed?.slip).toMatchObject({ items: [{ quantity: 1, name: "Tea" }], addon: true, totalItems: 2 });
+      expect(kitchenJobs()).toHaveLength(1);
     } finally { h.session.membership.staff_type = "cashier"; }
   });
 

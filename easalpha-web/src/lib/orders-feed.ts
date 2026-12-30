@@ -2,7 +2,7 @@
 // The running orders a till screen shows (B of the canteen speed work, 22 Dec 2026): the till's own copy first, the
 // server's rows when it can be reached, a reread every few seconds, and the live channel's rows the moment they arrive.
 // One hook serves the Orders page, the Orders panel on the New order screen and Home.
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { LocalOrder } from "@/lib/db";
 import { fetchFullOrder, listLocalOrders, refreshOrdersFromServer } from "@/lib/pos-actions";
 import { isOnline } from "@/lib/sync";
@@ -69,4 +69,20 @@ export function useSelectedOrder(rows: LocalOrder[]): { sel: LocalOrder | null; 
     if (fresh && fresh.updated_at !== sel?.updated_at) setSel(fresh.lines.length || !sel?.lines.length ? fresh : { ...fresh, lines: sel.lines });
   }, [rows, selId, sel]);
   return { sel, setSel, loadingLines };
+}
+
+/**
+ * Tells the till an order it was waiting for is ready (owner's request, 30 Dec 2026). The kitchen's own time on the
+ * order (ready_at) says so, never a cashier completing it. The first list is silent, as are an order first seen ready and
+ * one ready some minutes ago (a till opened again after a while).
+ */
+export function useReadyAlert(rows: LocalOrder[], onReady: (orders: LocalOrder[]) => void) {
+  const waiting = useRef<Set<string>>(new Set());
+  const cb = useRef(onReady);
+  cb.current = onReady;
+  useEffect(() => {
+    const ready = rows.filter((o) => waiting.current.has(o.id) && !!o.ready_at && Date.now() - new Date(o.ready_at).getTime() < 3 * 60_000 && !["voided", "refunded"].includes(o.status));
+    waiting.current = new Set(rows.filter((o) => OPEN_STATUSES.concat("paid", "closed").includes(o.status) && !o.ready_at).map((o) => o.id));
+    if (ready.length) cb.current(ready);
+  }, [rows]);
 }

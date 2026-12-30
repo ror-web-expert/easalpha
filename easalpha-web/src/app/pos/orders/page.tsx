@@ -30,6 +30,7 @@ import { filterOrders, OrdersList, orderName } from "@/components/pos/orders-lis
 import { OrderDetail } from "@/components/pos/order-detail";
 import { QuickPay, type QuickPayResult } from "@/components/pos/quick-pay";
 import { isRejected, useOrderActions } from "@/components/pos/use-order-actions";
+import { useTillReadyAlert } from "@/components/pos/ready-alert";
 import { Badge, Button, Dialog, Input, Select, Tabs, orderStatusVariant, orderTypeVariant, paymentStatusVariant } from "@/components/ui";
 import { toast } from "@/store/toast";
 
@@ -77,6 +78,7 @@ function OrdersScreen() {
   const searchRef = useRef<HTMLInputElement>(null);
   const simple = settingBool(settings ?? {}, "pos.simple_mode", false);
   const feed = useOrdersFeed(day);
+  useTillReadyAlert(feed.rows);
   const { rows, reload, refresh, refreshing } = feed;
 
   // A3: the picked order's lines are fetched and cached when the till knows it only from a summary row.
@@ -236,7 +238,7 @@ function OrdersScreen() {
           <Input type="date" value={day} max={today} onChange={(e) => { setDay(e.target.value || today); setSel(null); }} aria-label="Day" className="h-11 w-auto" />
           <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search token, table, name or item" aria-label="Search orders" className="h-11 w-56" />
           <Select value={typeF} onChange={(e) => setTypeF(e.target.value)} aria-label="Order type" className="h-11 w-auto">
-            <option value="all">All types</option><option value="walk_in">Walk-in</option><option value="dine_in">Dine-in</option><option value="takeaway">Takeaway</option><option value="delivery">Delivery</option>
+            <option value="all">All types</option><option value="dine_in">Dine-in</option><option value="takeaway">Takeaway</option><option value="delivery">Delivery</option>
           </Select>
           {cashiers.length > 1 ? (
             <Select value={cashierF} onChange={(e) => setCashierF(e.target.value)} aria-label="Cashier" className="h-11 w-auto">

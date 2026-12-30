@@ -33,7 +33,8 @@ export function useKitchenToken(): { token: string | null; ready: boolean; kind:
   return { token: null, ready, kind: null, tillOnly: false };
 }
 
-export function KitchenGate({ children, title }: { children: React.ReactNode; title: string }) {
+/** theme: the kitchen board is light like the till; the customers' screens and the canteen stay dark. */
+export function KitchenGate({ children, title, theme = "dark" }: { children: React.ReactNode; title: string; theme?: "dark" | "light" }) {
   const { token, ready, tillOnly } = useKitchenToken();
   const pathname = usePathname();
   const router = useRouter();
@@ -43,9 +44,9 @@ export function KitchenGate({ children, title }: { children: React.ReactNode; ti
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     const prev = document.documentElement.getAttribute("data-theme");
-    document.documentElement.setAttribute("data-theme", "dark");
+    document.documentElement.setAttribute("data-theme", theme);
     return () => { if (prev) document.documentElement.setAttribute("data-theme", prev); else document.documentElement.removeAttribute("data-theme"); };
-  }, []);
+  }, [theme]);
   if (!ready) return <Loading />;
   // The kitchen display on a till or tablet with nobody signed in: the API answers session.required, so say who can
   // open it rather than show a board that never loads (the queue and token screens work on the till's token).

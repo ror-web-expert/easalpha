@@ -7,6 +7,7 @@ import { UserCircle, HandCoins, Pencil, Star, SlidersHorizontal, BookOpen, Landm
 import { api } from "@/lib/api";
 import type { Customer, CustomerGroup, CustomerLoyalty, Ledger, OrderSummary, PaymentMethod } from "@/lib/types";
 import { formatMoney } from "@/lib/money";
+import { overpayWarning } from "@/lib/khata-overpay";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { cn, titleCase } from "@/lib/utils";
 import { usePagedList } from "@/lib/hooks";
@@ -21,8 +22,9 @@ import { canReverseEntry, cleanPhone, collectionMethods, defaultCollectionMethod
 import { useCan } from "@/store/auth";
 import { useApproval } from "@/components/approval";
 import { toast } from "@/store/toast";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Checkbox, Dialog, EmptyRow, Field, Input, Label, Loading, MoneyInput, Select, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Tabs, Textarea, orderStatusVariant } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Checkbox, ConfirmDialog, Dialog, EmptyRow, Field, Input, Label, Loading, MoneyInput, Select, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Tabs, Textarea, orderStatusVariant } from "@/components/ui";
 import { OrderDrawer } from "@/components/admin/order-drawer";
+import { oldNameText } from "@/lib/pos-customers";
 
 // One customer: contact, room / roll / guardian details, orders and loyalty. With customer accounts (khata) on, also
 // the ledger, khata payments and the Account section: balance, opening balance, adjustments with reversal, and the
@@ -68,6 +70,8 @@ export default function CustomerDetailPage() {
   const payM = useSave<ReturnType<typeof recordPaymentBody>>(["ledger", "customer", "customers", "ledger_summary", "customer_bills"], () => `/customers/${id}/payments`, { onSuccess: () => setPay(null), success: "Payment recorded" });
   const canDate = useCan()("khata.adjust");
   const today = useBusinessToday();
+  const [askOver, setAskOver] = useState(false);
+  const over = pay?.direction === "received" ? overpayWarning(pay.amount_minor, customer.data?.balance_minor) : null;
   const futureDay = !!pay && canDate && isFutureDay(pay.received_on, today);
   const editM = useSave<Partial<Customer>>(["customer", "customers", "ledger"], () => `/customers/${id}`, { onSuccess: () => setEdit(null) });
   useEffect(() => { if (pay && !pay.method_code && methods.data?.length) setPay({ ...pay, method_code: defaultCollectionMethod(methods.data) }); }, [methods.data, pay]);
@@ -95,7 +99,7 @@ export default function CustomerDetailPage() {
   return (
     <>
       <PageHeader icon={UserCircle} title={c.name}
-        description={[c.phone, c.khata_no ? `Khata ${c.khata_no}` : null, c.member_no ? `Roll ${c.member_no}` : null, c.room ? `Room ${c.room}` : null, c.company, c.group?.name].filter(Boolean).join(" · ")}
+        description={[oldNameText(c), c.phone, c.khata_no ? `Khata ${c.khata_no}` : null, c.member_no ? `Roll ${c.member_no}` : null, c.room ? `Room ${c.room}` : null, c.company, c.group?.name].filter(Boolean).join(" · ")}
         actions={<>
           <Button variant="secondary" onClick={startEdit}><Pencil className="h-4 w-4" /> Edit</Button>
           {khata ? <Button onClick={() => setPay({ amount_minor: Math.max(0, c.balance_minor), method_code: "", reference: "", direction: "received", received_on: "" })}><HandCoins className="h-4 w-4" /> Record khata payment</Button> : null}
@@ -114,10 +118,18 @@ export default function CustomerDetailPage() {
           <SummaryCard label="Loyalty points" value={c.loyalty_points} tone="neutral" />
         </Cards>
       )}
+      {c.old_names?.length ? (
+        <div className="mb-4 rounded-2xl border bg-card px-5 py-3 text-sm" data-testid="old-names">
+          <span className="text-fg-secondary">Name now</span> <span className="ml-1 font-medium">{c.name}</span>
+          <ul className="mt-1 space-y-0.5">
+            {c.old_names.map((o) => <li key={`${o.name}${o.until ?? ""}`}><span className="text-fg-secondary">Old name</span> <span className="ml-1 font-medium">{o.name}</span>{o.until ? <span className="ml-2 text-xs text-fg-muted">changed {formatDateTime(o.until)}{o.by ? ` by ${o.by}` : ""}</span> : null}</li>)}
+          </ul>
+        </div>
+      ) : null}
       {c.member_no || c.room || c.guardian_name || c.guardian_phone ? (
         <div className="mb-4 flex flex-wrap items-center gap-x-6 gap-y-1 rounded-2xl border bg-card px-5 py-3 text-sm">
           {c.room ? <span><span className="text-fg-secondary">Room / unit</span> <span className="ml-1 font-medium">{c.room}</span></span> : null}
-          {c.member_no ? <span><span className="text-fg-secondary">Roll / ID no.</span> <span className="ml-1 font-medium">{c.member_no}</span></span> : null}
+          {c.member_no ? <span><span className="text-fg-secondary">Roll / Employee no.</span> <span className="ml-1 font-medium">{c.member_no}</span></span> : null}
           {c.guardian_name || c.guardian_phone ? <span><span className="text-fg-secondary">Guardian</span> <span className="ml-1 font-medium">{[c.guardian_name, c.guardian_phone].filter(Boolean).join(", ")}</span></span> : null}
           {c.guardian_phone ? <Badge variant={c.notify_guardian ? "success" : "neutral"}>{c.notify_guardian ? "Guardian gets account messages" : "Guardian not messaged"}</Badge> : null}
         </div>
@@ -221,12 +233,14 @@ export default function CustomerDetailPage() {
       {c.addresses?.length ? (
         <Card className="mt-4"><CardHeader><CardTitle>Addresses</CardTitle></CardHeader><CardBody><ul className="space-y-1 text-sm">{c.addresses.map((ad) => <li key={ad.id}>{ad.label ? <span className="font-medium">{ad.label}: </span> : null}{ad.text}{ad.is_default ? <Badge className="ml-2" variant="primary">default</Badge> : null}</li>)}</ul></CardBody></Card>
       ) : null}
+      <ConfirmDialog open={askOver && !!over} onClose={() => setAskOver(false)} onConfirm={() => { setAskOver(false); if (pay) payM.mutate(recordPaymentBody(pay, { canDate, today })); }} destructive title={over?.title ?? ""} description={over?.text} confirmLabel="Record it anyway" />
       <Dialog open={!!pay} onClose={() => setPay(null)} title="Khata payment" description={`Balance ${formatMoney(c.balance_minor)}`} size="sm"
-        footer={<><Button variant="secondary" onClick={() => setPay(null)}>Cancel</Button><Button loading={payM.isPending} disabled={!pay || pay.amount_minor <= 0 || !pay.method_code || futureDay} onClick={() => pay && payM.mutate(recordPaymentBody(pay, { canDate, today }))}>Record {pay?.direction === "paid" ? "payout" : "payment"}</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setPay(null)}>Cancel</Button><Button loading={payM.isPending} disabled={!pay || pay.amount_minor <= 0 || !pay.method_code || futureDay} onClick={() => { if (!pay) return; if (over) setAskOver(true); else payM.mutate(recordPaymentBody(pay, { canDate, today })); }}>Record {pay?.direction === "paid" ? "payout" : "payment"}</Button></>}>
         {pay ? (
           <div className="space-y-3">
             <Field label="Direction"><Select value={pay.direction} onChange={(e) => setPay({ ...pay, direction: e.target.value as "received" | "paid" })}><option value="received">Received from customer</option><option value="paid">Paid out to customer</option></Select></Field>
             <Field label="Amount"><MoneyInput value={pay.amount_minor} onChange={(v) => setPay({ ...pay, amount_minor: v })} autoFocus /></Field>
+            {over ? <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger-ink">{over.text}</p> : null}
             <Field label="Method"><Select value={pay.method_code} onChange={(e) => setPay({ ...pay, method_code: e.target.value })}>{collectionMethods(methods.data).map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}</Select></Field>
             <Field label="Reference"><Input value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} placeholder="Transaction id, cheque no" /></Field>
             {canDate ? (
@@ -248,7 +262,7 @@ export default function CustomerDetailPage() {
             <Field label="Name"><Input value={edit.name ?? ""} onChange={(e) => setEdit({ ...edit, name: e.target.value })} disabled={c.is_walk_in} /></Field>
             <Field label="Phone"><Input value={edit.phone ?? ""} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} disabled={c.is_walk_in} /></Field>
             <Field label="Room / unit"><Input value={edit.room ?? ""} onChange={(e) => setEdit({ ...edit, room: e.target.value })} /></Field>
-            <Field label="Roll / ID no."><Input value={edit.member_no ?? ""} onChange={(e) => setEdit({ ...edit, member_no: e.target.value })} /></Field>
+            <Field label="Roll / Employee no."><Input value={edit.member_no ?? ""} onChange={(e) => setEdit({ ...edit, member_no: e.target.value })} /></Field>
             <Field label="Guardian name"><Input value={edit.guardian_name ?? ""} onChange={(e) => setEdit({ ...edit, guardian_name: e.target.value })} /></Field>
             <Field label="Guardian phone"><Input type="tel" value={edit.guardian_phone ?? ""} onChange={(e) => setEdit({ ...edit, guardian_phone: e.target.value })} placeholder="03001234567" /></Field>
             <div className="sm:col-span-2"><Switch checked={!!edit.notify_guardian} onChange={(v) => setEdit({ ...edit, notify_guardian: v })} label="Send account messages to the guardian too" /></div>

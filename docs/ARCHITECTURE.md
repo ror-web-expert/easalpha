@@ -553,7 +553,7 @@ Facts:
 - Paper is 58 mm (32 characters) or 80 mm (48 characters).
 - Job roles are `receipt`, `kitchen` and `report`. The desktop picks the printer by id, else by role.
 - Receipt content is formatted in `lib/receipt-format.ts`, kitchen slips in `lib/order-slip.ts`, the Z report in `lib/z-report-rows.ts`. Receipt branding comes from settings (`app/services/receipts/branding.rb`).
-- A failed print shows a toast for 10 seconds in plain words (`toastPrintFailed`).
+- A failed print shows a toast for 5 seconds in plain words (`toastPrintFailed`).
 - Reprints and prints are logged in `receipt_events`.
 - The receipt carries a Code 128 barcode of the order number.
 
@@ -702,7 +702,7 @@ Rules:
 - One orange action per screen.
 - Colour never carries meaning alone. A status has a word or an icon beside it.
 - Every text pair meets WCAG AA (4.5:1). `src/lib/contrast.test.ts` checks the pairs and `pnpm audit:contrast` checks pages.
-- Dark mode is a second set of token values, chosen by `prefers-color-scheme` or `data-theme` on the root (`store/theme.ts`, `ThemeToggle`).
+- Dark mode is a second set of token values, chosen by `data-theme` on the root (`store/theme.ts`, `ThemeToggle`). Light is the default on every computer; "System" follows the computer.
 - Layout and density follow Material Design 3, compact.
 
 ### Type
@@ -729,7 +729,7 @@ Formats come from one place: `formatMoney` in `lib/money.ts` (for example `Rs 1,
 | `Tabs`, `Menu` | `components/ui/tabs.tsx`, `menu.tsx` | |
 | `Keypad`, PIN pad | `components/ui/pin-pad.tsx` | Used by the till, kitchen gate and approvals. |
 | `Loading`, `Spinner`, `ErrorState`, `EmptyState`, `KeyValue`, `Stat`, `ThemeToggle` | `components/ui/misc.tsx` | |
-| Toasts | `components/ui/toast.tsx`, `store/toast.ts` | Top right, 10 seconds for errors with a close button, plain words. |
+| Toasts | `components/ui/toast.tsx`, `store/toast.ts` | Top right, 3 seconds for success and 5 for errors, with a close button, plain words. |
 | Manager approval dialog | `components/approval.tsx` | Shows what is being approved and sends `approval_codes`. |
 | Charts | `components/charts/charts.tsx` | `DonutChart`, `TrendChart`, `BarsChart`, `Breakdown`. Never import Recharts in a page. |
 

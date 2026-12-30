@@ -18,7 +18,7 @@ export type Control = "switch" | "number" | "money" | "text" | "select" | "payme
 export interface ControlSpec { control: Control; options?: { value: string; label: string }[] }
 
 const ORDER_TYPES = [
-  { value: "dine_in", label: "Dine-in" }, { value: "takeaway", label: "Takeaway" }, { value: "delivery", label: "Delivery" }, { value: "walk_in", label: "Walk-in" },
+  { value: "dine_in", label: "Dine-in" }, { value: "takeaway", label: "Takeaway" }, { value: "delivery", label: "Delivery" },
 ];
 // ARFAPOS Customer Fields (24 Dec 2026): Gender, Category, Company name, Department and Roll no / Emp ID join EasAlpha's
 // four. The till asks the first four today; the rest are stored for it (STORED_ONLY says so under the control).
@@ -158,7 +158,7 @@ export function SettingsScreenCard({ screen, keys, className, showReset }: { scr
       </CardHeader>
       <fieldset disabled={!canEdit} className="contents">
         <CardBody className="grid gap-4 sm:grid-cols-2">
-          {keys.map((k) => <SettingControl key={k.key} setting={k} value={edited[k.key]} onChange={(v) => set(k.key, v)} error={jsonErrors[k.key]} />)}
+          {keys.filter((k) => !k.key.endsWith(".walk_in")).map((k) => <SettingControl key={k.key} setting={k} value={edited[k.key]} onChange={(v) => set(k.key, v)} error={jsonErrors[k.key]} />)}
         </CardBody>
       </fieldset>
     </Card>

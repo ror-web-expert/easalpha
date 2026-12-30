@@ -28,7 +28,9 @@ export type InvWasteKind = "all" | "waste" | "adjustments";
 export interface InvWasteGroup { key: string; entries: number; quantity: string; value_minor: number; waste_value_minor: number }
 export interface InvWaste {
   from: string; to: string; kind: InvWasteKind;
-  cards: { waste_value_minor: number; adjusted_down_minor: number; adjusted_up_minor: number; entries: number };
+  cards: { waste_value_minor: number; adjusted_down_minor: number; adjusted_up_minor: number; entries: number; refunded_food_minor: number };
+  /** Food of fully refunded orders that stayed out of stock; its cost is in cost of goods, not in the Waste card. */
+  refunded_food: { order_id: ID; order: string; day_number: string | null; business_day: string; reason: string | null; value_minor: number; items: { name: string; quantity: string }[] }[];
   entries: InvLedgerEntry[]; by_reason: InvWasteGroup[]; by_item: InvWasteGroup[];
 }
 

@@ -67,8 +67,17 @@ export function canTakeOrderType(perms: readonly string[] | null | undefined, or
   return perms.includes("orders.create") && !anySales;
 }
 
+/**
+ * The types a till offers. Walk-in is no longer one (owner's request, 30 Dec 2026: it and Dine-in were the same thing);
+ * a counter sale is a Dine-in with no table. Orders taken as walk-in before keep their type in lists and reports.
+ */
+export const TILL_ORDER_TYPES = ["dine_in", "takeaway", "delivery"] as const satisfies readonly OrderType[];
+
+/** The type a new cart starts on: a business whose default was Walk-in starts on Dine-in. */
+export const startingOrderType = <T extends string>(t: T): T | "dine_in" => (t === "walk_in" ? "dine_in" : t);
+
 export function allowedOrderTypes(perms: readonly string[] | null | undefined): OrderType[] {
-  return (["dine_in", "takeaway", "delivery", "walk_in"] as OrderType[]).filter((t) => canTakeOrderType(perms, t));
+  return TILL_ORDER_TYPES.filter((t) => canTakeOrderType(perms, t));
 }
 
 /** SPEC "Direct Unpaid Orders": the setting must be on and the user must hold PLACE_UNPAID_DIRECT or be admin staff. */
@@ -123,7 +132,7 @@ export function kdsTimeoutMinutes(settings: Settings): number | null {
 
 export function kdsAlerts(settings: Settings) {
   return {
-    newOrderSound: settingBool(settings, "pos.kds.new_order_sound", false),
+    newOrderSound: settingBool(settings, "pos.kds.new_order_sound", true),
     timeoutMinutes: kdsTimeoutMinutes(settings),
     redSound: settingBool(settings, "pos.kds.red_sound", false),
   };

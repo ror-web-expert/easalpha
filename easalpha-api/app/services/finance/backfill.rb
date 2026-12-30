@@ -69,6 +69,34 @@ module Finance
       end
     end
 
+    # Sales paid on a later business day than their order's, booked before 30 Dec 2026 with the income on the day of the
+    # payment: a voucher on each of the two days moves the income to the order's day through Unpaid Orders, as
+    # Journal.sale_split! books such a payment now. A payment that already has a voucher on its order's day is done, so
+    # a second run posts nothing. A locked day is left as it was closed, and the payment is listed.
+    def late_sales!(dry_run: true)
+      codes = Journal::SALE_ACCOUNTS.values
+      payments = Payment.where(status: "captured").joins(:order).where("orders.business_day < payments.business_day").includes(:order).order(:business_day, :received_at).to_a
+      run(dry_run) do
+        payments.flat_map do |p|
+          vouchers = JournalEntry.where(reversed_by_id: nil, ref_table: "payments", ref_id: p.id)
+                                 .or(JournalEntry.where(reversed_by_id: nil, ref_table: "account_entries", ref_id: AccountEntry.where(ref_table: "payments", ref_id: p.id).select(:id)))
+          sale_day = p.order.business_day
+          next [] if vouchers.none? || vouchers.exists?(business_day: sale_day)
+          net = JournalLine.joins(:gl_account).where(journal_entry_id: vouchers.select(:id), gl_accounts: { code: codes }).group("gl_accounts.code").sum("credit_minor - debit_minor").transform_values(&:to_i).reject { |_, v| v.zero? }
+          total = net.values.sum
+          next [] unless total.positive?
+          text = "#{p.order.label} of #{sale_day}, paid #{p.business_day}, #{money(total)}"
+          shut = [ sale_day, p.business_day ].find { |d| DayClose.locked?(p.branch_id, d) }
+          next [ { text: "#{text}: left as it is, #{shut} is locked", lines: [] } ] if shut
+          income = net.map { |code, v| { account: code, (v.positive? ? :credit_minor : :debit_minor) => v.abs } }
+          back = net.map { |code, v| { account: code, (v.positive? ? :debit_minor : :credit_minor) => v.abs } }
+          what = "Order #{p.order.label}: sale of #{sale_day} paid #{p.business_day}, income moved to the day of the sale"
+          [ row(text, Journal.post!(business_day: sale_day, description: what, ref: p, branch_id: p.branch_id, lines: income + [ { account: Journal::UNPAID_ORDERS, debit_minor: total } ])),
+            row(text, Journal.post!(business_day: p.business_day, description: what, ref: p, branch_id: p.branch_id, lines: back + [ { account: Journal::UNPAID_ORDERS, credit_minor: total } ])) ]
+        end
+      end
+    end
+
     # What the rebooking voucher says; the step finds the documents it has already done by it.
     IMPORT_VOUCHER = "opening stock import: from Waste and Spoilage to Owner's Capital".freeze
 

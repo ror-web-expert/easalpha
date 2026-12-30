@@ -14,6 +14,7 @@ module Finance
       [ "1040", "Mobile Wallets", "asset", false, "1000" ],
       [ "1050", "Cash in Safe", "asset", false, "1000" ],
       [ "1100", "Accounts Receivable", "asset", false, "1000" ],
+      [ "1110", "Unpaid Orders", "asset", false, "1000" ], # sales of a day paid for on a later one (Journal.sale_split!)
       [ "1200", "Inventory", "asset", false, "1000" ],
       [ "1300", "Prepaid Expenses", "asset", false, "1000" ],
       [ "1500", "Fixed Assets", "asset", true, nil ],

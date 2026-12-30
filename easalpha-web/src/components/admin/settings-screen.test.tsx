@@ -108,7 +108,7 @@ vi.mock("@/lib/api", () => ({
       point_of_sale: {
         name: "Point of Sale",
         screens: {
-          "Customer Required": [k("pos.customer_required.walk_in", "boolean", false, { screen: "Customer Required" })],
+          "Customer Required": [k("pos.customer_required.takeaway", "boolean", false, { screen: "Customer Required" })],
           "KDS Alerts": [k("pos.kds.timeout_minutes", "integer", 10, { screen: "KDS Alerts" })],
         },
       },

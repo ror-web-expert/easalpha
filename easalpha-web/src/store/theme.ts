@@ -14,15 +14,17 @@ function apply(theme: Theme) {
 interface ThemeState { theme: Theme; setTheme: (t: Theme) => void; init: () => void }
 
 export const useThemeStore = create<ThemeState>((set) => ({
-  theme: "system",
+  // Light unless someone picks otherwise: following the computer gave a Windows PC in dark mode a different till from
+  // the one beside it (owner's report, 30 Dec 2026). "System" stays a choice.
+  theme: "light",
   setTheme: (theme) => {
     try { localStorage.setItem(KEY, theme); } catch {}
     apply(theme);
     set({ theme });
   },
   init: () => {
-    let theme: Theme = "system";
-    try { theme = (localStorage.getItem(KEY) as Theme) || "system"; } catch {}
+    let theme: Theme = "light";
+    try { theme = (localStorage.getItem(KEY) as Theme) || "light"; } catch {}
     apply(theme);
     set({ theme });
   },

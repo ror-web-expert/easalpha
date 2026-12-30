@@ -7,13 +7,13 @@ import { forwardRef, type ReactNode } from "react";
 import { RefreshCw, Search, X } from "lucide-react";
 import type { LocalOrder } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
-import { ORDER_TYPE_LABELS } from "@/lib/pos-rules";
-import { type AgeThresholds, CARRIED_OVER_LABEL, carriedOver, DEFAULT_AGE, isPreparing, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
+import { ORDER_TYPE_LABELS, startingOrderType, TILL_ORDER_TYPES } from "@/lib/pos-rules";
+import { type AgeThresholds, carriedOver, carriedOverLabel, DEFAULT_AGE, isPreparing, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
 import { formatTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { SimplePill, statusBadge, typeBadgeClass, typeLabel } from "./simple-chrome";
 
-export const ORDER_TYPES = ["walk_in", "dine_in", "takeaway", "delivery"] as const;
+export const ORDER_TYPES = TILL_ORDER_TYPES;
 
 /** What an order is called on a card: its token, or its state and time for one the server never numbered. */
 export const orderName = (o: Pick<LocalOrder, "label" | "status" | "created_at">) => (o.label && o.label !== "draft" ? o.label : `${o.status === "held" ? "Held" : "Draft"} ${formatTime(o.created_at)}`);
@@ -23,7 +23,7 @@ export function filterOrders(rows: readonly LocalOrder[], f: { q?: string; type?
   const term = (f.q ?? "").trim().toLowerCase();
   const typed = f.type && f.type !== "all" ? f.type : null;
   return rows.filter((o) => {
-    if (typed && o.order_type !== typed) return false;
+    if (typed && startingOrderType(o.order_type) !== typed) return false; // an older walk-in order is found under Dine-in
     if (!term) return true;
     const fields = [o.label, o.till_serial, o.customer_name, o.table_code, o.waiter_name, o.guest_name, o.receipt_number, o.day_number];
     if (fields.some((v) => (v ?? "").toLowerCase().includes(term))) return true;
@@ -75,7 +75,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
   const now = p.now ?? Date.now();
   const bySearch = filterOrders(p.rows, { q: p.q });
   const shown = filterOrders(bySearch, { type: p.type });
-  const counts = Object.fromEntries(ORDER_TYPES.map((t) => [t, bySearch.filter((o) => o.order_type === t).length])) as Record<string, number>;
+  const counts = Object.fromEntries(ORDER_TYPES.map((t) => [t, bySearch.filter((o) => startingOrderType(o.order_type) === t).length])) as Record<string, number>;
   const unpaid = p.unpaidMinor ?? shown.filter(owesMoney).reduce((s, o) => s + (o.total_minor - o.paid_minor), 0);
   return (
     <nav aria-label={p.label ?? "Order list"} className={cn("flex min-h-0 flex-col gap-2.5", p.className)}>
@@ -94,12 +94,12 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
           </button>
         ) : null}
       </div>
-      <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Order type">
+      <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Order type">
         {ORDER_TYPES.map((t) => {
           const on = p.type === t;
           return (
             <button key={t} type="button" aria-pressed={on} onClick={() => p.onType(on ? "all" : t)}
-              className={cn("flex min-h-11 items-center justify-between gap-1 rounded-xl px-3 text-[13px] font-semibold transition", typeBadgeClass(t), on ? "ring-2 ring-pos-bar ring-offset-1" : "opacity-90 hover:opacity-100")}>
+              className={cn("flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[13px] font-semibold transition", typeBadgeClass(t), on ? "ring-2 ring-pos-bar ring-offset-1" : "opacity-90 hover:opacity-100")}>
               <span className="truncate">{ORDER_TYPE_LABELS[t]}</span>
               <span className={cn("grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold tabular", counts[t] ? "bg-red-600 text-white" : "bg-black/10 text-fg-secondary")} data-testid={`type-count-${t}`}>{counts[t]}</span>
             </button>
@@ -138,7 +138,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
                   {!open || ["ready", "served", "dispatched", "held", "draft"].includes(o.status) ? <SimplePill className={cn("px-2 py-0.5 text-xs", st.className)}>{st.label}</SimplePill> : null}
                   {open && !["held", "draft"].includes(o.status) ? (owes ? <SimplePill className="bg-rose-100 px-2 py-0.5 text-xs text-rose-800">{o.paid_minor > 0 ? "Part paid" : "Unpaid"}</SimplePill> : o.paid_minor > 0 || o.is_staff_meal ? <SimplePill className="bg-green-100 px-2 py-0.5 text-xs text-green-800">Paid</SimplePill> : null) : null}
                   {o.local_only ? <SimplePill className="bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Not synced</SimplePill> : null}
-                  {carriedOver(o, p.day) ? <SimplePill className="bg-red-100 px-2 py-0.5 text-xs text-red-800">{CARRIED_OVER_LABEL}</SimplePill> : null}
+                  {carriedOver(o, p.day) ? <SimplePill className="bg-red-100 px-2 py-0.5 text-xs text-red-800">{carriedOverLabel(o, p.day)}</SimplePill> : null}
                   {o.waiter_name ? <span className="ml-auto truncate text-xs text-fg-muted">{o.waiter_name}</span> : o.customer_name ? <span className="ml-auto truncate text-xs text-fg-muted">{o.customer_name}</span> : null}
                 </span>
               </button>

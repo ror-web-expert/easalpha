@@ -18,6 +18,7 @@ import { BulkSendTab, SendLogsTab, TemplatesTab } from "@/components/admin/marke
 import { BillActions, khataLimitText, SEND_BILL_PERMS } from "@/components/admin/customer-accounts";
 import { entryDay, entryDetails, entryKindLabel, entryKindVariant, entryRef, signedMoney } from "@/components/admin/customer-accounts-helpers";
 import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, EmptyRow, EmptyState, Loading, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Tabs } from "@/components/ui";
+import { oldNameText } from "@/lib/pos-customers";
 
 // ARFAPOS Customer Account Notifications (24 Dec 2026): tabs Templates, Manual Send, Bulk Send, Send Logs; Save Settings and
 // Preview; the four switches (Use Customer Account Notifications, Auto-send on Account Payment, Include Receipt Image, Include
@@ -116,7 +117,7 @@ function ManualSend() {
           {!canSend ? <p className="mb-4 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-ink">Your role cannot send account bills. Ask an owner for the Send Account Bill or Customer Account permission.</p> : null}
           <Cards>
             <SummaryCard label={balanceLabel(c.balance_minor)} value={formatMoney(Math.abs(c.balance_minor))} sub={khataLimitText(c.credit_limit_minor)} tone={c.balance_minor > 0 ? "danger" : "success"} />
-            <SummaryCard label="Khata No." value={c.khata_no ?? "-"} sub={[c.phone ?? "No phone", c.member_no ? `Roll ${c.member_no}` : null, c.room ? `Room ${c.room}` : null].filter(Boolean).join(" · ")} tone="neutral" />
+            <SummaryCard label="Khata No." value={c.khata_no ?? "-"} sub={[oldNameText(c), c.phone ?? "No phone", c.member_no ? `Roll ${c.member_no}` : null, c.room ? `Room ${c.room}` : null].filter(Boolean).join(" · ")} tone="neutral" />
             <SummaryCard label="Orders" value={c.orders_count} sub={c.last_order_at ? `Last ${formatDateTime(c.last_order_at)}` : "No orders yet"} />
             <SummaryCard label="Overdue (31+ days)" value={formatMoney(q.data ? q.data.aging["31_60"] + q.data.aging["61_90"] + q.data.aging.over_90 : 0)} sub={q.data ? `Current ${formatMoney(q.data.aging.current)}` : ""} tone="warning" />
           </Cards>

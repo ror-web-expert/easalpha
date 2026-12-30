@@ -42,7 +42,7 @@ describe("OrdersList", () => {
 
   it("counts each type on its tab and says how many are shown and what is unpaid", () => {
     setup();
-    expect(screen.getByTestId("type-count-dine_in")).toHaveTextContent("1");
+    expect(screen.getByTestId("type-count-dine_in")).toHaveTextContent("2"); // an older walk-in order counts here
     expect(screen.getByTestId("type-count-takeaway")).toHaveTextContent("1");
     expect(screen.getByTestId("orders-count")).toHaveTextContent("4 of 4 orders");
     // 1,000 + 500 + (1,000 - 200) still owed; the paid walk-in owes nothing.

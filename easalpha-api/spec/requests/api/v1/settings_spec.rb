@@ -13,7 +13,7 @@ RSpec.describe "Settings store", type: :request do
     expect(json[:version]).to eq(0)
     expect(json[:groups].keys).to eq(%i[store point_of_sale charges_tax inventory security_cash])
     kds = json[:groups][:point_of_sale][:screens][:"KDS Alerts"]
-    expect(kds.find { |k| k[:key] == "pos.kds.new_order_sound" }[:value]).to be false
+    expect(kds.find { |k| k[:key] == "pos.kds.new_order_sound" }[:value]).to be true
     expect(json[:groups][:point_of_sale][:screens].keys).to include(:"Customer Required", :"Order Behavior", :"Print Server", :"Pending Order Reminder")
   end
 

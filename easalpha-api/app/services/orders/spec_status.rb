@@ -6,6 +6,9 @@ module Orders
       "pending" => %w[draft held placed], "preparing" => %w[preparing], "ready" => %w[ready served], "dispatched" => %w[dispatched],
       "completed" => %w[paid closed], "cancelled" => %w[voided refunded]
     }.freeze
+    # The same for counting in reports: a refunded order was a sale on its day, so it is not counted with the cancelled
+    # ones. Grouped together, the Grand Report read "Cancelled 4" beside "Cancelled 1" (30 Dec 2026 live test).
+    REPORT_MAP = STATUS_MAP.merge("cancelled" => %w[voided], "refunded" => %w[refunded]).freeze
     OPEN = %w[pending preparing ready dispatched].freeze
 
     module_function

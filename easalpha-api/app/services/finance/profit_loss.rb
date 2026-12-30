@@ -9,8 +9,8 @@ module Finance
   #   expenses are the expense records by category.
   # - Whatever else the journal holds on an income or expense account for those days is listed by account as other
   #   entries in the books: drawer payouts and cash outs, depreciation, account and supplier adjustments, the stock
-  #   revaluation of a cancelled receipt, manual vouchers, and the timing of a payment or an expense booked on another
-  #   day than the order or the spend it belongs to.
+  #   revaluation of a cancelled receipt, manual vouchers, and the timing of an expense booked on another day than the
+  #   spend it belongs to (or of a payment, where the order's day was already locked).
   # - Allocated overheads, the commissions the rules work out and the platform's commission are not in the books (the
   #   commissions reach them with the salaries they are paid in); they are shown apart, with the profit after them.
   module ProfitLoss

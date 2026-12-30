@@ -3,12 +3,14 @@ module Customers
   #   "#12"        khata no. 12 only
   #   "12", "345"  khata no. (exact), roll no., or a phone or guardian phone containing the digits
   #   "0300 12"    a phone or guardian phone containing it (typed with or without 0, 92 or +92), or a roll no.
-  #   "ali c-7"    every word in the name, roll no., room, guardian, company or email
+  #   "ali c-7"    every word in the name, an old name, roll no., room, guardian, company or email
   # call ranks exact khata and roll numbers first, then names starting with what was typed, then the rest by name.
   module Search
     module_function
 
-    TEXT_COLUMNS = %w[name member_no room guardian_name company email].freeze
+    WORD = "customers.name ILIKE :w OR customers.member_no ILIKE :w OR customers.room ILIKE :w OR customers.guardian_name ILIKE :w " \
+           "OR customers.company ILIKE :w OR customers.email ILIKE :w " \
+           "OR EXISTS (SELECT 1 FROM jsonb_array_elements(customers.old_names) o WHERE o->>'name' ILIKE :w)".freeze
 
     def scope(q, base = Customer.active)
       q = q.to_s.strip
@@ -30,7 +32,7 @@ module Customers
         return base.where(conds.join(" OR "), binds)
       end
       q.split(/\s+/).first(5).reduce(base) do |s, word|
-        s.where(TEXT_COLUMNS.map { |c| "customers.#{c} ILIKE :w" }.join(" OR "), w: like(word))
+        s.where(WORD, w: like(word))
       end
     end
 

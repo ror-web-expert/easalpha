@@ -11,9 +11,9 @@ module Reports
   #   full. What an order keeps never counts above its total, so only refunds that take it below that lower revenue.
   # - A refund takes back tax, service charge, delivery charge, tips and rounding in the shares Finance::Journal splits
   #   it into, so the tax here is the Tax Payable movement and the income the sales accounts' movement.
-  # Two cases the journal books on other terms, which the profit and loss lists among the other entries in the books:
-  # an order completed unpaid (Direct Unpaid Orders) is a sale here and nothing in the journal until it is paid, and a
-  # payment taken on another business day than its order's is booked on the payment's day.
+  # One case the journal books on other terms, which the profit and loss lists among the other entries in the books: an
+  # order completed unpaid (Direct Unpaid Orders) is a sale here and nothing in the journal until it is paid. Its
+  # income is then booked on the order's day, as for any order paid on a later day (Finance::Journal.late_sale_day).
   module Revenue
     SOLD = %w[paid closed refunded].freeze
     # Who a sale is credited to for the Order Takers report and commission: the waiter the till picked, else who punched.

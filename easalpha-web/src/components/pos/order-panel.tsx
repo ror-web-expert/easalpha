@@ -1,5 +1,5 @@
 "use client";
-import { Minus, Plus, Trash2, User, Users, Grid3X3, Utensils, ShoppingBag, Bike, Coffee, Pause, Send, Banknote, StickyNote, BadgePercent, Receipt, Lock, MapPin } from "lucide-react";
+import { Minus, Plus, Trash2, User, Users, Grid3X3, Utensils, ShoppingBag, Bike, Pause, Send, Banknote, StickyNote, BadgePercent, Receipt, Lock, MapPin } from "lucide-react";
 import type { Cart } from "@/store/cart";
 import type { OrderType } from "@/lib/types";
 import { lineAmount, lineTotals, type CartLine, lineExtras } from "@/lib/pricing";
@@ -15,13 +15,12 @@ const TYPES: { value: OrderType; label: string; icon: React.ComponentType<{ clas
   { value: "dine_in", label: "Dine-in", icon: Utensils, cls: "data-[active=true]:bg-primary data-[active=true]:text-primary-fg" },
   { value: "takeaway", label: "Takeaway", icon: ShoppingBag, cls: "data-[active=true]:bg-accent data-[active=true]:text-accent-fg" },
   { value: "delivery", label: "Delivery", icon: Bike, cls: "data-[active=true]:bg-info data-[active=true]:text-info-fg" },
-  { value: "walk_in", label: "Walk-in", icon: Coffee, cls: "data-[active=true]:bg-inverse data-[active=true]:text-inverse-fg" },
 ];
 
 /** SPEC "Take Orders": a type the user may not take (SALES_WALKIN / SALES_TAKEAWAY / SALES_DELIVERY) is disabled, not hidden, so the row keeps its shape. */
 export function OrderTypeSwitch({ value, onChange, allowed }: { value: OrderType; onChange: (t: OrderType) => void; allowed?: OrderType[] }) {
   return (
-    <div className="grid grid-cols-4 overflow-hidden rounded-full border border-border-strong">
+    <div className="grid grid-cols-3 overflow-hidden rounded-full border border-border-strong">
       {TYPES.map((t) => {
         const ok = !allowed || allowed.includes(t.value);
         return (

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { afterOfflineSale, afterPayment, customersStale, mergeCustomers, searchCachedCustomers, toCachedCustomer, type CachedCustomer } from "@/lib/offline-customers";
+import { oldNameText } from "./pos-customers";
 import type { Customer } from "@/lib/types";
 
 const c = (id: string, name: string, extra: Partial<CachedCustomer> = {}): CachedCustomer => toCachedCustomer({
@@ -78,5 +79,14 @@ describe("a payment received at the till", () => {
     expect(afterPayment(s, 100_000).balance_minor).toBe(94_500);
     expect(afterPayment(s, 200_000).balance_minor).toBe(-5_500);
     expect(afterPayment(s, -5).balance_minor).toBe(194_500);
+  });
+});
+
+describe("a customer whose name was changed", () => {
+  const ali = toCachedCustomer({ id: "1", name: "Ali Raza", old_names: [{ name: "Ali Ahmed" }], khata_no: "12", member_no: "R-12", balance_minor: 0, orders_count: 0 } as never);
+  it("is found by the old name offline and shown with it", () => {
+    expect(searchCachedCustomers([ali], "ahmed").map((c) => c.name)).toEqual(["Ali Raza"]);
+    expect(oldNameText(ali)).toBe("Old name: Ali Ahmed");
+    expect(oldNameText({ old_names: [] })).toBeNull();
   });
 });

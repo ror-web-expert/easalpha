@@ -10,7 +10,7 @@ import { lineAmount, priceFor, type CartLine, lineExtras } from "@/lib/pricing";
 import { totalsWithCharges, chargeDisplay, resolveServiceCharge } from "@/lib/pos-charges";
 import { discountRows } from "@/lib/pos-discounts";
 import { billRows } from "@/lib/bill";
-import { ORDER_TYPE_LABELS } from "@/lib/pos-rules";
+import { ORDER_TYPE_LABELS, TILL_ORDER_TYPES } from "@/lib/pos-rules";
 import { scannerConfig } from "@/lib/barcode";
 import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
@@ -74,8 +74,10 @@ export interface SimpleSellProps {
   onNotes: () => void; onWaiter?: () => void; waiterRequired?: boolean;
   onTable: () => void; onAddress?: () => void;
   onPay: () => void; onHold: () => void; busy?: boolean;
-  /** E1 of the canteen speed work: "Send to kitchen" keeps the order unpaid in the Orders panel; "Exact cash" (F10) orders, takes exact cash and prints in one tap. */
-  onSend?: () => void; onExactCash?: () => void;
+  /** onPay is Place Order (F8; Save & Pay on a reopened order); onPayNow is Pay (F10): place it and open Quick Pay. */
+  onPayNow?: () => void;
+  /** The cross beside the item count: empties the cart, with an Undo. */
+  onClear?: () => void;
   /** The "?" button: the full list of keys. */
   onKeys?: () => void;
   /** B1: what the left column shows, Menu (the categories) or Orders (the running orders list), with the open count on the Orders tab. */
@@ -93,7 +95,7 @@ export interface SimpleSellProps {
 }
 
 export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { children?: React.ReactNode }>(function SimpleSell(props, searchRef) {
-  const { catalog, settings, currency, showPrices, cart, allowedTypes, onChangeType, onProduct, onDeal, onOpenItem, onCode, searchAction, onQty, onEditLine, onPickCustomer, onClearCustomer, onAddCustomer, onNotes, onWaiter, waiterRequired, onTable, onAddress, onPay, onHold, busy, covered, children, onSend, onExactCash, onKeys, leftPane = "menu", onLeftPane, openCount = 0, ordersPanel, middle } = props;
+  const { catalog, settings, currency, showPrices, cart, allowedTypes, onChangeType, onProduct, onDeal, onOpenItem, onCode, searchAction, onQty, onEditLine, onPickCustomer, onClearCustomer, onAddCustomer, onNotes, onWaiter, waiterRequired, onTable, onAddress, onPay, onHold, busy, covered, children, onPayNow, onClear, onKeys, leftPane = "menu", onLeftPane, openCount = 0, ordersPanel, middle } = props;
   const [q, setQ] = useState("");
   const branchId = catalog.branch?.id;
   const sections = useMemo(() => simpleSections(catalog), [catalog]);
@@ -139,7 +141,7 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
       <SimpleHeader back="/pos/home" backLabel="Home" title={reopened && cart.label ? `Order ${cart.label}` : "New order"} subtitle={`${catalog.business.name} · ${itemCount} items`}
         right={<>
           <div className="flex flex-wrap gap-1 rounded-[14px] bg-white/15 p-1">
-            {(["walk_in", "dine_in", "takeaway", "delivery"] as OrderType[]).map((ty) => {
+            {TILL_ORDER_TYPES.map((ty) => {
               const ok = allowedTypes.includes(ty);
               return (
                 <button key={ty} type="button" disabled={!ok || reopened} aria-pressed={cart.order_type === ty} onClick={() => onChangeType(ty)}
@@ -240,6 +242,7 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
             <h2 className="text-lg font-bold text-fg">{ORDER_TYPE_LABELS[cart.order_type]} order</h2>
             {reopened ? <Badge variant="warning">reopened</Badge> : null}
             <SimplePill className="ml-auto bg-orange-100 px-2.5 text-orange-800">{items} item{items === 1 ? "" : "s"}</SimplePill>
+            {!empty && onClear ? <button type="button" aria-label="Clear the cart" title="Clear the cart (F1)" onClick={onClear} disabled={busy} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-red-100 text-red-800 hover:bg-red-200 disabled:opacity-50"><X className="h-5 w-5" /></button> : null}
           </div>
           {cart.customer ? (
             <div className="flex flex-col gap-2 rounded-[14px] border border-border bg-page p-2.5">
@@ -259,7 +262,7 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
           )}
           <div className="flex gap-2">
             <button type="button" onClick={onNotes} className={cn("min-h-11 flex-1 rounded-xl border text-sm font-semibold", cart.notes ? "border-primary bg-primary-soft text-primary-ink" : "border-border bg-high text-fg hover:bg-muted")}>Note</button>
-            {cart.order_type === "dine_in" ? <button type="button" onClick={onTable} className={cn("min-h-11 flex-1 rounded-xl text-sm font-semibold", cart.table_code ? "bg-blue-100 text-blue-900" : "border border-dashed border-danger text-danger")}>{cart.table_code ? `Table ${cart.table_code}` : "Table"}</button> : null}
+            {cart.order_type === "dine_in" ? <button type="button" onClick={onTable} className={cn("min-h-11 flex-1 rounded-xl text-sm font-semibold", cart.table_code ? "bg-blue-100 text-blue-900" : "border border-border bg-high text-fg hover:bg-muted")}>{cart.table_code ? `Table ${cart.table_code}` : "Table"}</button> : null}
             {onWaiter ? <button type="button" onClick={onWaiter} title="Waiter who took the order (F6)" className={cn("min-h-11 flex-[2] truncate rounded-xl px-2 text-sm font-semibold", cart.waiter_name ? "bg-blue-100 text-primary-ink" : waiterRequired ? "border border-dashed border-danger text-danger" : "border border-border bg-high text-fg hover:bg-muted")}>{cart.waiter_name ? `Waiter: ${cart.waiter_name}` : "Waiter (F6)"}</button> : null}
           </div>
           {cart.order_type === "delivery" && onAddress ? (
@@ -295,16 +298,22 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
             {paid ? <div className="flex justify-between text-sm text-fg-muted"><span>Paid</span><span className="tabular">-{formatMoney(paid, currency)}</span></div> : null}
             <div className="flex items-baseline justify-between"><span className="text-[17px] font-bold">{paid ? "Due" : "Total"}</span><span className="text-[28px] font-bold tabular">{formatMoney(paid ? due : t.total_minor, currency)}</span></div>
           </div>
-          {!reopened && (onSend || onExactCash) ? (
-            <div className="grid grid-cols-2 gap-2">
-              {onSend ? <button type="button" onClick={onSend} disabled={empty || busy} title="Send the order to the kitchen; it stays unpaid in the Orders panel" className="min-h-12 rounded-[14px] bg-info px-2 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">Send to kitchen</button> : null}
-              {onExactCash ? <button type="button" onClick={onExactCash} disabled={empty || busy} title="Order, take exact cash and print in one tap (F10)" className="min-h-12 rounded-[14px] bg-success px-2 text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">Exact cash <span className="text-[11px] font-semibold opacity-80">F10</span></button> : null}
-            </div>
-          ) : null}
-          <button type="button" onClick={onPay} disabled={empty || busy}
-            className="min-h-14 rounded-2xl bg-cta text-[17px] font-bold text-white transition hover:brightness-110 disabled:opacity-50">
-            {reopened ? "Save & Pay" : "Order & Pay"} {formatMoney(paid ? due : t.total_minor, currency)} <span className="text-xs font-semibold opacity-80">F8</span>
-          </button>
+          {/* Place Order keeps it unpaid in the Orders panel; Pay places it and opens the Quick Pay window (30 Dec 2026).
+              Both send it to the kitchen. A reopened order goes to the full payment page. */}
+          {reopened ? (
+            <button type="button" onClick={onPay} disabled={empty || busy} className="min-h-14 rounded-2xl bg-cta text-[17px] font-bold text-white transition hover:brightness-110 disabled:opacity-50">
+              Save & Pay {formatMoney(paid ? due : t.total_minor, currency)} <span className="text-xs font-semibold opacity-80">F8</span>
+            </button>
+          ) : (
+            <>
+              <button type="button" onClick={onPay} disabled={empty || busy} title="Send it to the kitchen and keep it unpaid in the Orders panel (F8)" className="min-h-14 rounded-2xl bg-cta text-[17px] font-bold text-white transition hover:brightness-110 disabled:opacity-50">
+                Place Order <span className="text-xs font-semibold opacity-80">F8</span>
+              </button>
+              <button type="button" onClick={onPayNow} disabled={empty || busy} title="Send it to the kitchen and take the payment now (F10)" className="min-h-14 rounded-2xl bg-success text-[17px] font-bold text-white transition hover:brightness-110 disabled:opacity-50">
+                Pay {formatMoney(paid ? due : t.total_minor, currency)} <span className="text-xs font-semibold opacity-80">F10</span>
+              </button>
+            </>
+          )}
           {!reopened ? <button type="button" onClick={onHold} disabled={empty || busy} className="min-h-11 rounded-[14px] border border-pos-bar bg-high text-sm font-semibold text-primary-ink hover:bg-primary-soft disabled:opacity-50">Hold order (F4)</button> : null}
         </aside>
       </div>

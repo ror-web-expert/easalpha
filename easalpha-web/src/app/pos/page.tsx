@@ -9,7 +9,7 @@ import { ApiError, errorMessage } from "@/lib/api";
 import type { Deal, DiningTable, Order, PaymentInput, Product, QuickAddItem, Receipt, Variant } from "@/lib/types";
 import type { BarcodeMatch } from "@/lib/barcode";
 import { attachDiscounts, displaySettings, menuPriced, priceFor, productDiscountFields, repriceLines, sameServerItem, taxFor, withLabel, withTaxChoice, type CartLine, lineExtras } from "@/lib/pricing";
-import { holdOrder, payOrder, payStep, saveOrder, loadOrderForEdit, completeUnpaid, applyTaxChoice, applyServerDiscount, syncForPayment, TotalChangedError, regularPricing, fetchFullOrder, resumeOrder } from "@/lib/pos-actions";
+import { holdOrder, payOrder, payStep, saveOrder, loadOrderForEdit, completeUnpaid, applyTaxChoice, applyServerDiscount, syncForPayment, TotalChangedError, regularPricing, fetchFullOrder, resumeOrder, voidOrder } from "@/lib/pos-actions";
 import type { LocalOrder } from "@/lib/db";
 import { businessDayFor } from "@/lib/business-day";
 import { dealChoicesFromParts } from "@/lib/deal-choices";
@@ -19,9 +19,10 @@ import { OrdersList, orderName } from "@/components/pos/orders-list";
 import { OrderDetail, readPalette, type Palette } from "@/components/pos/order-detail";
 import { QuickPay, type QuickPayResult } from "@/components/pos/quick-pay";
 import { useOrderActions } from "@/components/pos/use-order-actions";
+import { useTillReadyAlert } from "@/components/pos/ready-alert";
 import { useSyncStore } from "@/store/sync";
 import { useCustomerStore } from "@/store/customers";
-import { settingBool, allowedOrderTypes, confirmationPopup, customerRequired, directUnpaidAllowed, ORDER_TYPE_LABELS, orderTakerOptions, orderTakerRequired, payableTotals, roundsCash } from "@/lib/pos-rules";
+import { settingBool, allowedOrderTypes, confirmationPopup, customerRequired, directUnpaidAllowed, ORDER_TYPE_LABELS, orderTakerOptions, orderTakerRequired, payableTotals, roundsCash, startingOrderType } from "@/lib/pos-rules";
 import { useStaffStore } from "@/store/staff";
 import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, type SlipItem, type SlipOrder, toastPrintFailed } from "@/lib/print";
 import { slipState, type SlipState } from "@/lib/order-slip";
@@ -29,6 +30,7 @@ import { dropUnprinted, moveUnprinted, unprintedFor } from "@/lib/held-slips";
 import { formatMoney } from "@/lib/money";
 import { titleCase, uuid } from "@/lib/utils";
 import { customerDetails, rememberRecentCustomer, toCartCustomer } from "@/lib/pos-customers";
+import { totalsWithCharges } from "@/lib/pos-charges";
 import { approvalWhat } from "@/lib/pos-approval";
 import { useApproval } from "@/components/approval";
 import { PosShell } from "@/components/pos/shell";
@@ -50,9 +52,11 @@ import { BillPreviewDialog } from "@/components/pos/bill-preview";
 import { Package } from "lucide-react";
 
 type PinOpts = { pin?: string; approver_pin?: string };
+/** What picking a waiter carries on with, when a missing waiter stopped it. */
+type AfterWaiter = "place" | "pay" | null;
 
 /** The till's keys (E2), as the "?" button lists them. */
-const KEYS: [string, string][] = [["F1", "New order"], ["F2", "Search the menu"], ["F3", "Customer"], ["F4", "Hold order"], ["F6", "Waiter"], ["F7", "Orders panel"], ["F8", "Pay: the cart, or the order picked in the Orders panel"], ["F9", "Print bill"], ["F10", "Exact cash"], ["Enter", "In the Orders search: open the first match"], ["Esc", "Back to the menu"], ["?", "This list"]];
+const KEYS: [string, string][] = [["F1", "New order (clears the cart)"], ["F2", "Search the menu"], ["F3", "Customer"], ["F4", "Hold order"], ["F6", "Waiter"], ["F7", "Orders panel"], ["F8", "Place Order, or pay the order picked in the Orders panel"], ["F9", "Print bill"], ["F10", "Pay"], ["Enter", "In the Orders search: open the first match"], ["Esc", "Back to the menu"], ["?", "This list"]];
 
 /** localStorage: whether the left column of the New order screen shows the menu or the running orders. */
 const LEFT_PANE_KEY = "easalpha.pos.leftPane";
@@ -114,6 +118,7 @@ function SellScreen() {
   const paymentMethods = useCatalogStore((s) => s.paymentMethods);
   const today = businessDayFor(branch?.day_end_time);
   const feed = useOrdersFeed(today);
+  useTillReadyAlert(feed.rows);
   const { sel: selOrder, setSel: setSelOrder, loadingLines } = useSelectedOrder(feed.rows);
   const [leftPane, setLeftPaneState] = useState<"menu" | "orders">("menu");
   // The choice is the till's, kept between orders and restarts (B1).
@@ -123,6 +128,8 @@ function SellScreen() {
   const [ordersType, setOrdersType] = useState("all");
   const ordersSearchRef = useRef<HTMLInputElement>(null);
   const [quickPay, setQuickPay] = useState<LocalOrder | null>(null);
+  /** What the waiter picker interrupted: picking one carries on with it. */
+  const afterWaiter = useRef<AfterWaiter>(null);
   const [keysOpen, setKeysOpen] = useState(false);
   const [palette, setPalette] = useState<Palette>("arfa");
   useEffect(() => { setPalette(readPalette()); }, []);
@@ -177,7 +184,7 @@ function SellScreen() {
     const wantPay = !!params.get("pay");
     loadOrderForEdit(id).then((c) => { setOrderPin(undefined); loadCart(c); router.replace("/pos"); if (wantPay) setPayOpen(true); }).catch((e) => toast.error("Could not open order", errorMessage(e)));
   }, [params, loadCart, router]);
-  useEffect(() => { if (settings?.default_order_type) useCartStore.setState({ defaultType: settings.default_order_type }); }, [settings?.default_order_type]);
+  useEffect(() => { if (settings?.default_order_type) useCartStore.setState({ defaultType: startingOrderType(settings.default_order_type) }); }, [settings?.default_order_type]);
   // A waiter on a tablet is the waiter: a fresh, empty order starts under their own name (they can change it).
   useEffect(() => {
     if (staffType !== "order_taker" || cart.saved || cart.waiter_id || cart.lines.length || !session?.membership?.id) return;
@@ -319,8 +326,9 @@ function SellScreen() {
 
   // SPEC "Customer Required": enforced at order placement, per order type; the picker opens so the cashier can carry on.
   /** The waiter who took the order, when the type needs one: the picker opens so the next tap fixes it. */
-  const ensureOrderTaker = (): boolean => {
+  const ensureOrderTaker = (then: AfterWaiter = null): boolean => {
     if (!waiterRequired || cart.waiter_id) return true;
+    afterWaiter.current = then;
     toast.error("Waiter required", `${ORDER_TYPE_LABELS[cart.order_type]} orders need the waiter who took them. Pick one (F6) to continue.`);
     setWaiterOpen(true);
     return false;
@@ -371,6 +379,69 @@ function SellScreen() {
       return r.cart;
     } catch (e) { if (!startOverIfClosed(e)) toast.error("Could not save", errorMessage(e)); return null; }
     finally { setBusy(false); }
+  };
+  /**
+   * Places the order: the kitchen gets it, its slip prints, and it stays unpaid in the Orders panel with the cart free
+   * for the next one. Null when it was not placed. `order` is the cart with the waiter just picked on it.
+   */
+  const place = async (order: Cart, action: string): Promise<LocalOrder | null> => {
+    setBusy(true);
+    try {
+      const slip = slipNow();
+      const r = await run((pin) => saveOrder(order, { place: true, approver_pin: pin }), what(action));
+      printOrderSlip(order.id, r.local.label, slip.fresh, slip.addon, slip.totalItems);
+      if (order.table_id) refreshTables();
+      newOrder();
+      void feed.reload();
+      return r.local;
+    } catch (e) {
+      if (!startOverIfClosed(e) && !(e instanceof ApiError && e.code === "approval.cancelled")) toast.error("Could not place the order", errorMessage(e));
+      return null;
+    } finally { setBusy(false); }
+  };
+  /** Place Order (F8). */
+  const placeOrder = async (order: Cart = cart) => {
+    if (!order.lines.length || !ensureCustomer() || !(order.waiter_id || ensureOrderTaker("place"))) return;
+    const o = await place(order, "Place Order");
+    if (o) toast.success(`${orderName(o)} placed`, syncStatus === "offline" ? "Unpaid. Saved on this till; it syncs when online." : "Sent to the kitchen. Unpaid, in Orders.");
+  };
+  /** Pay (F10): places the order, then the Quick Pay window takes its money. Closed unpaid, the order waits in Orders. */
+  const payNow = async (order: Cart = cart) => {
+    if (!order.lines.length || !ensureCustomer() || !(order.waiter_id || ensureOrderTaker("pay"))) return;
+    // A staff meal, or an order with nothing to pay, completes on the full payment page; Quick Pay takes money only.
+    const due = totalsWithCharges(order.lines, order, { settings: settings as Record<string, unknown> | undefined, staffMeal: order.is_staff_meal, discount_minor: order.discount_minor, rounding_minor: order.rounding_minor, tip_minor: order.tip_minor }).total_minor - (order.paid_minor ?? 0);
+    if (reopened || order.is_staff_meal || due <= 0) { await openPay(); return; }
+    const o = await place(order, "Pay");
+    if (o) setQuickPay(o);
+  };
+  /**
+   * A waiter picked on the simple till places a new order at once (owner's request, 30 Dec 2026), or carries on with
+   * the Pay the picker interrupted. An order already placed, an empty cart and a delivery with no address only take the
+   * waiter's name. Undo cancels the order and puts its items back in the cart.
+   */
+  const pickWaiter = async (w: { id: string; name: string } | null) => {
+    const then = afterWaiter.current;
+    afterWaiter.current = null;
+    const fresh = simple && w && cart.lines.length > 0 && !cart.saved && !reopened;
+    if (!fresh || (cart.order_type === "delivery" && !cart.address_id && !cart.address_text)) { await setWaiter(w); return; }
+    const order: Cart = { ...cart, waiter_id: w.id, waiter_name: w.name };
+    patch({ waiter_id: w.id, waiter_name: w.name });
+    void useStaffStore.getState().remember(w.id);
+    if (then === "pay") { await payNow(order); return; }
+    if (!ensureCustomer()) return;
+    const o = await place(order, "Place Order");
+    if (o) toast.undo(`${orderName(o)} placed for ${w.name}`, () => void undoPlaced(o, order), "Sent to the kitchen. Unpaid, in Orders.");
+  };
+  const undoPlaced = async (o: LocalOrder, order: Cart) => {
+    try {
+      await run((pin) => voidOrder(o.id, "Placed by mistake", pin), `Cancel ${orderName(o)}`);
+      void feed.reload();
+      if (order.table_id) refreshTables();
+      // A new order may have been started since: its items are not thrown away.
+      if (useCartStore.getState().cart.lines.length) { toast.success(`${orderName(o)} cancelled`); return; }
+      load({ ...order, id: uuid(), waiter_id: null, waiter_name: null });
+      toast.success(`${orderName(o)} cancelled`, "Its items are back in the cart.");
+    } catch (e) { if (!(e instanceof ApiError && e.code === "approval.cancelled")) toast.error(`Could not cancel ${orderName(o)}`, errorMessage(e)); }
   };
   const send = async () => {
     if (!ensureCustomer() || !ensureOrderTaker()) return;
@@ -647,7 +718,7 @@ function SellScreen() {
   /** The cart holds an order being taken: loading another into it would throw that one away (never, A5). */
   const cartInUse = (): boolean => {
     if (!cartBusy) return false;
-    toast.error("Finish this order first", "Hold it (F4), send it to the kitchen or take its payment before opening another order in the cart.");
+    toast.error("Finish this order first", "Hold it (F4), place it or take its payment before opening another order in the cart.");
     return true;
   };
   const orderActions = useOrderActions({
@@ -662,7 +733,7 @@ function SellScreen() {
       setOrderPin(undefined);
       loadCart(o.status === "held" ? await resumeOrder(o.id) : await loadOrderForEdit(o.id));
       setSelOrder(null);
-      toast.info(`${orderName(o)} is in the cart`, "Add items, then Send to kitchen or Order & Pay.");
+      toast.info(`${orderName(o)} is in the cart`, simple ? "Add items, then Place Order or Pay." : "Add items, then Send or Pay.");
     } catch (e) { toast.error("Could not open order", errorMessage(e)); }
   };
   /** Quick Pay took the money (C7): the slip prints, the order leaves the list, the search is ready for the next customer. */
@@ -684,7 +755,7 @@ function SellScreen() {
     catch (e) { toast.error("Could not open order", errorMessage(e)); }
   };
   const openQuickPay = (o: LocalOrder) => { if (o.paid_minor >= o.total_minor && !o.is_staff_meal) { void orderActions.complete(o); return; } setQuickPay(o); };
-  /** E1 "Exact cash" (F10): the order is placed, paid with exact cash and printed in one tap. */
+  /** The classic till's F10: the order is placed, paid with exact cash and printed in one tap. */
   const exactCash = async () => {
     if (!cart.lines.length || busy || !ensureCustomer() || !ensureOrderTaker()) return;
     const cash = paymentMethods.find((m) => m.kind === "cash" && m.active && !m.internal);
@@ -709,17 +780,17 @@ function SellScreen() {
       if (e.key === "F1") { e.preventDefault(); newOrderWithUndo(); }
       if (e.key === "F2") { e.preventDefault(); searchRef.current?.focus(); searchRef.current?.select(); }
       if (e.key === "F3") { e.preventDefault(); setCustomerOpen(true); }
-      if (e.key === "F6") { e.preventDefault(); if (busy || sheetOrDialog) return; setWaiterOpen(true); }
+      if (e.key === "F6") { e.preventDefault(); if (busy || sheetOrDialog) return; afterWaiter.current = null; setWaiterOpen(true); }
       // F4, F5 and F8 act like the panel's buttons, which are disabled while a save or payment runs: a second press
       // during one must not send twice or open a dialog over it. Nor do they act behind a dialog or sheet: pressed over
       // the receipt of an offline sale they held or sent the paid order again, unpaid (web-till#2).
       if (e.key === "F4") { e.preventDefault(); if (busy || sheetOrDialog) return; if (cart.lines.length) hold(); else router.push("/pos/orders?held=1"); }
       if (e.key === "F5") { e.preventDefault(); if (simple || busy || sheetOrDialog || !cart.lines.length) return; send(); }
       // F8 pays the cart when it holds an order, else the order picked in the Orders panel (C1).
-      if (e.key === "F8") { e.preventDefault(); if (busy || sheetOrDialog) return; if (cart.lines.length) openPay(); else if (selOrder && selOrder.paid_minor < selOrder.total_minor) openQuickPay(selOrder); }
+      if (e.key === "F8") { e.preventDefault(); if (busy || sheetOrDialog) return; if (cart.lines.length) { if (simple && !reopened) void placeOrder(); else void openPay(); } else if (selOrder && selOrder.paid_minor < selOrder.total_minor) openQuickPay(selOrder); }
       if (e.key === "F7") { e.preventDefault(); if (sheetOrDialog) return; toggleOrders(); }
       if (e.key === "F9") { e.preventDefault(); if (busy || sheetOrDialog) return; printBill(); }
-      if (e.key === "F10") { e.preventDefault(); if (busy || sheetOrDialog) return; void exactCash(); }
+      if (e.key === "F10") { e.preventDefault(); if (busy || sheetOrDialog) return; if (!simple) void exactCash(); else if (cart.lines.length) void payNow(); else if (selOrder && selOrder.paid_minor < selOrder.total_minor) openQuickPay(selOrder); }
       if (e.key === "Escape" && selOrder && !sheetOrDialog) { e.preventDefault(); setSelOrder(null); }
       if (e.key === "?" && !sheetOrDialog && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLTextAreaElement)) { e.preventDefault(); setKeysOpen(true); }
     };
@@ -751,7 +822,7 @@ function SellScreen() {
       <CustomerDialog open={customerOpen} onClose={() => setCustomerOpen(false)} onPick={pickCustomer} onRepeat={repeatOrder} orderType={cart.order_type} />
       {deliveryAddress.dialog}
       <TablePicker open={tableOpen} onClose={() => setTableOpen(false)} tables={tables} current={cart.table_id} onPick={pickTable} onRefresh={refreshTables} />
-      <WaiterPicker open={waiterOpen} onClose={() => setWaiterOpen(false)} options={waiterOptions} current={cart.waiter_id ?? null} allowNone={!waiterRequired} onPick={(w) => void setWaiter(w)} onRefresh={refreshStaff} />
+      <WaiterPicker open={waiterOpen} onClose={() => setWaiterOpen(false)} options={waiterOptions} current={cart.waiter_id ?? null} allowNone={!waiterRequired} onPick={(w) => void pickWaiter(w)} onRefresh={refreshStaff} />
       <OpenItemDialog open={openItem} onClose={() => setOpenItem(false)} onAdd={(name, price) => { const tax = taxFor(null, catalog); addLine({ name, unit_price_minor: price, quantity: 1, modifiers: [], open_item: { name, price_minor: price }, tax_rate: tax.rate, tax_inclusive: tax.inclusive }); }} />
       <PriceOverrideDialog open={!!override} onClose={() => setOverride(null)} current={override?.price_override_minor ?? override?.unit_price_minor ?? 0} onSet={(p) => override && updateLine(override.key, { price_override_minor: p })} />
       <StaffMealDialog open={staffOpen} onClose={() => setStaffOpen(false)} onConfirm={(reason) => void setStaffMeal(true, reason)} />
@@ -796,10 +867,10 @@ function SellScreen() {
           onQty={qtyWithUndo} onEditLine={editLine}
           onPickCustomer={(c) => pickCustomer(c)} onClearCustomer={() => patch({ customer: null })} onAddCustomer={() => setCustomerOpen(true)}
           onNotes={() => { setEditing(null); setNotes(cart.notes); setNotesOpen(true); }}
-          onWaiter={() => setWaiterOpen(true)} waiterRequired={waiterRequired}
+          onWaiter={() => { afterWaiter.current = null; setWaiterOpen(true); }} waiterRequired={waiterRequired}
           onTable={() => setTableOpen(true)} onAddress={deliveryAddress.show}
-          onPay={openPay} onHold={hold} busy={busy} covered={!!product || !!deal || payOpen || !!confirmed}
-          onSend={send} onExactCash={() => void exactCash()} onKeys={() => setKeysOpen(true)}
+          onPay={() => void (reopened ? openPay() : placeOrder())} onHold={hold} busy={busy} covered={!!product || !!deal || payOpen || !!confirmed}
+          onPayNow={() => void payNow()} onClear={newOrderWithUndo} onKeys={() => setKeysOpen(true)}
           leftPane={leftPane} onLeftPane={(p) => { setLeftPane(p); if (p === "menu") setSelOrder(null); }} openCount={feed.openCount} ordersPanel={ordersPanel} middle={detailPane}>
           {overlays}
         </SimpleSell>

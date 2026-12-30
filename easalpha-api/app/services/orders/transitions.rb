@@ -53,6 +53,15 @@ module Orders
       order
     end
 
+    # The kitchen's Start: the lines sent are being made. An order paid at once stays "paid", so its lines carry the
+    # stage, and the kitchen board reads it from them (30 Dec 2026).
+    def start_cooking!(order, actor: nil, device: nil)
+      started = order.items.where(status: "sent").update_all(status: "preparing", updated_at: Time.current).positive?
+      return start!(order, actor: actor, device: device) if order.status == "placed"
+      Realtime.kitchen_changed(order.branch_id, order.business_id) if started
+      order
+    end
+
     def ready!(order, actor: nil, device: nil)
       return kitchen_done!(order) if order.status.in?(Order::AFTER_KITCHEN_STATUSES)
       raise Api::Errors::Conflict.new("order.status", "Order is #{order.status}") unless order.status.in?(%w[placed preparing])
@@ -218,9 +227,9 @@ module Orders
       Loyalty.refund_on_void!(order)
     end
 
-    def mark_paid!(order, actor:, device: nil)
+    def mark_paid!(order, actor:, device: nil, at: nil)
       return_unused!(order)
-      order.paid_at ||= Time.current
+      order.paid_at ||= at || Time.current
       number!(order)
       order.completed_by_membership_id = actor&.id
       # Paying is not cooking (QA F2; the SPEC keeps the payment status apart from the order's): lines the kitchen has

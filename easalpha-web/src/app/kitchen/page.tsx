@@ -6,8 +6,8 @@ import { ChefHat, Check, ChevronLeft, Play, Volume2, VolumeX, Wifi, WifiOff } fr
 import { api, errorMessage } from "@/lib/api";
 import { subscribe } from "@/lib/cable";
 import type { BusinessSettings, KitchenOrder, KitchenTicket, Station } from "@/lib/types";
-import { formatElapsed, formatTime } from "@/lib/dates";
-import { bumpItemRequest, bumpRequest, dealParts, doneAtStation, doneHere, linesText } from "@/lib/kitchen-bump";
+import { formatTime } from "@/lib/dates";
+import { bumpItemRequest, bumpRequest, dealParts, doneAtStation, doneHere, kitchenClock, kitchenStage, linesText, type KitchenStage } from "@/lib/kitchen-bump";
 import { formatQty } from "@/lib/money";
 import { cn, titleCase } from "@/lib/utils";
 import { kdsAlerts, kdsTone } from "@/lib/pos-rules";
@@ -55,6 +55,13 @@ function useTillBack(): { href: string; label: string } | null {
   return { href, label: href === "/pos/home" ? "Home" : "Back to till" };
 }
 
+/** A ready order leaves the board after an hour; it stays open on the till until it is paid or completed. */
+const READY_SHOWN_MS = 60 * 60_000;
+const COLUMNS: { stage: KitchenStage; title: string; empty: string; head: string; card: string }[] = [
+  { stage: "placed", title: "Placed", empty: "No new orders", head: "bg-orange-100 text-orange-900", card: "border-cta" },
+  { stage: "preparing", title: "Preparing", empty: "Nothing being prepared", head: "bg-blue-100 text-blue-900", card: "border-info" },
+  { stage: "ready", title: "Ready", empty: "Nothing ready yet", head: "bg-green-100 text-green-900", card: "border-success" },
+];
 const startedAt = (o: KitchenOrder, now: number) => (o.placed_at ? new Date(o.placed_at).getTime() : now - o.elapsed_seconds * 1000);
 
 /** Timer tone: red once the store timeout passes, amber from half of it, neutral when no timeout is set. */
@@ -63,7 +70,7 @@ function Timer({ start, elapsed, timeout }: { start: string | null; elapsed: num
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const base = start ? (now - new Date(start).getTime()) / 1000 : elapsed;
   const tone = kdsTone(base / 60, timeout);
-  return <span className={cn("rounded-md px-2 py-0.5 font-mono text-lg font-bold tabular", tone === "red" ? "bg-danger text-danger-fg" : tone === "warning" ? "bg-warning text-warning-fg" : "bg-muted")}>{formatElapsed(base)}</span>;
+  return <span className={cn("shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 font-mono text-lg font-bold tabular", tone === "red" ? "bg-danger text-danger-fg" : tone === "warning" ? "bg-warning text-warning-fg" : "bg-muted")}>{kitchenClock(base)}</span>;
 }
 
 function Board() {
@@ -84,7 +91,7 @@ function Board() {
   const turnedRed = useRef<Set<string>>(new Set());
   const redPrimed = useRef(false);
   const stations = useQuery({ queryKey: ["stations"], queryFn: () => api<{ data: Station[] }>("/stations"), select: (r) => r.data });
-  const orders = useQuery({ queryKey: ["kitchen_orders", station], queryFn: () => api<{ data: KitchenOrder[]; server_time: string }>("/kitchen/orders", { query: { station_id: station || undefined } }), refetchInterval: live ? 30_000 : 10_000 });
+  const orders = useQuery({ queryKey: ["kitchen_orders", station], queryFn: () => api<{ data: KitchenOrder[]; server_time: string }>("/kitchen/orders", { query: { station_id: station || undefined, include_ready: true } }), refetchInterval: live ? 30_000 : 10_000 });
   const tickets = useQuery({ queryKey: ["kitchen_tickets", station], queryFn: () => api<{ data: KitchenTicket[] }>("/kitchen/tickets", { query: { station_id: station || undefined, limit: 20 } }), refetchInterval: 15_000, select: (r) => r.data.filter((t) => t.kind !== "new" && Date.now() - new Date(t.created_at).getTime() < 30 * 60_000) });
   const refresh = useCallback(() => { qc.invalidateQueries({ queryKey: ["kitchen_orders"] }); qc.invalidateQueries({ queryKey: ["kitchen_tickets"] }); }, [qc]);
   useEffect(() => {
@@ -108,7 +115,27 @@ function Board() {
   const bump = (orderId: string) => { const r = bumpRequest(orderId, station); return act(r.path, r.body); };
   const bumpItem = (itemId: string) => { const r = bumpItemRequest(itemId, station); return act(r.path, r.body); };
   const stationName = (id: string | null) => (id ? stations.data?.find((s) => s.id === id)?.name ?? null : null);
-  const list = useMemo(() => [...(orders.data?.data ?? [])].sort((a, b) => (a.placed_at ?? a.created_at) < (b.placed_at ?? b.created_at) ? -1 : 1), [orders.data]);
+  // Newest on top in every column (owner's request, 30 Dec 2026); Ready by when it was ready.
+  const board = useMemo(() => {
+    const cols: Record<KitchenStage, KitchenOrder[]> = { placed: [], preparing: [], ready: [] };
+    for (const o of orders.data?.data ?? []) cols[kitchenStage(o, station)].push(o);
+    const placed = (o: KitchenOrder) => o.placed_at ?? o.created_at;
+    cols.placed.sort((a, b) => placed(b).localeCompare(placed(a)));
+    cols.preparing.sort((a, b) => placed(b).localeCompare(placed(a)));
+    cols.ready = cols.ready.filter((o) => !o.ready_at || Date.now() - new Date(o.ready_at).getTime() < READY_SHOWN_MS).sort((a, b) => (b.ready_at ?? placed(b)).localeCompare(a.ready_at ?? placed(a)));
+    return cols;
+  }, [orders.data, station]);
+  /** Still to make: what the header counts and what can turn red. */
+  const list = useMemo(() => [...board.placed, ...board.preparing], [board]);
+  // A second sound, lower to higher, when an order becomes ready; switching station is not news.
+  const readySeen = useRef<{ station: string; ids: Set<string> } | null>(null);
+  useEffect(() => {
+    if (!orders.data) return;
+    const ids = new Set(board.ready.map((o) => o.id));
+    const before = readySeen.current;
+    readySeen.current = { station, ids };
+    if (before?.station === station && soundOn && [...ids].some((id) => !before.ids.has(id))) beep([660, 990]);
+  }, [orders.data, board, station, soundOn, beep]);
   // SPEC: a one-shot sound the first time a card turns red. Cards already red when the page opens do not sound.
   useEffect(() => {
     const timeout = alerts.timeoutMinutes;
@@ -130,8 +157,8 @@ function Board() {
   }, [list, alerts.timeoutMinutes, alerts.redSound, beep]);
   const changed = tickets.data ?? [];
   return (
-    <div className="flex h-dvh flex-col bg-navy-deep text-white [--heading-color:#fff]">
-      <header className="flex h-14 items-center gap-3 border-b border-white/10 bg-navy px-3 [--heading-color:#fff]">
+    <div className="flex h-dvh flex-col bg-page text-fg">
+      <header className="flex h-14 items-center gap-3 shrink-0 border-b border-white/10 bg-navy px-3 text-white [--heading-color:#fff]">
         {back ? (
           <button type="button" onClick={() => router.push(back.href)} className="flex h-11 shrink-0 items-center gap-1 rounded-xl bg-white/15 pl-2 pr-4 text-[15px] font-semibold text-white hover:bg-white/25">
             <ChevronLeft className="h-5 w-5" /> {back.label}
@@ -140,7 +167,7 @@ function Board() {
         <ChefHat className="h-6 w-6 text-brand-orange" />
         <span className="text-lg font-semibold">Kitchen</span>
         <Select className="h-11 w-48 border-white/30 text-base text-white hover:border-white [&>option]:bg-card [&>option]:text-fg" value={station} onChange={(e) => setStation(e.target.value)} aria-label="Station"><option value="">All stations</option>{stations.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
-        <span className="text-sm text-white/70">{list.length} orders{alerts.timeoutMinutes ? ` · red after ${alerts.timeoutMinutes} min` : ""}</span>
+        <span className="text-sm text-white/70">{list.length} to make{alerts.timeoutMinutes ? ` · red after ${alerts.timeoutMinutes} min` : ""}</span>
         <div className="flex-1" />
         <span className={cn("flex items-center gap-1 text-sm", live ? "text-white" : "text-white/60")}>{live ? <Wifi className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}{live ? "Live" : "Polling"}</span>
         <PushToggle app="kitchen" label="Push" className="hidden md:inline-flex" />
@@ -159,12 +186,16 @@ function Board() {
           {changed.map((t) => <div key={t.id} className={cn("shrink-0 rounded-md border px-3 py-1 text-sm", t.kind === "cancelled" ? "border-danger bg-danger-soft" : "border-warning")}><b className="uppercase">{t.kind}</b> #{t.serial ?? "?"}{t.table_code ? ` · ${t.table_code}` : ""}{t.waiter_name ? ` · ${t.waiter_name}` : ""}: {linesText((t.lines ?? []) as { quantity?: string; name?: string }[])} <span className="text-fg-muted">{formatTime(t.created_at)}</span></div>)}
         </div>
       ) : null}
-      <div className="grid flex-1 auto-rows-min grid-cols-1 gap-3 overflow-y-auto p-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-        {list.map((o) => (
-          <article key={o.id} className={cn("flex flex-col rounded-lg border-2 bg-card text-fg shadow-sm", o.status === "preparing" ? "border-info" : o.status === "ready" ? "border-success" : "border-cta")}>
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 md:grid-cols-3 md:overflow-hidden">
+        {COLUMNS.map((col) => (
+        <section key={col.stage} aria-label={col.title} className="flex min-h-0 flex-col gap-3 rounded-2xl border border-border bg-high p-3">
+          <h2 className={cn("flex shrink-0 items-center justify-between rounded-xl px-3 py-2 text-lg font-bold", col.head)}>{col.title}<span className="tabular">{board[col.stage].length}</span></h2>
+          <div className="scrollbar-visible flex min-h-0 flex-1 flex-col gap-3 md:overflow-y-auto">
+        {board[col.stage].map((o) => (
+          <article key={o.id} className={cn("flex shrink-0 flex-col rounded-xl border-2 bg-card text-fg shadow-sm", col.card)}>
             <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
-              <div className="flex items-center gap-2"><span className="text-2xl font-bold">{o.label}</span><Badge variant={orderTypeVariant(o.order_type)}>{titleCase(o.order_type)}</Badge>{o.table_code ? <Badge>Table {o.table_code}</Badge> : null}{o.waiter_name ? <Badge variant="outline" title="Waiter">{o.waiter_name}</Badge> : null}</div>
-              <Timer start={o.placed_at} elapsed={o.elapsed_seconds} timeout={alerts.timeoutMinutes} />
+              <div className="flex flex-wrap items-center gap-2"><span className="text-2xl font-bold">{o.label}</span><Badge variant={orderTypeVariant(o.order_type)}>{titleCase(o.order_type)}</Badge>{o.table_code ? <Badge>Table {o.table_code}</Badge> : null}{o.waiter_name ? <Badge variant="outline" title="Waiter">{o.waiter_name}</Badge> : null}</div>
+              {col.stage === "ready" ? <span className="shrink-0 text-sm font-semibold text-success-ink">Ready {o.ready_at ? formatTime(o.ready_at) : ""}</span> : <Timer start={o.placed_at} elapsed={o.elapsed_seconds} timeout={alerts.timeoutMinutes} />}
             </header>
             <ul className="flex-1 divide-y px-3">
               {o.items.map((i) => {
@@ -187,26 +218,32 @@ function Board() {
                       {i.modifiers?.length ? <div className="text-base text-fg-secondary">{i.modifiers.map((m) => m.name).join(", ")}</div> : null}
                       {i.notes ? <div className="text-base font-medium text-warning">“{i.notes}”</div> : null}
                     </div>
-                    {!done ? <button onClick={() => bumpItem(i.id)} className="grid h-12 w-12 shrink-0 place-items-center rounded-md border hover:bg-success-soft" aria-label="Bump item"><Check className="h-5 w-5" /></button> : <Check className="h-5 w-5 text-success" />}
+                    {!done ? <button onClick={() => bumpItem(i.id)} className="grid h-12 w-12 shrink-0 place-items-center rounded-md border hover:bg-success-soft" aria-label={`${i.name} ready`}><Check className="h-5 w-5" /></button> : <Check className="h-5 w-5 text-success" />}
                   </li>
                 );
               })}
             </ul>
             {o.notes ? <div className="px-3 pb-2 text-sm italic text-fg-secondary">{o.notes}</div> : null}
-            <footer className="grid grid-cols-[auto_1fr] gap-2 p-2">
-              {o.status === "placed" ? <Button variant="secondary" size="lg" onClick={() => act(`/kitchen/orders/${o.id}/start`)}><Play className="h-5 w-5" /> Start</Button> : <span />}
-              {doneAtStation(station, o.status, o.items)
-                ? <Button size="lg" variant="secondary" className="h-14 w-full text-base" disabled><Check className="h-6 w-6" /> Done here, waiting for other stations</Button>
-                : <Button size="lg" className="h-14 w-full text-lg" onClick={() => bump(o.id)}><Check className="h-6 w-6" /> Bump order</Button>}
+            {/* The kitchen's two steps: Start moves it to Preparing, Ready to Ready (a station readies its own lines). */}
+            {col.stage === "ready" ? (
+              doneAtStation(station, o.status, o.items) ? <p className="px-3 pb-3 text-sm font-semibold text-fg-secondary">Done here, waiting for other stations</p> : null
+            ) : (
+            <footer className={cn("grid gap-2 p-2", col.stage === "placed" && "grid-cols-2")}>
+              {col.stage === "placed" ? <Button variant="secondary" size="lg" className="h-14 text-lg" onClick={() => act(`/kitchen/orders/${o.id}/start`)}><Play className="h-5 w-5" /> Start</Button> : null}
+              <Button size="lg" className="h-14 w-full text-lg" onClick={() => bump(o.id)}><Check className="h-6 w-6" /> Ready</Button>
             </footer>
+            )}
           </article>
         ))}
-        {!list.length ? <div className="col-span-full py-24 text-center text-xl text-white/60">{orders.isLoading ? "Loading…" : orders.error ? errorMessage(orders.error) : "No orders in the kitchen"}</div> : null}
+        {!board[col.stage].length ? <p className="py-10 text-center text-base text-fg-secondary">{orders.isLoading ? "Loading…" : orders.error && !orders.data ? errorMessage(orders.error) : col.empty}</p> : null}
+          </div>
+        </section>
+        ))}
       </div>
     </div>
   );
 }
 
 export default function KitchenPage() {
-  return <KitchenGate title="Kitchen display"><Board /></KitchenGate>;
+  return <KitchenGate title="Kitchen display" theme="light"><Board /></KitchenGate>;
 }

@@ -38,6 +38,11 @@ namespace :finance do
     backfill.call(:import_openings!, "opening stock import(s)")
   end
 
+  desc "Move the income of orders paid on a later day to the order's own day (booked before 30 Dec 2026). Dry run unless DRY_RUN=0; SLUG=... for one business."
+  task rebook_late_sales: :environment do
+    backfill.call(:late_sales!, "voucher(s) for orders paid on a later day")
+  end
+
   desc "Move the canteen subsidy and salary deduction balances out of Cash at Bank and close those accounts (7 Nov 2026). Dry run unless DRY_RUN=0; SLUG=... for one business."
   task reclass_internal_methods: :environment do
     backfill.call(:internal_methods!, "line(s) for internal methods")

@@ -5,7 +5,7 @@
 import type { Customer } from "@/lib/types";
 
 export type CachedCustomer = Pick<Customer, "id" | "name" | "phone" | "khata_no" | "status" | "is_walk_in" | "balance_minor" | "credit_limit_minor" | "orders_count" | "last_order_at"> &
-  Pick<Customer, "member_no" | "room" | "guardian_name" | "guardian_phone"> & { company?: string | null; email?: string | null };
+  Pick<Customer, "member_no" | "room" | "guardian_name" | "guardian_phone"> & { company?: string | null; email?: string | null; old_names?: Customer["old_names"] };
 
 /** The fields the till keeps from a customer row (the rest stays on the server). */
 export function toCachedCustomer(c: Customer | CachedCustomer): CachedCustomer {
@@ -13,7 +13,7 @@ export function toCachedCustomer(c: Customer | CachedCustomer): CachedCustomer {
     id: c.id, name: c.name, phone: c.phone ?? null, khata_no: c.khata_no ?? null, status: c.status ?? "active", is_walk_in: !!c.is_walk_in,
     balance_minor: c.balance_minor ?? 0, credit_limit_minor: c.credit_limit_minor ?? null, orders_count: c.orders_count ?? 0, last_order_at: c.last_order_at ?? null,
     member_no: c.member_no ?? null, room: c.room ?? null, guardian_name: c.guardian_name ?? null, guardian_phone: c.guardian_phone ?? null,
-    company: c.company ?? null, email: c.email ?? null,
+    company: c.company ?? null, email: c.email ?? null, old_names: c.old_names ?? [],
   };
 }
 
@@ -31,7 +31,7 @@ const khataIs = (c: CachedCustomer, k: number | null) => k !== null && c.khata_n
  *   "#12"        khata no. 12 only
  *   "12", "345"  khata no. (exact), roll no., or a phone or guardian phone containing the digits
  *   "0300 12"    a phone or guardian phone containing it (typed with or without 0, 92 or +92), or a roll no.
- *   "ali c-7"    every word in the name, roll no., room, guardian, company or email
+ *   "ali c-7"    every word in the name, an old name, roll no., room, guardian, company or email
  * Exact khata and roll numbers first, then names starting with what was typed, then the rest by name. Walk-in never.
  */
 export function searchCachedCustomers(list: readonly CachedCustomer[], raw: string, limit = 8): CachedCustomer[] {
@@ -53,7 +53,7 @@ export function searchCachedCustomers(list: readonly CachedCustomer[], raw: stri
     rank = (c) => (khataIs(c, k) ? 0 : lower(c.member_no) === lq ? 1 : 2);
   } else {
     const words = q.split(/\s+/).slice(0, 5).map((w) => w.toLowerCase());
-    found = pool.filter((c) => words.every((w) => TEXT_FIELDS.some((f) => lower(c[f]).includes(w))));
+    found = pool.filter((c) => words.every((w) => TEXT_FIELDS.some((f) => lower(c[f]).includes(w)) || (c.old_names ?? []).some((o) => lower(o.name).includes(w))));
     rank = (c) => (lower(c.member_no) === lq ? 0 : lower(c.name).startsWith(lq) ? 1 : 2);
   }
   const n = Math.min(25, Math.max(1, Math.round(limit) || 8));

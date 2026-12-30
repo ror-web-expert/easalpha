@@ -19,6 +19,7 @@ import { CUSTOMER_SOURCES, balanceLabel, balanceVariant, customerSourceLabel, cu
 import { DuplicateWarning, usePinRetry, KhataLimitField } from "@/components/admin/customer-accounts";
 import { cleanPhone, effectiveDay, isFutureDay, khataLimitError, openingAmount } from "@/components/admin/customer-accounts-helpers";
 import { Badge, Button, Checkbox, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, SummaryCard, Switch, Table, TBody, TD, TH, THead, TR, Tabs, Textarea } from "@/components/ui";
+import { oldNameText } from "@/lib/pos-customers";
 
 // ARFAPOS Customers (24 Dec 2026): card Total customers; tabs Customers, Groups, Duplicates; search over khata no, name, phone,
 // email and company; All / Active / Pending approval / Deactivated and a Source filter; Delete All (not offered, see the
@@ -157,6 +158,7 @@ export default function CustomersPage() {
                     <TD className="font-mono text-xs text-fg-secondary">{c.khata_no ?? "-"}</TD>
                     <TD className="whitespace-nowrap">
                       <button type="button" className="font-medium text-primary hover:underline" onClick={() => setOpenId(c.id)}>{c.name}</button>{c.is_walk_in ? <Badge className="ml-2">walk-in</Badge> : null}
+                      {oldNameText(c) ? <span className="block text-xs text-fg-muted">{oldNameText(c)}</span> : null}
                       {c.member_no ? <span className="ml-2 text-xs text-fg-muted">Roll {c.member_no}</span> : null}
                       {c.room ? <span className="ml-2 text-xs text-fg-muted">Room {c.room}</span> : null}
                       {c.company ? <span className="block text-xs text-fg-muted">{c.company}</span> : null}
@@ -200,7 +202,7 @@ export default function CustomersPage() {
             <Field label="Name"><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} autoFocus /></Field>
             <Field label="Phone"><Input type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
             <Field label="Room / unit"><Input value={form.room} onChange={(e) => setForm({ ...form, room: e.target.value })} placeholder="B-12" /></Field>
-            <Field label="Roll / ID no."><Input value={form.member_no} onChange={(e) => setForm({ ...form, member_no: e.target.value })} placeholder="2024-CS-17" /></Field>
+            <Field label="Roll / Employee no."><Input value={form.member_no} onChange={(e) => setForm({ ...form, member_no: e.target.value })} placeholder="2024-CS-17" /></Field>
             <Field label="Guardian name"><Input value={form.guardian_name} onChange={(e) => setForm({ ...form, guardian_name: e.target.value })} /></Field>
             <Field label="Guardian phone"><Input type="tel" value={form.guardian_phone} onChange={(e) => setForm({ ...form, guardian_phone: e.target.value })} placeholder="03001234567" /></Field>
             <div className="sm:col-span-2"><Switch checked={form.notify_guardian} onChange={(v) => setForm({ ...form, notify_guardian: v })} label="Send account messages to the guardian too" /></div>

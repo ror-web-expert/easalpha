@@ -21,7 +21,7 @@ RSpec.describe "SPEC dashboard", type: :request do
     expect(c[:incl_open_minor]).to eq(paid[:total_minor] + open[:total_minor])
     expect(c).to include(total_orders: 2, cancelled_orders: 0)
     expect(json[:charts][:sales_by_hour].size).to eq(24)
-    expect(json[:charts][:order_status].map { |s| s[:status] }).to eq(%w[pending preparing ready dispatched completed cancelled])
+    expect(json[:charts][:order_status].map { |s| s[:status] }).to eq(%w[pending preparing ready dispatched completed cancelled refunded])
     expect(json[:charts][:products_by_category].map { |x| x[:category] }).to match_array(%w[Mains Drinks])
     expect(json[:top_selling].first[:name]).to eq("Chai")
     expect(json[:pills]).to include(open_orders_today: 1, open_orders_previous: 0)

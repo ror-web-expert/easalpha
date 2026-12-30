@@ -15,6 +15,7 @@ import type { OrderTakerOption } from "@/lib/pos-rules";
 import { useCatalogStore } from "@/store/catalog";
 import { CustomerSearch } from "./customer-search";
 import { ReceivePaymentDialog } from "./receive-payment";
+import { useRollOwner } from "./roll-check";
 import { avatarTint, initials } from "./simple-chrome";
 
 /** The big orange button of the simple till (docs/FLOWS.md): one clear next step. */
@@ -71,8 +72,9 @@ export function CustomerDialog({ open, onClose, onPick, onRepeat, orderType }: {
   };
   const searchAgain = () => { pickNo.current++; setPicked(null); setLastOrder(null); };
   const attach = (c: Customer, addressId?: string) => { onPick(toCartCustomer(c), addressId); onClose(); };
+  const rollOwner = useRollOwner(adding?.member_no ?? "");
   const create = async () => {
-    if (!adding) return;
+    if (!adding || rollOwner) return;
     setBusy(true); setError(null);
     try {
       const phone = adding.phone.replace(/\s/g, "");
@@ -106,12 +108,13 @@ export function CustomerDialog({ open, onClose, onPick, onRepeat, orderType }: {
             ) : (
               <div className="grid grid-cols-2 gap-2">
                 <Input placeholder="Room" value={adding.room} onChange={(e) => setAdding({ ...adding, room: e.target.value })} className="h-12 rounded-xl text-base" />
-                <Input placeholder="Roll / ID no." value={adding.member_no} onChange={(e) => setAdding({ ...adding, member_no: e.target.value })} className="h-12 rounded-xl text-base" />
+                <Input placeholder="Roll / Employee no." aria-label="Roll / Employee no." aria-invalid={!!rollOwner} value={adding.member_no} onChange={(e) => setAdding({ ...adding, member_no: e.target.value })} className="h-12 rounded-xl text-base" />
               </div>
             )}
+            {rollOwner ? <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger-ink">This number already belongs to {rollOwner.name}{rollOwner.khata_no ? ` (Khata ${rollOwner.khata_no})` : ""}. Check it, or go back and pick them from the search.</p> : null}
             <div className="flex gap-2 pt-1">
               <Button type="button" variant="secondary" size="lg" className="min-h-14 rounded-2xl" onClick={() => setAdding(null)}>Back</Button>
-              <button type="submit" className={cn(CTA, "flex-1")} disabled={!adding.name.trim() || busy}><UserPlus className="h-5 w-5" /> {busy ? "Adding…" : "Add customer"}</button>
+              <button type="submit" className={cn(CTA, "flex-1")} disabled={!adding.name.trim() || busy || !!rollOwner}><UserPlus className="h-5 w-5" /> {busy ? "Adding…" : "Add customer"}</button>
             </div>
           </form>
         ) : picked ? (

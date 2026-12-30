@@ -35,6 +35,22 @@ namespace :orders do
     end
   end
 
+  desc "Orders a till took offline that carry the time they were sent (before 30 Dec 2026): sets the time they were punched. DRY_RUN=0 to write; SLUG=demo-cafe for one business."
+  task repair_offline_times: :environment do
+    dry = ENV.fetch("DRY_RUN", "1") != "0"
+    businesses = Business.where.not(status: "deleted")
+    businesses = businesses.where(slug: ENV["SLUG"]) if ENV["SLUG"].present?
+    Tenancy::Context.unscoped { businesses.to_a }.each do |b|
+      Tenancy::Context.with(b) do
+        rows = Orders::OfflineTimeRepair.run!(dry_run: dry)
+        next if rows.empty?
+        zone = ->(t) { t.in_time_zone(b.time_zone).strftime("%-d %b %Y %H:%M") }
+        puts "#{b.name} (#{b.slug}): #{rows.size} order(s)#{dry ? ' (dry run, nothing written)' : ''}"
+        rows.each { |r| puts "  #{r[:order]} #{r[:branch]} #{r[:business_day]}: #{zone.(r[:was])} -> #{zone.(r[:now])}" }
+      end
+    end
+  end
+
   desc "Orders part-refunded before 7 Nov 2026 that still read Partial with a balance due. DRY_RUN=0 to write; SLUG=demo-cafe for one business."
   task repair_part_refunds: :environment do
     dry = ENV.fetch("DRY_RUN", "1") != "0"

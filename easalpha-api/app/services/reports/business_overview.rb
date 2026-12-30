@@ -25,8 +25,8 @@ module Reports
       gross_profit = cogs[:cogs_minor].positive? ? cogs[:revenue_minor] - cogs[:cogs_minor] : nil
       statuses = today.all.where.not(status: %w[draft held]).group(:status).count
       completed = Orders::SpecStatus::STATUS_MAP["completed"].sum { |s| statuses[s].to_i }
-      cancelled = Orders::SpecStatus::STATUS_MAP["cancelled"].sum { |s| statuses[s].to_i }
-      pending = statuses.sum { |_, n| n } - completed - cancelled
+      cancelled = Orders::SpecStatus::REPORT_MAP["cancelled"].sum { |s| statuses[s].to_i }
+      pending = Orders::SpecStatus::OPEN.sum { |name| Orders::SpecStatus::STATUS_MAP[name].sum { |s| statuses[s].to_i } }
       low_stock = low_stock_items(branch)
       active_staff = Attendance.where(business_day: day).where.not(checked_in_at: nil).distinct.count(:employee_id)
       active_staff = Shift.open.where(branch_id: branch.id).distinct.count(:cashier_membership_id) if active_staff.zero?

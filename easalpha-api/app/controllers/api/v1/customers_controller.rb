@@ -107,6 +107,7 @@ module Api
         end
         render json: CustomerSerializers.customer(c.reload, full: true), status: :created
       rescue ActiveRecord::RecordInvalid => e
+        roll_taken!(e)
         raise Api::Errors::Conflict.new("customer.phone_exists", "A customer with this phone already exists") if e.record.errors[:phone].any? { |m| m.include?("taken") }
         raise
       rescue ActiveRecord::RecordNotUnique => e
@@ -123,6 +124,9 @@ module Api
         create_addresses!(c)
         audit!("update", record: c, before: before, after: CustomerSerializers.customer(c))
         render json: CustomerSerializers.customer(c.reload, full: true)
+      rescue ActiveRecord::RecordInvalid => e
+        roll_taken!(e)
+        raise
       end
 
       def destroy
@@ -153,7 +157,8 @@ module Api
 
       # POST /customers/import  data: CSV with name, phone, email, company, group, address, notes, room, roll_no (or
       # member_no), guardian_name, guardian_phone, credit_limit, opening_balance (in rupees; negative means in advance).
-      # A row matches an existing customer by phone, then by roll number. Opening balances need the customer accounts
+      # A row matches an existing customer by roll number, then by phone. A row whose phone is known under another roll
+      # number is refused: a different roll number is a different student. Opening balances need the customer accounts
       # module and khata.adjust, and are skipped for a customer who already has one.
       def import
         created = updated = openings = 0
@@ -186,7 +191,11 @@ module Api
           outcome = nil
           Customer.transaction do
             group = row["group"].present? ? (CustomerGroup.active.find_by(name: row["group"]) || CustomerGroup.create!(name: row["group"])) : nil
-            existing = (phone && Customer.active.find_by(phone: phone)) || (member_no && Customer.active.find_by(member_no: member_no))
+            existing = (member_no && Customer.with_roll(member_no).first) || (phone && Customer.active.find_by(phone: phone))
+            if member_no && existing&.member_no.present? && existing.member_no.downcase != member_no.squish.downcase
+              errors << { line: i + 2, error: "this phone belongs to #{existing.name}, roll number #{existing.member_no}; give this student their own phone or leave it empty" }
+              raise ActiveRecord::Rollback # nothing of a refused row is kept, a new group included
+            end
             attrs = { name: name, phone: phone, email: row["email"].presence, company: row["company"].presence, group: group, notes: row["notes"].presence,
                       room: row["room"].presence, member_no: member_no, guardian_name: row["guardian_name"].presence, guardian_phone: phone_of.(row["guardian_phone"]),
                       credit_limit_minor: limit }.compact
@@ -208,6 +217,7 @@ module Api
               end
             end
           end
+          next if outcome.nil?
           created += 1 if outcome[:created]
           updated += 1 if outcome[:updated]
           openings += 1 if outcome[:opening]
@@ -221,6 +231,11 @@ module Api
       end
 
       private
+
+      def roll_taken!(invalid)
+        message = invalid.record.errors.where(:base, :roll_taken).first&.message
+        raise Api::Errors::Conflict.new("customer.roll_exists", message) if message
+      end
 
       def customer_params
         params.permit(:name, :phone, :email, :company, :group_id, :status, :credit_limit_minor, :birthday, :whatsapp_opt_in, :notes,

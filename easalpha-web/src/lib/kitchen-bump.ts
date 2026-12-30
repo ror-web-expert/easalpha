@@ -62,3 +62,24 @@ export function doneAtStation(station: string | null | undefined, orderStatus: s
   const work = items.flatMap((i) => (isSplitDeal(i) ? dealParts(i, station).map((p) => p.ready) : i.station_id === station ? [lineReady(i)] : []));
   return work.length > 0 && work.every(Boolean);
 }
+
+/** The three columns of the kitchen board (owner's request, 30 Dec 2026). */
+export type KitchenStage = "placed" | "preparing" | "ready";
+
+/**
+ * Where a card stands: ready once every line here is ready, preparing once the cook started it or finished some of it,
+ * else placed. Read from the lines as well as the status, because an order paid at once stays "paid" while it cooks.
+ */
+export function kitchenStage(order: { status: string; items: KitchenLine[] }, station: string | null | undefined): KitchenStage {
+  if (order.items.length && order.items.every((i) => doneHere(i, station))) return "ready";
+  const begun = order.items.some((i) => i.status === "preparing" || lineReady(i) || partsOf(i).some((p) => !!p.bumped_at));
+  return order.status === "preparing" || begun ? "preparing" : "placed";
+}
+
+/** The card's clock: minutes and seconds in the first hour, then "1 h 05 min" ("1803:12" could not be read). */
+export function kitchenClock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${String(m).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
+}

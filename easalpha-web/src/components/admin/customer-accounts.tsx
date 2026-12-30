@@ -19,6 +19,7 @@ import {
   isFutureDay, khataLimitError, oldBalanceDay, MIN_KHATA_LIMIT, openingAmount, periodError, periodFor, periodLabel, periodQuery, presetOf, runStatusLabel, runStatusVariant, sendErrorText, signedAmount, signedMoney,
   type Direction, type DuplicateFields, type Period, type PeriodPreset,
 } from "./customer-accounts-helpers";
+import { oldNameText } from "@/lib/pos-customers";
 
 // Customer accounts (khata) building blocks shared by the customer, ledger, account and monthly bills screens:
 // opening balances, balance adjustments and their reversals (each may need a manager PIN), the possible-duplicates
@@ -394,7 +395,10 @@ export function AdjustmentsTable({ rows, onReverse }: { rows: CustomerAdjustment
 
 // ---- Possible duplicates ----
 
-/** Shown while a customer is typed in: people who may already be on file, with why. Saving is still allowed. */
+/** The server's reason for a customer with the roll number typed (Customers::Duplicates). */
+const ROLL_TAKEN = "Same roll or ID number";
+
+/** Shown while a customer is typed in: people who may already be on file, with why. Only a used roll number stops the save (the server refuses it). */
 export function DuplicateWarning({ fields, excludeId, showBalance = true, className }: { fields: DuplicateFields; excludeId?: string; showBalance?: boolean; className?: string }) {
   const query = duplicateQuery(fields, excludeId);
   const key = useDebounced(query ? JSON.stringify(query) : "", 400);
@@ -408,22 +412,25 @@ export function DuplicateWarning({ fields, excludeId, showBalance = true, classN
   });
   const rows = key && query ? q.data ?? [] : [];
   if (!rows.length) return null;
+  const rollTaken = rows.some((d) => d.reasons.includes(ROLL_TAKEN));
   return (
     <div className={cn("w-full rounded-xl border border-warning/40 bg-warning-soft/50 px-3 py-2 text-left", className)} role="status">
       <div className="flex items-center gap-2 text-sm font-semibold text-warning-ink"><AlertTriangle className="h-4 w-4" /> Possible duplicates ({rows.length})</div>
-      <p className="text-xs text-fg-secondary">Check these before saving. If it is a different person, you can still save.</p>
+      {rollTaken ? <p className="text-xs font-semibold text-danger">This roll / employee number is already used, so it cannot be saved. Correct it, or open the person who has it.</p>
+        : <p className="text-xs text-fg-secondary">Check these before saving. If it is a different person, you can still save.</p>}
       <ul className="mt-1 max-h-40 divide-y overflow-y-auto">
         {rows.map((d) => (
           <li key={d.id} className="flex items-center justify-between gap-3 py-1.5 text-sm">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2">
                 <a href={`/admin/customers/${d.id}`} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-medium text-primary hover:underline">{d.name}<ExternalLink className="h-3 w-3" /></a>
+                {oldNameText(d) ? <span className="text-xs text-fg-secondary">({oldNameText(d)})</span> : null}
                 {d.khata_no ? <span className="font-mono text-xs text-fg-muted">Khata {d.khata_no}</span> : null}
                 {d.member_no ? <span className="text-xs text-fg-secondary">Roll {d.member_no}</span> : null}
                 {d.room ? <span className="text-xs text-fg-secondary">Room {d.room}</span> : null}
                 {d.phone ? <span className="text-xs text-fg-secondary">{d.phone}</span> : null}
               </div>
-              <div className="mt-0.5 flex flex-wrap gap-1">{d.reasons.map((r) => <Badge key={r} variant="warning">{r}</Badge>)}</div>
+              <div className="mt-0.5 flex flex-wrap gap-1">{d.reasons.map((r) => <Badge key={r} variant={r === ROLL_TAKEN ? "danger" : "warning"}>{r}</Badge>)}</div>
             </div>
             {showBalance ? <span className="shrink-0 text-xs font-medium tabular">{balanceText(d.balance_minor)}</span> : null}
           </li>

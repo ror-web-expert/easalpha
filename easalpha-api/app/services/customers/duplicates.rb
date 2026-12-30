@@ -1,6 +1,8 @@
 module Customers
   # Customers who may be the person being added: same phone, same roll or ID number, same guardian phone, the same
-  # name written differently (case, spaces, dots), or a name holding every word typed. Up to eight, strongest first.
+  # name written differently (case, spaces, dots), an old name, or a name holding every word typed. Up to eight,
+  # strongest first. A roll number decides: two people with different roll numbers are two students, so their names
+  # alone are never reported (30 Dec 2026).
   module Duplicates
     module_function
 
@@ -17,13 +19,16 @@ module Customers
         add.call(base.where(phone: p), "Same phone")
         add.call(base.where(guardian_phone: p), "Phone is another customer's guardian phone")
       end
-      add.call(base.where("lower(member_no) = ?", member_no.to_s.strip.downcase), "Same roll or ID number") if member_no.to_s.strip.present?
+      add.call(base.where("lower(member_no) = ?", member_no.to_s.squish.downcase), "Same roll or ID number") if member_no.to_s.strip.present?
       if (g = User.normalize_phone(guardian_phone.to_s)).present?
         add.call(base.where(guardian_phone: g).or(base.where(phone: g)), "Same guardian phone")
       end
       key = normalize(name)
+      roll = member_no.to_s.squish.downcase
+      base = base.where("customers.member_no IS NULL OR lower(customers.member_no) = ?", roll) if roll.present?
       if key.length >= 3
         add.call(base.where("regexp_replace(lower(name), '[^a-z0-9]', '', 'g') = ?", key), "Same name")
+        add.call(base.where("EXISTS (SELECT 1 FROM jsonb_array_elements(customers.old_names) o WHERE regexp_replace(lower(o->>'name'), '[^a-z0-9]', '', 'g') = ?)", key), "Same as an old name")
         words = name.to_s.downcase.scan(/[a-z0-9]+/).select { |w| w.length >= 2 }.uniq
         if words.size >= 2
           similar = words.reduce(base) { |s, w| s.where("lower(name) LIKE ?", "%#{ActiveRecord::Base.sanitize_sql_like(w)}%") }
@@ -32,7 +37,7 @@ module Customers
       end
       found.values.sort_by { |h| -h[:reasons].size }.first(8).map do |h|
         c = h[:customer]
-        { id: c.id, name: c.name, khata_no: c.khata_no, phone: c.phone, member_no: c.member_no, room: c.room, guardian_name: c.guardian_name, guardian_phone: c.guardian_phone,
+        { id: c.id, name: c.name, khata_no: c.khata_no, phone: c.phone, member_no: c.member_no, old_names: c.old_names, room: c.room, guardian_name: c.guardian_name, guardian_phone: c.guardian_phone,
           balance_minor: c.balance_minor, last_order_at: c.last_order_at, reasons: h[:reasons].uniq }
       end
     end

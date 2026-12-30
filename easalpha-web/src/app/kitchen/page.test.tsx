@@ -51,7 +51,7 @@ describe("Kitchen display: a deal's parts", () => {
     await waitFor(async () => expect(await parts()).toEqual(["2 Zinger Burger · Grill", "4 Chai · Drinks"]));
     fireEvent.change(screen.getByLabelText("Station"), { target: { value: "drinks" } });
     await waitFor(async () => expect(await parts()).toEqual(["4 Chai"]));
-    fireEvent.click(screen.getByLabelText("Bump item"));
+    fireEvent.click(screen.getByLabelText("Lunch Box ready"));
     await waitFor(() => expect(h.api).toHaveBeenCalledWith("/kitchen/items/i-1/bump", { method: "POST", body: { station_id: "drinks" } }));
   });
 });
@@ -82,5 +82,24 @@ describe("Kitchen display: the way back to the till", () => {
     show();
     await screen.findByText("Kitchen");
     expect(screen.queryByRole("button", { name: /Home|Back to till/ })).toBeNull();
+  });
+});
+
+// Owner's request, 30 Dec 2026: three columns, the newest on top, and a clock that reads in hours after the first one.
+describe("Kitchen display: Placed, Preparing and Ready", () => {
+  const card = (id: string, over: object, line = "sent") => ({ ...order, id, label: `#${id}`, items: [{ id: `i-${id}`, name: "Chai", quantity: "1.0", status: line, station_id: null, modifiers: [], notes: null }], ...over });
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+
+  it("puts each order in its column, newest first, and an order paid at once by its lines", async () => {
+    const rows = [card("1", { placed_at: ago(30) }), card("2", { placed_at: ago(5) }), card("3", { status: "paid", placed_at: ago(65) }, "preparing"), card("4", { status: "ready", ready_at: ago(2) }, "ready"), card("5", { status: "ready", ready_at: ago(90) }, "ready")];
+    h.api.mockImplementation(async (path: string) => (path === "/kitchen/orders" ? { data: rows, server_time: ago(0) } : { data: [] }));
+    show();
+    const column = (name: string) => within(screen.getByRole("region", { name })).queryAllByRole("article").map((a) => a.textContent!.match(/#\d/)![0]);
+    await waitFor(() => expect(column("Placed")).toEqual(["#2", "#1"]));
+    expect(column("Preparing")).toEqual(["#3"]);
+    expect(column("Ready")).toEqual(["#4"]); // ready 90 minutes ago: off the board
+    expect(screen.getByText("1 h 05 min")).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole("region", { name: "Placed" })).getAllByRole("button", { name: "Start" })[0]);
+    await waitFor(() => expect(h.api).toHaveBeenCalledWith("/kitchen/orders/2/start", expect.objectContaining({ method: "POST" })));
   });
 });

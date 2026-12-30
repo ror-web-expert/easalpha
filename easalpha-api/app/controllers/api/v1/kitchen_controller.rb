@@ -15,7 +15,11 @@ module Api
       # The customer's name and phone stay off a kitchen screen, which shows neither.
       def orders
         from = params[:from].present? ? Date.parse(params[:from].to_s) : nil
-        scope = display_scope(from).includes(:dining_table, :customer, items: :modifiers).order(:placed_at)
+        # The board's Ready column (30 Dec 2026, include_ready=true) also shows an order paid at once for a while after
+        # the kitchen finished it; without it such an order leaves the display with its last line.
+        scope = display_scope(from)
+        scope = scope.or(Order.where(id: just_finished.select(:id))) if params[:include_ready] == "true"
+        scope = scope.includes(:dining_table, :customer, items: :modifiers).order(:placed_at)
         orders = scope.map do |o|
           # 29 Dec 2026 review: a guest's round that still waits for the cashier (lines "pending", no ticket yet) was
           # listed as a normal line of the running order, so the cook made it before it was accepted, or rejected.
@@ -48,7 +52,7 @@ module Api
 
       def start
         order = kitchen_order!(Order.find(params[:id]))
-        Orders::Transitions.start!(order, actor: current_membership, device: current_device)
+        Orders::Transitions.start_cooking!(order, actor: current_membership, device: current_device)
         render json: OrderSerializers.full(order.reload)
       end
 
@@ -125,9 +129,13 @@ module Api
       # Nothing left to cook: a ready order until it is served, or an order past the kitchen (paid at once or after it
       # was ready, reopened) whose lines the kitchen readied in the last READY_WINDOW and nobody has served yet.
       def ready_scope
-        handed_over_late = Order.where(branch_id: current_branch.id, status: Order::AFTER_KITCHEN_STATUSES).where("orders.ready_at > ?", READY_WINDOW.ago)
-                                .where(id: OrderItem.where(status: "ready").select(:order_id))
-        display_scope.where(status: "ready").or(handed_over_late).where.not(id: cooking_order_ids)
+        display_scope.where(status: "ready").or(just_finished).where.not(id: cooking_order_ids)
+      end
+
+      # Past the kitchen by its status, its lines readied in the last READY_WINDOW and not served yet.
+      def just_finished
+        Order.where(branch_id: current_branch.id, status: Order::AFTER_KITCHEN_STATUSES).where("orders.ready_at > ?", READY_WINDOW.ago)
+             .where(id: OrderItem.where(status: "ready").select(:order_id))
       end
 
       # A device token alone opens the kitchen only for a device paired as a kitchen screen. A till or tablet token

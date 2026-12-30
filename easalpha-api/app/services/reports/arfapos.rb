@@ -44,7 +44,7 @@ module Reports
         order_breakdown: { counted_in_sales: { count: sold.count, amount_minor: sold.sum(:total_minor) }, still_open: { count: open.count, amount_minor: open.sum("total_minor - paid_minor").to_i },
                            complimentary: { count: orders.where(is_staff_meal: true).count, amount_minor: orders.where(is_staff_meal: true).sum(:subtotal_minor) },
                            cancelled: { count: orders.where(status: "voided").count, amount_minor: orders.where(status: "voided").sum(:total_minor) } },
-        by_status: Orders::SpecStatus::STATUS_MAP.map { |name, internal| { status: name, orders: internal.sum { |st| statuses[st].to_i } } } }
+        by_status: Orders::SpecStatus::REPORT_MAP.map { |name, internal| { status: name, orders: internal.sum { |st| statuses[st].to_i } } } }
     end
 
     # Sales Calendar extras: open orders per day, the month's expenses and supplier payments, finance net and the balance in the books.
@@ -187,11 +187,21 @@ module Reports
     # still gave a cost, a recipe that makes a batch had the whole batch multiplied by the plates sold with the waste
     # allowance left out, and profit was taken from revenue with the tax in it.
     def products(branch:, from:, to:, order_taker: nil, cashier: nil, category: nil)
-      lines = Sales.new(branch: branch, from: from, to: to).sold_lines
+      sales = Sales.new(branch: branch, from: from, to: to)
+      lines = sales.sold_lines
       lines = lines.where(Arel.sql("#{Revenue::ORDER_TAKER_SQL} = ?"), order_taker) if order_taker.present?
       lines = lines.where(orders: { completed_by_membership_id: cashier }) if cashier.present?
       lines = lines.joins("LEFT JOIN products ON products.id = order_items.product_id").where(products: { category_id: category }) if category.present?
       rows = lines.group(:product_id, :deal_id, :name_snapshot).pluck(Arel.sql("product_id, deal_id, name_snapshot, sum(quantity), sum(line_total_minor), count(distinct order_id), sum(order_items.line_total_minor - order_items.line_tax_minor)"))
+      # Part refunds come off the lines they were shared over (Reports::Sales#line_refunds), narrowed as the lines are.
+      shares = sales.line_refunds
+      shares = shares.slice(*lines.where(id: shares.keys).pluck(Arel.sql("order_items.id"))) if shares.any?
+      back = shares.values.group_by { |r| [ r.product_id, r.deal_id, r.name ] }
+      rows.each do |r|
+        rs = back[r.first(3)] or next
+        r[4] = r[4].to_i - rs.sum(&:total_minor)
+        r[6] = r[6].to_i - rs.sum(&:net_minor)
+      end
       total = rows.sum { |r| r[4].to_i }
       product_ids = rows.filter_map { |r| r[0] }
       cats = Product.where(id: product_ids).joins(:category).pluck(:id, "categories.name").to_h
@@ -424,7 +434,7 @@ module Reports
       { from: from, to: to,
         cards: { deliveries: Delivery.where(branch_id: branch.id).joins(:order).where(orders: { business_day: from..to }).count, tables: tables.count, tables_occupied: tables.where(status: "occupied").count,
                  occupancy_percent: tables.count.zero? ? 0 : (tables.where(status: "occupied").count * 100.0 / tables.count).round, cancelled: statuses["voided"].to_i, orders: orders.count },
-        by_status: Orders::SpecStatus::STATUS_MAP.map { |name, internal| { status: name, orders: internal.sum { |st| statuses[st].to_i } } },
+        by_status: Orders::SpecStatus::REPORT_MAP.map { |name, internal| { status: name, orders: internal.sum { |st| statuses[st].to_i } } },
         riders: riders.map { |r| { rider_id: r[:rider][:id], name: r[:rider][:name], total: r[:assigned], completed: r[:completed], success_percent: r[:assigned].zero? ? 0 : (r[:completed] * 100.0 / r[:assigned]).round, revenue_minor: r[:order_value_minor], avg_order_minor: r[:completed].zero? ? 0 : r[:order_value_minor] / r[:completed], status: r[:rider][:status] } },
         tables: tables.order(:code).map { |t| c, v = per_table[t.id] || [ 0, 0 ]; { table_id: t.id, table: t.name.presence || t.code, orders: c, revenue_minor: v, status: t.status } },
         suppliers: suppliers.map { |s| { supplier_id: s.id, supplier: s.name, purchases_minor: purchases[s.id].to_i, payments_minor: paid[s.id].to_i, balance_minor: s.balance_minor } } }

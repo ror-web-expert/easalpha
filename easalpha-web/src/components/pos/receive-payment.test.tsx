@@ -60,3 +60,25 @@ describe("Receive payment while the method list refreshes (web-till#8)", () => {
     expect(ids[1]).toBe(ids[0]);
   });
 });
+
+// Owner's request, 30 Dec 2026: Rs 15,000 typed for a Rs 1,500 khata went through without a word.
+describe("Receive payment above the khata", () => {
+  it("says how much is extra and takes it only after a second yes", async () => {
+    h.receive.mockResolvedValue({ offline: false, new_balance_minor: -4500000 });
+    render(dialog());
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "50000" } });
+    expect(screen.getByRole("alert")).toHaveTextContent("The khata owes Rs 5,000. Rs 45,000 extra would stay as an advance.");
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Receive Rs 50,000" })); });
+    expect(h.receive).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Receive Rs 50,000 anyway" })); });
+    expect(h.receive).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks nothing for the exact balance", async () => {
+    h.receive.mockResolvedValue({ offline: false, new_balance_minor: 0 });
+    render(dialog());
+    fireEvent.change(screen.getByLabelText("Amount"), { target: { value: "5000" } });
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Receive Rs 5,000" })); });
+    expect(h.receive).toHaveBeenCalledTimes(1);
+  });
+});

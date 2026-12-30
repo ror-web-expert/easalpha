@@ -69,7 +69,7 @@ module Reports
         charts: {
           sales_by_hour: sales.by_hour,
           products_by_category: Product.where(archived_at: nil, active: true).joins(:category).group("categories.name").count.map { |k, v| { category: k, products: v } },
-          order_status: Orders::SpecStatus::STATUS_MAP.map { |name, internal| { status: name, orders: internal.sum { |s| status_counts[s].to_i } } },
+          order_status: Orders::SpecStatus::REPORT_MAP.map { |name, internal| { status: name, orders: internal.sum { |s| status_counts[s].to_i } } },
           expenses_by_category: expenses[:by_category]
         },
         top_selling: sales.items(limit: 10),

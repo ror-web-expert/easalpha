@@ -1,4 +1,5 @@
 import type { LocalOrder } from "@/lib/db";
+import { formatDate } from "@/lib/dates";
 import { settingValue } from "@/lib/pricing";
 
 /**
@@ -93,4 +94,8 @@ export function orderAge(o: Pick<LocalOrder, "created_at" | "client_created_at">
 
 /** An order still open from an earlier business day: it stays on the list, clearly tagged, until it is completed or cancelled. */
 export const carriedOver = (o: Pick<LocalOrder, "status" | "business_day">, today: string) => OPEN_STATUSES.includes(o.status) && !!o.business_day && o.business_day < today;
-export const CARRIED_OVER_LABEL = "Carried over from yesterday";
+/** Says which day the order is from: "yesterday" only when it was, else the date. */
+export function carriedOverLabel(o: Pick<LocalOrder, "business_day">, today: string): string {
+  const days = Math.round((Date.parse(today) - Date.parse(o.business_day)) / 86_400_000);
+  return `Carried over from ${days === 1 ? "yesterday" : formatDate(o.business_day)}`;
+}

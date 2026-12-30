@@ -92,7 +92,7 @@ module Payments
         @order.payment_method_summary = Payment.where(order_id: @order.id, status: "captured").group(:method_code).sum(:amount_minor).map { |k, v| "#{k}:#{v}" }.join(",")
         Orders::Pricing.recalculate!(@order)
         @order.save!
-        finalize_paid! if @order.payment_status == "paid"
+        finalize_paid!(at: offline ? taken_at(created) : nil) if @order.payment_status == "paid"
       end
       notify_khata!(created)
       Result.new(order: @order.reload, payments: created, change_minor: change_total)
@@ -113,10 +113,11 @@ module Payments
 
     # What happens once an order is paid in full: receipt number, Paid status, customer stats, loyalty points, the tax
     # invoice and the audit row. Also used to complete an order whose payments already cover a corrected total.
-    def finalize_paid!
+    # at: when the till took the money, for a sale that arrives from the offline queue; now otherwise.
+    def finalize_paid!(at: nil)
       Orders::Transitions.number!(@order)
       first_time = @order.paid_at.nil? # a reopened order paid again keeps its one count in the customer's orders and spend
-      Orders::Transitions.mark_paid!(@order, actor: @actor, device: @device)
+      Orders::Transitions.mark_paid!(@order, actor: @actor, device: @device, at: at)
       update_customer_stats! if first_time
       Loyalty.earn!(@order)
       Tax::Invoicer.enqueue_for(@order)
@@ -124,6 +125,12 @@ module Payments
     end
 
     private
+
+    # The last payment's time by the till's clock, inside the client time window and never later than now.
+    def taken_at(payments)
+      now = Time.current
+      payments.filter_map(&:client_created_at).max&.clamp(now - Orders::ClientTime::PAST, now)
+    end
 
     # Cash rounding (Rs 5 or Rs 10) on the first cash payment, on top of the whole-rupee total Pricing already rounded;
     # kept in cash_rounding_minor so every later recalculation keeps it. Any cash-kind method rounds, as on the till.

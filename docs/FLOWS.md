@@ -91,7 +91,7 @@ The till has two looks. The logic is the same (`easalpha-web/src/app/pos/page.ts
 | After the PIN | Sell screen | Home (`/pos/home`): New Order tile, Active orders, Quick actions with counts for Preparing, Unpaid, Paid and Waiters |
 | Menu | Category tabs and item tiles | Photo menu, Favourites first, every category on one scrolling page |
 | Sizes and extras | A sheet over the menu | A full page |
-| Payment | A dialog (F8) | A full page with method tiles and an "Unpaid, pay later" tile |
+| Payment | A dialog (F8) | **Pay** (F10) places the order and opens the Quick Pay window. Discounts, tips and split bills are on the full page, under More options |
 | After payment | Receipt dialog | Order confirmed page with the token number |
 | Paper | Kitchen ticket and receipt | Order slip, add-on slip, payment slip |
 | Tabs | Sell, Orders, QR orders, Delivery, Shift, Campaign, Attention | Opened from Home, each with a Home button |
@@ -100,7 +100,7 @@ Both tills have an Orders panel inside the sell screen (F7 switches between Menu
 order, take payment with Quick Pay and complete it without leaving the page.
 
 Keyboard: F1 new order, F2 search, F3 customer, F4 hold, F5 send to kitchen (classic only), F6 waiter, F7 Orders
-panel, F8 pay, F9 print bill, F10 exact cash, `?` lists the keys.
+panel, F8 Place Order (classic: pay), F9 print bill, F10 Pay (classic: exact cash), `?` lists the keys.
 
 ### 2.2 Order types and sources
 
@@ -167,7 +167,16 @@ Payment status is separate:
    whole quantity from 1 to 99 and only extras that are on sale.
 6. The system prices each line: the price for the order type, modifiers, the product's own discount, then tax. When
    the cashier has chosen a tax rate or No Tax for the order, every line added later follows that choice.
-7. The cashier sends the order (F5 on classic; "Order & Pay" or Unpaid on simple). Hold (F4) parks a draft instead.
+7. The cashier sends the order (F5 on classic). On the simple till **Place Order** (F8) sends it to the kitchen, keeps
+   it unpaid in Orders and empties the cart; **Pay** (F10) does the same and opens Quick Pay. Closed without paying,
+   the order waits in Orders. Hold (F4) parks a draft instead. The red cross empties the cart, with an Undo.
+8. On the simple till, picking a waiter places a new order at once. Undo, for five seconds, cancels it and brings the
+   items back; a role that may not cancel needs a manager's PIN. With an empty cart, on an order already placed, or on
+   a delivery with no address, picking a waiter only sets the name.
+
+The till offers Dine-in, Takeaway and Delivery. Walk-in is no longer offered: a counter sale is a Dine-in with no table,
+so Dine-in's prices and service charge apply to it. Older walk-in orders keep their type in reports and are listed under
+Dine-in on the till. Canteen orders still use the type inside.
 
 What the system records when an order is placed (`Orders::Transitions.place!`):
 
@@ -409,15 +418,19 @@ Reservation deposits:
 
 ### 3.1 Kitchen display (`/kitchen`)
 
-1. A placed order appears as a card: serial, order type, table, waiter and its lines. A timer runs on each card.
-2. The cook presses Start. The order becomes Preparing.
-3. The cook bumps a single line, or presses Bump order. When every line is done the order becomes Ready.
+The board is light, with three columns, **Placed**, **Preparing** and **Ready**, the newest on top.
+
+1. A placed order appears as a card: serial, order type, table, waiter and its lines. A timer runs on each card, in
+   minutes and seconds for the first hour, then as "1 h 05 min".
+2. The cook presses Start. The card moves to Preparing (an order paid at once too, by its lines).
+3. The cook ticks a single line, or presses Ready. When every line is done the card moves to Ready. It leaves the board
+   an hour later, or 15 minutes later when the order was already paid.
 4. A changed order shows the added lines. A cancelled line or order shows as cancelled.
 
 Stations:
 
 - A product belongs to a station (Products, Stations), for example Grill or Drinks.
-- The display has a station filter. On one station's screen, Bump order readies only that station's lines. The card
+- The display has a station filter. On one station's screen, Ready finishes only that station's lines. The card
   then reads "Done here, waiting for other stations".
 - A deal whose parts belong to different stations shows each part on its own station.
 - Each station can print its own kitchen ticket.
@@ -432,7 +445,8 @@ Other rules:
   This also holds for a pre-order that is already paid in full, as long as the kitchen still has lines of it to
   make. A finished or voided pre-order is not announced, and neither is one that was due more than twelve hours ago.
 - Canteen meals never appear. They are served from the day's plan.
-- Settings, Point of Sale, KDS Alerts: a sound on a new order, minutes after which a pending card turns red, and a
+- Settings, Point of Sale, KDS Alerts: a sound on a new order (on unless switched off), which also
+  sounds on the till and the board when an order is ready, minutes after which a pending card turns red, and a
   sound when it turns red.
 - The display needs `kitchen.view`. Bumping needs `kitchen.bump`. A staff login that holds only the `KDS` permission
   can do nothing else.
@@ -768,6 +782,8 @@ Inventory Reports, Actual vs Theoretical compares two counts against what recipe
 
 - Waste: a Waste document with a reason, or automatically from a void after cooking. Kitchen staff hold `stock.waste`.
   Inventory Reports, Waste & Adjustments lists it by entry, reason and item.
+- Refunded food (a full refund whose stock stayed out) has its own card and tab there. Its cost is already in cost of
+  goods, so it is not added to the Waste card or to waste in the Profit and Loss.
 - Prep batch: Inventory, Production. A sub-recipe (for example a sauce) is produced in a quantity. The system takes
   the ingredients out of the section and puts the output item in at the batch cost. After that the output is deducted
   like any item. Inventory Reports, Prep Batches lists the batches; a voided batch is left out of the report and
@@ -809,6 +825,16 @@ items and hides Khata on the till. No record is deleted by switching off.
 - Every named customer can have an account. The single built-in walk-in customer cannot.
 - A customer has a status: active, pending approval (online sign-ups) or deactivated. Only an active customer can buy
   on account.
+- A roll or ID number belongs to one customer. A second one is refused when adding, editing or importing, with the name
+  and khata number of who has it; `R-12` and `r-12` are the same number. An archived customer's number is free again.
+  Two customers who shared a number before 30 Dec 2026 keep working until one of them is corrected.
+- The same name with another roll number is another customer, and the duplicate check does not report it.
+- The till checks a roll or employee number while it is typed, says who has it and does not add a second person.
+- A khata payment above what is owed shows how much is extra and asks once more before it is taken. The extra stays as
+  an advance. On a clear khata nothing is asked.
+- When a name is changed the old name is kept, with the date and who changed it. It shows beside the new name in the
+  admin and at the till, and search finds the customer by it. A change of case, spaces or dots alone is not kept. The
+  bill prints the new name only.
 - Fields that help find a person: phone, khata number, roll number, room, guardian phone, group. A guardian phone may
   be shared by several customers.
 - Old balance from a paper register: one opening entry per customer, with a reason.
@@ -1021,6 +1047,9 @@ EasAlpha keeps double-entry books beside the operational ledgers (`easalpha-api/
   account under Cash in Hand, Cash at Bank or Mobile Wallets.
 - Every money and stock event writes one balanced voucher by itself: a payment, a refund, an expense, a goods receipt,
   a supplier payment, a khata correction, a stock sale, waste, a count, a transfer between accounts, a shift float.
+- An order paid on a later business day writes two vouchers: its income and tax on the order's own day against
+  Unpaid Orders (1110), and the money against Unpaid Orders on the day it came. So the sale, its cost and its profit
+  are on one day.
 - Finance, Journal Voucher: manual vouchers, numbered JV-000001. A voucher needs at least two lines and its debits must
   equal its credits.
 - Vouchers are insert-only. A mistake is reversed with a new voucher.
@@ -1508,6 +1537,9 @@ Two rules worth knowing when reading reports:
   count differences and the other entries in the books are operating costs with the expenses; net profit is gross
   profit less total operating. The Daily Profit/Loss Trend shows the books' net profit of each day, so the days add
   up to Net Profit. The Business Overview and the branch comparison show the same gross profit.
+- Item sales (Product & Deal Reports, Category Report, top items) are after discounts and refunds. A part refund is
+  shared over the order's lines by their totals. It comes off on the day of the sale, as a full refund's lines do.
+- A refunded order is counted apart from the cancelled ones wherever orders are counted by status.
 - Every table of money per payment method also carries the refunds: what the method took, what went back through
   it and what it keeps. This is on the Z report (screen and print), Sales Reports, the Grand Report (also its daily
   table), the Sales Calendar day, the Financial report, Day close, the Cashier Till report (per cashier, by who gave
@@ -1579,7 +1611,8 @@ orders, the canteen counter, and these till actions, which the server has to pri
 How it works:
 
 1. Every till action is saved on the device first, then pushed to the server in the order it was made.
-2. An order made offline gets a label with the till's code, for example `T1-059`.
+2. An order made offline gets a label with the till's code, for example `T1-059`, and keeps the time it was punched
+   and paid on the till, whenever it is sent.
 3. On reconnect the queue pushes by itself. Each record carries its own id, so a retry is recorded once.
 4. The server applies the same rules as online: customer required, waiter required, limits, locked days.
 5. A record the server refuses moves to the Needs attention list (till: Attention tab; admin: Settings, Needs
@@ -1705,7 +1738,7 @@ each step needs data from the one before.
 2. Products: image, discount, Quick Add Menu, a barcode. The till shows them after its next sync.
 3. Till: a walk-in order paid by cash. The kitchen shows the ticket. Reopen it with a manager PIN. The order's story
    shows the change.
-4. Waiter: switch Waiter required on for walk-in, try to send without one, pick one, check the kitchen card, the
+4. Waiter: switch Waiter required on for dine-in, try to send without one, pick one, check the kitchen card, the
    receipt and Reports, Order Taker Reports.
 5. Inventory: a goods receipt, a recipe, then a sale. Stock moves when the order completes. Check Deduction Health.
 6. Purchasing: a purchase order, receive it, pay it. The Supplier Ledger ties out.

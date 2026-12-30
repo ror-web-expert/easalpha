@@ -422,7 +422,7 @@ describe("an order's lines, age and day on the simple screen (A3, A4, A7 of the 
   it("tags an order still open from an earlier day as carried over and colours its age red", async () => {
     open([tablet("old", { business_day: "2026-01-01", created_at: "2026-01-01T10:00:00Z" }), tablet("fresh")]);
     const list = await screen.findByRole("navigation", { name: "Order list" });
-    await waitFor(() => expect(within(list).getAllByText("Carried over from yesterday")).toHaveLength(1));
+    await waitFor(() => expect(within(list).getAllByText("Carried over from 1 Jan 2026")).toHaveLength(1));
     const ages = within(list).getAllByText(/min|just now| d /).filter((el) => el.hasAttribute("data-age"));
     expect(ages.map((el) => el.getAttribute("data-age"))).toEqual(["red", "normal"]);
   });

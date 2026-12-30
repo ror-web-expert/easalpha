@@ -471,11 +471,14 @@ export interface Customer {
   addresses?: Address[]; group?: { id: ID; name: string; discount_percent: number } | null;
   /** Hostel, canteen and office accounts: room or unit, roll or ID number, guardian; notify_guardian sends account messages to the guardian too. */
   room?: string | null; member_no?: string | null; guardian_name?: string | null; guardian_phone?: string | null; notify_guardian?: boolean;
+  /** The names before each change of name, newest first. */
+  old_names?: OldName[];
 }
+export interface OldName { name: string; until?: string | null; by?: string | null }
 /** GET /customers/duplicates */
 export interface DuplicateCustomer {
   id: ID; name: string; khata_no: string | number | null; phone: string | null; member_no: string | null; room: string | null; guardian_name: string | null; guardian_phone: string | null;
-  balance_minor: number; last_order_at: string | null; reasons: string[];
+  balance_minor: number; last_order_at: string | null; reasons: string[]; old_names?: OldName[];
 }
 export type AdjustmentKind = "opening" | "adjustment" | "reversal";
 export interface CustomerAdjustment {
@@ -557,7 +560,7 @@ export interface ReportOverview {
 }
 export interface ByDayRow { business_day: string; orders: number; revenue_minor: number; discount_minor: number; tax_minor: number }
 export interface ByHourRow { hour: number; orders: number; revenue_minor: number }
-/** revenue_minor is item sales: the lines incl. tax, after discounts, before refunds. quantity is in unit ("pcs", or kg/g for a weighed item). */
+/** revenue_minor is item sales: the lines incl. tax, after discounts and refunds. quantity is in unit ("pcs", or kg/g for a weighed item). */
 export interface ItemRow { product_id: ID | null; deal_id: ID | null; name: string; unit?: string; quantity: number; revenue_minor: number; discount_minor: number; orders: number }
 /** quantity is null when the category sold in more than one unit; quantities has one figure per unit. */
 export interface CategoryRow { category_id: ID | null; name: string; quantity: number | null; quantities?: Record<string, number>; revenue_minor: number }

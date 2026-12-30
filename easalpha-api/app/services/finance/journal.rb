@@ -133,8 +133,26 @@ module Finance
       return if amount_minor.zero? || JournalEntry.exists?(ref_table: record.class.table_name, ref_id: record.id)
       deltas = sale_deltas(record.order, amount_minor)
       lines = deltas.filter_map { |k, d| d.zero? ? nil : (d.positive? ? { account: SALE_ACCOUNTS[k], credit_minor: d } : { account: SALE_ACCOUNTS[k], debit_minor: -d }) }
-      lines << (amount_minor.positive? ? { account: money_account, debit_minor: amount_minor } : { account: money_account, credit_minor: -amount_minor })
-      post!(business_day: business_day, lines: lines, description: description, ref: record, branch_id: branch_id)
+      money = amount_minor.positive? ? { account: money_account, debit_minor: amount_minor } : { account: money_account, credit_minor: -amount_minor }
+      day = late_sale_day(record, business_day)
+      return post!(business_day: business_day, lines: lines << money, description: description, ref: record, branch_id: branch_id) unless day
+      JournalEntry.transaction do
+        post!(business_day: day, lines: lines << { account: UNPAID_ORDERS, debit_minor: amount_minor }, description: "#{description} (sale of #{day}, paid #{business_day})", ref: record, branch_id: branch_id)
+        post!(business_day: business_day, lines: [ money, { account: UNPAID_ORDERS, credit_minor: amount_minor } ], description: "#{description} (sale of #{day})", ref: record, branch_id: branch_id)
+      end
+    end
+
+    UNPAID_ORDERS = "1110".freeze
+
+    # The day of a sale that is paid on a later business day, else nil. The sales reports count the order, and the
+    # stock ledger its cost, on the order's own day; the books took the income on the day of the payment, so one day
+    # showed a sale with a cost and no income and the next a profit larger than its sales (30 Dec 2026 live test).
+    # The income is now booked on the order's day against Unpaid Orders, which the money clears on the day it comes.
+    # A locked day is not written to (Payments::Processor refuses such a payment before it gets here).
+    def late_sale_day(record, business_day)
+      return unless record.is_a?(Payment)
+      day = record.order.business_day
+      day if day && business_day && day < business_day.to_date && !DayClose.locked?(record.order.branch_id, day)
     end
 
     # What one payment or refund moves on each sale account (credits positive).

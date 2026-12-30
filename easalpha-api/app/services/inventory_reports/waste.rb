@@ -8,6 +8,25 @@ module InventoryReports
 
     def fmt(x) = BigDecimal(x.to_s).to_s("F")
 
+    # Food of orders refunded in full whose stock stayed out (owner's rule, 30 Dec 2026: a refund is for food that was
+    # made). It left stock at the sale and its cost is in the cost of goods already, so it is listed apart and is in
+    # neither the Waste card nor the entries: added there, the Profit and Loss would count the food twice. A refund is
+    # on the day its last money went back.
+    def refunded_food(branch:, from:, to:, section_id: nil, q: nil)
+      last = Refund.where(branch_id: branch.id).group(:order_id).having("MAX(refunds.business_day) BETWEEN ? AND ?", from, to)
+      orders = Order.where(branch_id: branch.id, status: "refunded", id: last.select(:order_id)).index_by(&:id)
+      scope = StockLedgerEntry.where(ref_table: "orders", ref_id: orders.keys, kind: %w[sale packaging], reversed_by_entry_id: nil, reverses_entry_id: nil)
+      scope = scope.where(stock_section_id: section_id) if section_id.present?
+      refunds = Refund.where(order_id: orders.keys).order(:refunded_at).group_by(&:order_id).transform_values(&:last)
+      rows = scope.includes(:stock_item).group_by(&:ref_id).map do |id, es|
+        o, r = orders[id], refunds[id]
+        { order_id: id, order: o.label, day_number: o.day_number, business_day: r.business_day, reason: r.reason, value_minor: -es.sum(&:value_minor),
+          items: es.group_by { |e| e.stock_item.name }.map { |name, xs| { name: name, quantity: fmt(-xs.sum(&:quantity)) } } }
+      end
+      rows.select! { |r| [ r[:reason], r[:order], *r[:items].map { |i| i[:name] } ].any? { |t| t.to_s.downcase.include?(q.to_s.downcase) } } if q.present?
+      rows.sort_by { |r| [ r[:business_day], r[:value_minor] ] }.reverse
+    end
+
     def build(branch:, from:, to:, section_id: nil, kind: "all", q: nil)
       scope = StockLedgerEntry.where(branch_id: branch.id, kind: KINDS[kind] || KINDS["all"], business_day: from..to, reverses_entry_id: nil, reversed_by_entry_id: nil)
       scope = scope.where(stock_section_id: section_id) if section_id.present?
@@ -22,7 +41,9 @@ module InventoryReports
           { key: key, entries: es.size, quantity: fmt(es.sum(&:quantity)), value_minor: es.sum(&:value_minor), waste_value_minor: es.select { |e| e.kind == "waste" }.sum(&:value_minor) }
         end.sort_by { |r| r[:value_minor] }
       end
-      { from: from, to: to, kind: kind, cards: cards, entries: InventoryReports::Ledger.serialize(entries.first(500)),
+      refunded = kind == "adjustments" ? [] : refunded_food(branch: branch, from: from, to: to, section_id: section_id, q: q)
+      cards[:refunded_food_minor] = refunded.sum { |r| r[:value_minor] }
+      { from: from, to: to, kind: kind, cards: cards, refunded_food: refunded, entries: InventoryReports::Ledger.serialize(entries.first(500)),
         by_reason: group.call(->(e) { e.reason.presence || e.kind.humanize }), by_item: group.call(->(e) { e.stock_item.name }) }
     end
   end

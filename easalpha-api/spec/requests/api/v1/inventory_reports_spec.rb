@@ -92,7 +92,7 @@ RSpec.describe "Inventory reports", type: :request do
 
     # Waste: Rs 100 wasted; nothing adjusted; the Waste-only kind shows the same, adjustments-only nothing.
     get "/api/v1/inventory_reports/waste", params: { from: today, to: today }, headers: headers
-    expect(json[:cards]).to eq({ waste_value_minor: 10_000, adjusted_down_minor: 0, adjusted_up_minor: 0, entries: 1 })
+    expect(json[:cards]).to eq({ waste_value_minor: 10_000, adjusted_down_minor: 0, adjusted_up_minor: 0, entries: 1, refunded_food_minor: 0 })
     expect(json[:by_reason].first.values_at(:key, :entries)).to eq([ "Spoiled", 1 ])
     expect(json[:by_item].first[:key]).to eq("Bun")
     expect(json[:entries].first[:document_label]).to start_with("WST-")

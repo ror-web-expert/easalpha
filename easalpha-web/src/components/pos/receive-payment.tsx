@@ -4,12 +4,13 @@ import { Banknote } from "lucide-react";
 import { ApiError, errorMessage } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { accountPaymentReceipt, receiveCustomerPayment, type AccountCustomer, type ReceiveResult } from "@/lib/customer-payments";
+import { overpayWarning } from "@/lib/khata-overpay";
 import { uuid } from "@/lib/utils";
 import { paymentReceiptLines, printJob, toastPrintFailed } from "@/lib/print";
 import { useApproval } from "@/components/approval";
 import { useCatalogStore } from "@/store/catalog";
 import { useSyncStore } from "@/store/sync";
-import { Button, Dialog, Field, Input, MoneyInput, Select } from "@/components/ui";
+import { Button, ConfirmDialog, Dialog, Field, Input, MoneyInput, Select } from "@/components/ui";
 import { toast } from "@/store/toast";
 
 /**
@@ -52,6 +53,8 @@ export function ReceivePaymentDialog({ open, onClose, customer, onReceived }: { 
   const needsRef = !!chosen?.needs_reference && !reference.trim();
   const ok = amount > 0 && !!chosen && !needsRef && !busy;
   const balance = customer.balance_minor;
+  const over = overpayWarning(amount, balance, currency);
+  const [askOver, setAskOver] = useState(false);
   const owes = balance == null ? null : balance > 0 ? `Owes ${formatMoney(balance, currency)}.` : balance < 0 ? `${formatMoney(-balance, currency)} in credit.` : "Owes nothing.";
 
   /** The receipt goes out after the dialog has closed: a printer problem never makes a recorded payment look failed. */
@@ -62,8 +65,10 @@ export function ReceivePaymentDialog({ open, onClose, customer, onReceived }: { 
     } catch (e) { toast.error("Payment recorded, but the receipt did not print", errorMessage(e)); }
   };
 
-  const submit = async () => {
+  const submit = async (sure = false) => {
     if (!ok || !chosen) return;
+    if (over && !sure) { setAskOver(true); return; }
+    setAskOver(false);
     setBusy(true);
     let r: ReceiveResult;
     try {
@@ -83,10 +88,11 @@ export function ReceivePaymentDialog({ open, onClose, customer, onReceived }: { 
 
   return (
     <Dialog open={open} onClose={onClose} title={`Receive payment · ${customer.name}`} description="Money paid against the account. A receipt prints; the balance updates at once." size="sm"
-      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={submit} disabled={!ok} loading={busy}><Banknote className="h-4 w-4" /> Receive {formatMoney(amount, currency)}</Button></>}>
+      footer={<><Button variant="secondary" onClick={onClose}>Cancel</Button><Button onClick={() => void submit()} disabled={!ok} loading={busy}><Banknote className="h-4 w-4" /> Receive {formatMoney(amount, currency)}</Button></>}>
       <div className="space-y-3">
         {owes ? <p className="text-sm text-fg-secondary">{owes}{customer.khata_no ? ` Khata ${customer.khata_no}.` : ""}</p> : null}
         <Field label="Amount"><MoneyInput value={amount} onChange={setAmount} className="h-12 text-lg" autoFocus /></Field>
+        {over ? <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger-ink">{over.text}</p> : null}
         <Field label="Method">
           <Select value={method} onChange={(e) => setMethod(e.target.value)} className="h-12" aria-label="Method">{methods.map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}</Select>
         </Field>
@@ -95,6 +101,7 @@ export function ReceivePaymentDialog({ open, onClose, customer, onReceived }: { 
         {offline ? <p className="text-sm text-warning-ink">No internet: the payment is kept on this till and reaches the account when it is back online.</p> : null}
       </div>
       {dialog}
+      <ConfirmDialog open={askOver} onClose={() => setAskOver(false)} onConfirm={() => void submit(true)} destructive title={over?.title ?? ""} description={over?.text} confirmLabel={`Receive ${formatMoney(amount, currency)} anyway`} />
     </Dialog>
   );
 }

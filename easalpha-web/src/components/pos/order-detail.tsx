@@ -11,7 +11,7 @@ import { formatMoney } from "@/lib/money";
 import { formatDateTime, formatTime } from "@/lib/dates";
 import { lineAmount, lineExtras } from "@/lib/pricing";
 import { overpaidMinor } from "@/lib/refunds";
-import { type AgeThresholds, CARRIED_OVER_LABEL, carriedOver, DEFAULT_AGE, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
+import { type AgeThresholds, carriedOver, carriedOverLabel, DEFAULT_AGE, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
 import { isOnline } from "@/lib/sync";
 import { cn } from "@/lib/utils";
 import { SimplePill, statusBadge, typeBadgeClass, typeLabel } from "./simple-chrome";
@@ -124,7 +124,7 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
         <SimplePill className={typeBadgeClass(o.order_type)}>{typeLabel(o.order_type)}</SimplePill>
         {o.table_code ? <SimplePill className="bg-blue-100 text-blue-900">Table {o.table_code}</SimplePill> : null}
         {o.local_only ? <SimplePill className="bg-amber-100 text-amber-800">Not synced</SimplePill> : null}
-        {carriedOver(o, day) ? <SimplePill className="bg-red-100 text-red-800">{CARRIED_OVER_LABEL}</SimplePill> : null}
+        {carriedOver(o, day) ? <SimplePill className="bg-red-100 text-red-800">{carriedOverLabel(o, day)}</SimplePill> : null}
         <span className="ml-auto text-sm text-fg-secondary">{formatDateTime(o.client_created_at ?? o.created_at)}{open ? <> · <span className={age.className}>{age.label}</span></> : null}</span>
       </div>
       {/* The seven buttons: one row, always, in this order and colour. */}

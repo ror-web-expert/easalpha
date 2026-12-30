@@ -6,7 +6,7 @@ import { Bike, ChefHat, CircleCheck, HandCoins, ListOrdered, Megaphone, MonitorP
 import type { LucideIcon } from "lucide-react";
 import { type LocalOrder } from "@/lib/db";
 import { listLocalOrders, refreshOrdersFromServer } from "@/lib/pos-actions";
-import { ageThresholds, amountDue, CARRIED_OVER_LABEL, carriedOver, isPaidUp, isPreparing, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
+import { ageThresholds, amountDue, carriedOver, carriedOverLabel, isPaidUp, isPreparing, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
 import { businessDayFor } from "@/lib/business-day";
 import { settingBool } from "@/lib/pos-rules";
 import { useDeviceStore, usePosCan } from "@/store/device";
@@ -105,7 +105,7 @@ export default function PosHomePage() {
             className="flex min-h-[290px] max-w-[400px] flex-[1_1_300px] flex-col justify-center gap-3.5 rounded-3xl bg-pos-bar p-8 text-left text-white shadow-lg transition hover:brightness-110 active:scale-[0.99]">
             <span className="grid h-[72px] w-[72px] place-items-center rounded-[20px] bg-cta"><ShoppingCart className="h-9 w-9" /></span>
             <span className="text-[34px] font-bold leading-[1.1]">New Order</span>
-            <span className="text-[15px] leading-snug text-white/75">Walk-in, dine-in, takeaway or delivery</span>
+            <span className="text-[15px] leading-snug text-white/75">Dine-in, takeaway or delivery</span>
             <span className="self-start rounded-lg bg-white/15 px-3 py-1 text-[13px] font-semibold">Press F1</span>
           </button>
           <section aria-label="Active orders" className="min-w-0 flex-[999_1_560px] rounded-3xl border border-border bg-high px-6 py-5">
@@ -131,7 +131,7 @@ export default function PosHomePage() {
                         <tr key={o.id} className="h-16 cursor-pointer hover:bg-page" onClick={() => router.push(`/pos/orders?focus=${o.id}`)}>
                           <td className={cn(TD, "text-base font-bold tabular text-fg")}>{o.label}</td>
                           <td className={TD}><SimplePill className={typeBadgeClass(o.order_type)}>{typeLabel(o.order_type)}</SimplePill></td>
-                          <td className={cn(TD, "text-sm")}><div className="truncate font-semibold text-fg">{cell.title}{carried ? <SimplePill className="ml-2 bg-red-100 px-2 py-0.5 text-xs text-red-800">{CARRIED_OVER_LABEL}</SimplePill> : null}</div><div className="truncate text-[13px] text-fg-muted">{cell.context}</div></td>
+                          <td className={cn(TD, "text-sm")}><div className="truncate font-semibold text-fg">{cell.title}{carried ? <SimplePill className="ml-2 bg-red-100 px-2 py-0.5 text-xs text-red-800">{carriedOverLabel(o, day)}</SimplePill> : null}</div><div className="truncate text-[13px] text-fg-muted">{cell.context}</div></td>
                           <td className={cn(TD, "whitespace-nowrap text-sm", age.className)} data-age={age.tone}>{age.label}{age.minutes >= 1 ? " ago" : ""}</td>
                           <td className={cn(TD, "whitespace-nowrap text-right text-[15px] font-bold tabular text-fg")}>{formatMoney(o.total_minor, currency)}</td>
                           <td className={cn(TD, "whitespace-nowrap")}><SimplePill className={cn(st.className, "max-w-full truncate")}>{st.label}</SimplePill></td>

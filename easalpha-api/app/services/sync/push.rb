@@ -218,7 +218,11 @@ module Sync
     # yet), and the kitchen display then showed two burgers for a customer who had left, until somebody refunded and
     # voided the order (29 Dec 2026 check, sync-offline-till-7). Its lines are served at once, as for any order nothing
     # is cooked for (Orders::Transitions.place!).
+    #
+    # Its time is the till's, not the moment the connection came back: an order rung up at 11:50 pm and sent in the
+    # morning read the morning's date on the order list, the receipt and the sales by hour (30 Dec 2026 live test).
     def place_from_till!(order, payload, actor)
+      order.placed_at ||= [ order.client_created_at, Time.current ].compact.min
       Orders::Transitions.place!(order, actor: actor, device: @device, kitchen: !voided?(payload))
     end
 

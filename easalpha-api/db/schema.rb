@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[8.1].define(version: 2026_12_29_111000) do
+ActiveRecord::Schema[8.1].define(version: 2026_12_30_120000) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "pg_catalog.plpgsql"
 
@@ -527,6 +527,7 @@ ActiveRecord::Schema[8.1].define(version: 2026_12_29_111000) do
     t.string "guardian_name"
     t.string "guardian_phone"
     t.boolean "notify_guardian", default: false, null: false
+    t.jsonb "old_names", default: [], null: false
     t.index ["business_id", "guardian_phone"], name: "index_customers_on_business_id_and_guardian_phone", where: "(guardian_phone IS NOT NULL)"
     t.index ["business_id", "khata_no"], name: "index_customers_on_business_id_and_khata_no", unique: true
     t.index ["business_id", "member_no"], name: "index_customers_on_business_id_and_member_no", where: "((member_no IS NOT NULL) AND (archived_at IS NULL))"

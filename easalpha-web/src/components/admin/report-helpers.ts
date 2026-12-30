@@ -203,7 +203,7 @@ export function quantitiesText(byUnit: Record<string, number> | null | undefined
 }
 
 /** What the item and category reports call their money column: the lines' own prices, not the period's revenue. */
-export const ITEM_SALES_NOTE = "Item sales are the items' prices including tax, after discounts and before refunds, so they do not match Revenue.";
+export const ITEM_SALES_NOTE = "Item sales are the items' prices including tax, after discounts and refunds. Service charge, delivery and rounding are not on an item, so they do not match Revenue.";
 
 /** "Showing the latest 200 of 340 discounts" when a list is cut short, "" when every row is there. */
 export function shownOfText(shown: number, total: number, noun: string): string {

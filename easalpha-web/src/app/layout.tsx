@@ -46,7 +46,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html data-theme="light" lang="en" className={inter.variable} suppressHydrationWarning>
       <body className="min-h-full">
         <JsonLd data={[organization(), webSite()]} />
         <Providers>{children}</Providers>

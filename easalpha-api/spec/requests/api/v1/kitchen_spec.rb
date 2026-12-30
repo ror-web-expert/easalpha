@@ -95,4 +95,20 @@ RSpec.describe "Kitchen display", type: :request do
     expect(json[:status]).to eq("ready")
     expect(within(biz) { OrderStatusEvent.where(order_id: o[:id], to_status: "ready").count }).to eq(1)
   end
+
+  # The board's three columns (owner's request, 30 Dec 2026): an order paid at once stays "paid", so its lines say it
+  # is being made, and it shows as ready for a while only where the board asks for it.
+  it "starts an order paid at once by its lines, and shows it ready only with include_ready" do
+    o = placed
+    within(biz) { Order.find(o[:id]).update_columns(status: "paid") }
+    api_post "/api/v1/kitchen/orders/#{o[:id]}/start", {}, headers: device_headers(kds)
+    expect(response).to have_http_status(:ok), response.body
+    expect(json[:status]).to eq("paid")
+    expect(json[:items].map { |i| i[:status] }).to eq([ "preparing" ])
+    api_post "/api/v1/kitchen/orders/#{o[:id]}/bump", {}, headers: device_headers(kds)
+    get "/api/v1/kitchen/orders", headers: device_headers(kds)
+    expect(json[:data]).to eq([])
+    get "/api/v1/kitchen/orders", params: { include_ready: true }, headers: device_headers(kds)
+    expect(json[:data].map { |x| x[:id] }).to eq([ o[:id] ])
+  end
 end

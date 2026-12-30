@@ -95,7 +95,7 @@ module Settings
       [ "pos.notifications.new_order_sound", "point_of_sale", "POS Notifications", "boolean", true, "Sound on the POS when a web or app order arrives" ],
       [ "pos.notifications.show_badges", "point_of_sale", "POS Notifications", "boolean", true, "Show badges for new orders and messages" ],
       [ "pos.notifications.toasts", "point_of_sale", "POS Notifications", "boolean", true, "Toasts: pop-up messages on the till when an order arrives or a print fails (stored; not yet used by the till)" ],
-      [ "pos.kds.new_order_sound", "point_of_sale", "KDS Alerts", "boolean", false, "Sound when a new Pending order arrives, while the KDS page is open" ],
+      [ "pos.kds.new_order_sound", "point_of_sale", "KDS Alerts", "boolean", true, "Sound on the kitchen display when a new order arrives, and on the till and the kitchen display when one is ready" ],
       [ "pos.kds.timeout_minutes", "point_of_sale", "KDS Alerts", "integer", nil, "Minutes after which a still-Pending card turns red; blank disables" ],
       [ "pos.kds.red_sound", "point_of_sale", "KDS Alerts", "boolean", false, "Timeout Alert Sound: one-shot sound when a card first turns red" ],
       [ "pos.kds.history_hours", "point_of_sale", "KDS History", "integer", 24, "Hours a finished order stays in the kitchen display's history (stored; not yet used by the KDS)" ],

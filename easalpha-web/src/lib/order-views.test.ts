@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocalOrder } from "@/lib/db";
-import { ageThresholds, amountDue, carriedOver, DEFAULT_AGE, inView, isPaidUp, isPreparing, orderAge, orderView, owesMoney, waiterCards } from "./order-views";
+import { ageThresholds, amountDue, carriedOver, carriedOverLabel, DEFAULT_AGE, inView, isPaidUp, isPreparing, orderAge, orderView, owesMoney, waiterCards } from "./order-views";
 
 const o = (status: string, paid: number, total: number, extra: Partial<LocalOrder> = {}) => ({ status, paid_minor: paid, total_minor: total, ...extra }) as LocalOrder;
 
@@ -104,5 +104,10 @@ describe("order age and carried-over orders (A7 of the canteen speed work, 22 De
     expect(carriedOver({ status: "placed", business_day: "2026-12-22" }, "2026-12-22")).toBe(false);
     expect(carriedOver({ status: "paid", business_day: "2026-12-21" }, "2026-12-22")).toBe(false);
     expect(carriedOver({ status: "held", business_day: "" }, "2026-12-22")).toBe(false);
+  });
+
+  it("the tag says yesterday only for yesterday's order, else the order's date", () => {
+    expect(carriedOverLabel({ business_day: "2026-12-31" }, "2027-01-01")).toBe("Carried over from yesterday");
+    expect(carriedOverLabel({ business_day: "2026-12-24" }, "2026-12-30")).toBe("Carried over from 24 Dec 2026");
   });
 });

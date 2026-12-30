@@ -22,9 +22,16 @@ export function toCartCustomer(c: Pick<Customer, "id" | "name" | "phone" | "bala
   return { id: c.id, name: c.name, phone: c.phone, balance_minor: c.balance_minor, credit_limit_minor: c.credit_limit_minor, last_order_at: c.last_order_at ?? null, is_walk_in: c.is_walk_in ?? false };
 }
 
+/** "Old name: Ali Ahmed", or both when there were two; null when the name never changed. */
+export function oldNameText(c: { old_names?: readonly { name: string }[] | null }): string | null {
+  const names = (c.old_names ?? []).map((o) => o.name).filter(Boolean);
+  return names.length ? `Old name: ${names.join(", ")}` : null;
+}
+
 /** "Khata 12 · Roll R-12 · Room C-7 · 0300 1112233", leaving out what is missing. */
-export function customerDetails(c: Pick<Customer, "khata_no" | "member_no" | "room" | "phone" | "guardian_phone">): string {
+export function customerDetails(c: Pick<Customer, "khata_no" | "member_no" | "room" | "phone" | "guardian_phone"> & Pick<Partial<Customer>, "old_names">): string {
   return [
+    oldNameText(c),
     c.khata_no ? `Khata ${c.khata_no}` : null,
     c.member_no ? `Roll ${c.member_no}` : null,
     c.room ? `Room ${c.room}` : null,
@@ -54,7 +61,7 @@ export function accountSummary(c: { balance_minor?: number; credit_limit_minor?:
 const RECENT_KEY = "easalpha.pos.recent_customers";
 export const RECENT_LIMIT = 8;
 // credit_limit_minor: null is no limit; missing (a row stored before the list kept it) is not known, never "no limit".
-export type RecentCustomer = Pick<Customer, "id" | "name" | "phone" | "khata_no" | "room" | "member_no" | "balance_minor" | "orders_count" | "last_order_at" | "status"> & { credit_limit_minor?: number | null };
+export type RecentCustomer = Pick<Customer, "id" | "name" | "phone" | "khata_no" | "room" | "member_no" | "balance_minor" | "orders_count" | "last_order_at" | "status"> & Pick<Partial<Customer>, "old_names"> & { credit_limit_minor?: number | null };
 
 export function readRecentCustomers(storage: Pick<Storage, "getItem"> | null = typeof localStorage === "undefined" ? null : localStorage): RecentCustomer[] {
   try {
@@ -71,7 +78,7 @@ export function clearRecentCustomers(storage: Pick<Storage, "removeItem"> | null
 
 /** Puts the customer at the top of the recent list (dropping an older entry for the same person) and returns the new list. */
 export function rememberRecentCustomer(c: Customer | RecentCustomer, storage: Pick<Storage, "getItem" | "setItem"> | null = typeof localStorage === "undefined" ? null : localStorage): RecentCustomer[] {
-  const entry: RecentCustomer = { id: c.id, name: c.name, phone: c.phone ?? null, khata_no: c.khata_no ?? null, room: c.room ?? null, member_no: c.member_no ?? null, balance_minor: c.balance_minor ?? 0, orders_count: c.orders_count ?? 0, last_order_at: c.last_order_at ?? null, status: c.status ?? "active",
+  const entry: RecentCustomer = { id: c.id, name: c.name, phone: c.phone ?? null, khata_no: c.khata_no ?? null, room: c.room ?? null, member_no: c.member_no ?? null, old_names: c.old_names ?? [], balance_minor: c.balance_minor ?? 0, orders_count: c.orders_count ?? 0, last_order_at: c.last_order_at ?? null, status: c.status ?? "active",
     // The limit goes with the balance (29 Dec 2026 review: without it the offline over-limit check never fired for a recent pick).
     ...(c.credit_limit_minor === undefined ? {} : { credit_limit_minor: c.credit_limit_minor }) };
   const next = [entry, ...readRecentCustomers(storage).filter((r) => r.id !== c.id)].slice(0, RECENT_LIMIT);
