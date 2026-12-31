@@ -18,7 +18,11 @@ module Canteen
     # opened, though the business day turns at 02:01 in the middle of it (6 Nov 2026 review, F6). Nil outside the window.
     def day_for(branch, session, at, grace: 0)
       start = session.occurrence_start(at, branch.time_zone, grace: grace)
-      start && branch.business_day_for(start)
+      return unless start
+      # An all-day window from 00:00 is the day it is on, not the business day still running at midnight: at 4 pm it
+      # asked for yesterday's menu (31 Dec 2026 audit). One opening late in the evening is still the day it opened.
+      day = branch.business_day_for(start)
+      session.all_day? ? [ day, start.to_date ].max : day
     end
 
     # The canteen's day now: the day of the session being served, else the business day. The kiosk, the counter and

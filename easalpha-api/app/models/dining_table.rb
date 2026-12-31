@@ -10,5 +10,12 @@ class DiningTable < ApplicationRecord
   before_validation { self.qr_token ||= SecureRandom.urlsafe_base64(12) }
 
   def occupy!(order) = update!(status: "occupied", current_order_id: order.id)
-  def release! = update!(status: "available", current_order_id: nil)
+
+  # The order has left the table. Two tills with no connection can each open an order on one table (31 Dec 2026 audit):
+  # the table keeps the order it already shows, and passes to the other one when that order is done.
+  def release!(order)
+    return if current_order_id && current_order_id != order.id && Order.open.exists?(id: current_order_id)
+    waiting = Order.open.where(table_id: id).where.not(id: order.id).order(:created_at).first
+    waiting ? occupy!(waiting) : update!(status: "available", current_order_id: nil)
+  end
 end

@@ -5,7 +5,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, Lock, type LucideIcon } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, ChevronLeft, Lock, type LucideIcon } from "lucide-react";
 import { useDeviceStore } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { useSyncStore } from "@/store/sync";
@@ -88,10 +89,15 @@ export function TillTopBar() {
   const session = useDeviceStore((s) => s.session);
   const lock = useDeviceStore((s) => s.lock);
   const online = useSyncStore((s) => s.status !== "offline");
+  const waiting = useSyncStore((s) => s.pending);
+  // Records the server refused, or a push it refused as a whole: "Online" alone hid them (31 Dec 2026 audit).
+  const attention = useSyncStore((s) => s.attention);
+  const problem = useSyncStore((s) => (s.status === "online" ? s.lastError : null));
   const settings = useCatalogStore((s) => s.catalog?.business.settings);
   const clock = useClock();
   const pill = "hidden h-[30px] items-center whitespace-nowrap rounded-full px-3 text-xs font-semibold";
   return (
+    <>
     <header className="no-print grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 bg-pos-bar px-4 text-white">
       <div className="flex min-w-0 items-center gap-2.5">
         <Image src="/brand/logo-mark.svg" alt="EasAlpha" width={32} height={32} priority unoptimized className="h-8 w-8 shrink-0 rounded-[9px]" />
@@ -106,12 +112,23 @@ export function TillTopBar() {
       </div>
       <div className="flex min-w-0 items-center justify-end gap-2">
         {session?.user?.name ? <span className={cn(pill, "min-w-0 bg-white/16 md:flex")}><span className="truncate">{session.user.name}{session.membership?.role?.name ? ` · ${session.membership.role.name}` : ""}</span></span> : null}
-        <span className={cn(pill, "flex gap-1.5", online ? "bg-green-100 text-green-900" : "bg-amber-100 text-amber-900")}><span className={cn("h-[7px] w-[7px] rounded-full", online ? "bg-green-700" : "bg-amber-600")} />{online ? "Online" : "Offline"}</span>
+        <span className={cn(pill, "flex gap-1.5", online ? "bg-green-100 text-green-900" : "bg-amber-100 text-amber-900")}><span className={cn("h-[7px] w-[7px] rounded-full", online ? "bg-green-700" : "bg-amber-600")} />{online ? "Online" : "Offline"}{waiting ? ` · ${waiting} to send` : ""}</span>
+        {attention || problem ? (
+          <Link href="/pos/attention" title={problem ?? "The server refused these records. Open them to fix and send again."} className={cn(pill, "flex gap-1.5 bg-red-100 text-red-900 hover:bg-red-200")}>
+            <AlertTriangle className="h-3.5 w-3.5" />{attention ? `${attention} need${attention === 1 ? "s" : ""} attention` : "Sync problem"}
+          </Link>
+        ) : null}
         {hasPrinter(settings) ? <span className={cn(pill, "bg-teal-100 text-teal-900 xl:flex")}>Printer ready</span> : null}
         <button type="button" aria-label="Lock the till" title="Lock the till" onClick={() => { lock(); router.replace("/pos/pin"); }}
           className="grid h-[max(34px,var(--t-btn))] w-[max(34px,var(--t-btn))] shrink-0 place-items-center rounded-[9px] bg-white/16 hover:bg-white/25"><Lock className="h-4 w-4" /></button>
       </div>
     </header>
+    {online ? null : (
+      <div role="status" className="no-print shrink-0 bg-amber-100 px-4 py-1 text-center text-xs font-medium text-amber-900">
+        No internet. Orders are saved on this till and sent when it is back. New orders from other tills do not show until then.
+      </div>
+    )}
+    </>
   );
 }
 

@@ -76,7 +76,7 @@ module Api
         raise Api::Errors::Conflict.new("table.occupied", "#{to.code} is occupied") if to.current_order_id && Order.open.exists?(id: to.current_order_id)
         DiningTable.transaction do
           order.update!(table_id: to.id)
-          from.release!
+          from.release!(order)
           to.occupy!(order)
         end
         audit!("update", record: order, after: { moved_table: [ from.code, to.code ] })

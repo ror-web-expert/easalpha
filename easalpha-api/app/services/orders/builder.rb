@@ -350,7 +350,12 @@ module Orders
 
     def assign_table!(table_id)
       table = DiningTable.active.find(table_id)
-      raise Api::Errors::Conflict.new("table.occupied", "Table #{table.code} has an open order") if table.current_order_id && table.current_order_id != order.id && Order.open.where(id: table.current_order_id).exists?
+      if table.current_order_id && table.current_order_id != order.id && Order.open.where(id: table.current_order_id).exists?
+        # An order rung up offline has happened: refused, the sale stayed out of the books until the table was free
+        # (31 Dec 2026 audit). It keeps its table and stands beside the running order (DiningTable#release!).
+        return if till_prices
+        raise Api::Errors::Conflict.new("table.occupied", "Table #{table.code} has an open order")
+      end
       table.occupy!(order)
       # The order's waiter is the table's waiter too, so the floor plan and the next round agree with the order.
       table.update!(waiter_membership_id: order.waiter_membership_id) if order.waiter_membership_id && table.waiter_membership_id != order.waiter_membership_id

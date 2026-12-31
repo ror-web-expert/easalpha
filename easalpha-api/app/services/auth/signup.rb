@@ -64,7 +64,8 @@ module Auth
           Customer.walk_in
           PaymentMethod.seed_defaults!(business)
           # A new business starts on the simple till (approved design, 31 Dec 2026); the classic one stays a setting.
-          Setting.write!(business, { "pos.simple_mode" => true })
+          # Cash waits for an open shift, so every rupee is in a Z report (31 Dec 2026 audit); an older business keeps its choice.
+          Setting.write!(business, { "pos.simple_mode" => true, "pos.shift.required_for_cash" => true })
           Tenancy::Context.with(business, user: user) { Finance::Chart.seed! }
           AuditLog.record(action: "create", record: business, after: { name: business.name, plan: plan.code }, business: business)
           # After commit so the job finds the rows; skipped on a server with no outgoing mail configured.

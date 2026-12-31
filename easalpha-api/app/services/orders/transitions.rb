@@ -198,7 +198,7 @@ module Orders
         change!(order, "voided", actor: actor, device: device, reason: reason)
         Story.record!(order, "cancelled", actor: actor, device: device, amount_before: order.total_minor, amount_after: 0, note: reason)
         Kitchen::Tickets.create_for!(order, kind: "cancelled", items: active) if order.sent?
-        order.dining_table&.release! if order.table_id
+        order.dining_table&.release!(order) if order.table_id
         release_consumed!(order)
         AuditLog.record(action: "void", record: order, after: { reason: reason, amount_minor: order.total_minor, stock_action: stock_action }, approved_by: approver&.user)
       end
@@ -240,7 +240,7 @@ module Orders
       change!(order, "paid", actor: actor, device: device)
       Story.record!(order, "completed", actor: actor, device: device, amount_after: order.total_minor)
       deduct_on_completion!(order, actor: actor)
-      order.dining_table&.release! if order.table_id
+      order.dining_table&.release!(order) if order.table_id
       Realtime.order_changed(order)
       order
     end
@@ -308,7 +308,7 @@ module Orders
         first_paid!(order) if first_paid
       end
       deduct_on_completion!(order, actor: actor)
-      order.dining_table&.release! if order.table_id
+      order.dining_table&.release!(order) if order.table_id
       Realtime.order_changed(order)
       order
     end

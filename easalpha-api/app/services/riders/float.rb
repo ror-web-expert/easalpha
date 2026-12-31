@@ -162,6 +162,10 @@ module Riders
       day = branch.business_day_for(Time.current)
       Rider.transaction do
         p = preview(rider)
+        # With nothing out, a second tap on Settle put the same cash in the drawer again as "over" (31 Dec 2026 audit).
+        if p[:deliveries_count].zero? && (keep_float || p[:expected_minor].zero?)
+          raise Api::Errors::Conflict.new("settle.nothing_due", "#{rider.name} has nothing to hand in: every delivery is settled and no float is out")
+        end
         expected = keep_float ? p[:cash_collected_minor] : p[:expected_minor]
         account = shift&.drawer_account || PaymentMethod.active.find_by(kind: "cash")&.payment_account
         s = RiderSettlement.create!(rider: rider, shift_id: shift&.id, number: DocumentCounter.next!("rider_settlement"), deliveries_count: p[:deliveries_count], cash_collected_minor: p[:cash_collected_minor],

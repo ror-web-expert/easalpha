@@ -56,7 +56,7 @@ export default function AccountsPage() {
         <Link href={cur ? `/admin/finance/combined-ledger?payment_account=${cur.id}` : "/admin/finance/combined-ledger"}><Button variant="secondary"><BookOpen className="h-4 w-4" /> Ledger</Button></Link>
       </>} />
       <Cards>
-        <SummaryCard label="Total Balance (All Accounts)" value={formatMoney(q.data?.total_balance_minor)} sub={`${accounts.length} accounts`} icon={Landmark} tone="success" />
+        <SummaryCard label="Total Balance (All Accounts)" value={formatMoney(q.data?.total_balance_minor)} sub={`${accounts.length} accounts, till drawers not included`} icon={Landmark} tone="success" />
         {accounts.map((a) => <SummaryCard key={a.id} label={a.name} value={formatMoney(a.current_balance_minor)} sub={`${titleCase(a.kind)}${a.active ? "" : " · inactive"}`} icon={Landmark} tone={a.current_balance_minor < 0 ? "danger" : sel === a.id ? "primary" : "neutral"} />)}
       </Cards>
       {q.isLoading ? <Loading /> : (

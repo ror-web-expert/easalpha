@@ -160,7 +160,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
                   {open ? <span className={cn("ml-auto shrink-0 text-xs", age.className)} data-age={age.tone}>{age.label}</span> : <span className="ml-auto shrink-0 text-xs text-fg-muted">{formatTime(o.created_at)}</span>}
                 </span>
                 <span className="flex flex-wrap items-center gap-1.5">
-                  {pending ? <SimplePill className="bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Pending</SimplePill> : null}
+                  {pending ? <SimplePill className="bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Preparing</SimplePill> : null}
                   {!open || ["ready", "served", "dispatched", "held", "draft"].includes(o.status) ? <SimplePill className={cn("px-2 py-0.5 text-xs", st.className)}>{st.label}</SimplePill> : null}
                   {open && !["held", "draft"].includes(o.status) ? (owes ? <SimplePill className="bg-rose-100 px-2 py-0.5 text-xs text-rose-800">{o.paid_minor > 0 ? "Part paid" : "Unpaid"}</SimplePill> : o.paid_minor > 0 || o.is_staff_meal ? <SimplePill className="bg-green-100 px-2 py-0.5 text-xs text-green-800">Paid</SimplePill> : null) : null}
                   {o.local_only ? <SimplePill className="bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Not synced</SimplePill> : null}

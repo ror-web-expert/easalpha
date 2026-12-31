@@ -513,6 +513,21 @@ describe("simple mode: Place Order, Pay and the waiter (owner's request, 30 Dec 
     expect(saveOrder).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Quick Pay #12")).toBeInTheDocument();
   });
+
+  // 31 Dec 2026 audit: Hold stopped for a missing waiter went to the kitchen once the waiter was picked.
+  it("holds, and does not place, the order when Hold was stopped for a missing waiter", async () => {
+    h.catalog.business.settings = { "pos.simple_mode": true, "pos.order_taker.required.takeaway": true };
+    const held = vi.fn(() => Promise.resolve({}));
+    h.hold = held;
+    render(<PosPage />);
+    await click("Add tea");
+    await act(async () => { fireEvent.keyDown(window, { key: "F4" }); });
+    expect(held).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByText(/Usman/)); });
+    expect(held).toHaveBeenCalledTimes(1);
+    expect(saveOrder).not.toHaveBeenCalled();
+    expect(lines()).toEqual([]);
+  });
 });
 
 describe("the kitchen slip (review 3.1-3.4, 22 Dec 2026)", () => {

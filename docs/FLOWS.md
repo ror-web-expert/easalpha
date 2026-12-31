@@ -532,7 +532,8 @@ Settlement (Riders, Rider Vault, or the till's Delivery tab):
    expected total.
 2. The manager enters the cash handed in. "Keep float" leaves the float with the rider.
 3. The system records a numbered settlement (RS-n). For each unpaid delivered order it takes a cash payment for the
-   amount owed, so the order is paid and its cash is counted once.
+   amount owed, so the order is paid and its cash is counted once. With no unsettled delivery and no float to return
+   it is refused (`settle.nothing_due`, 409).
 4. The float returned posts to the cash account. Any difference posts as over or short. A short settlement raises a
    notification.
 
@@ -982,6 +983,8 @@ Rules for aging (the customer ledger, Customer AR Aging and the aging block of F
 
 1. Open: the cashier opens a shift on the till's Shift screen with the opening cash. One open shift per cashier. The
    float comes out of the branch's safe.
+   A business that signed up since 31 Dec 2026 starts with `pos.shift.required_for_cash` on: the till takes no cash
+   until a shift is open. An older business can switch it on in Settings, Point of Sale.
 2. During the shift every cash payment, refund, cash in, cash out, payout and drop changes the expected cash. Cash out
    follows the `cash.in_out` permission and the role's limit. Above the limit a manager PIN is asked.
 3. Close: the cashier counts the cash and enters it without seeing the expected figure (blind close). Open orders
@@ -1042,6 +1045,8 @@ one go. Open tills block it unless forced. The Cashier Till Report shows "In til
   on the till.
 - An expense posts money out of its account and writes a journal voucher. A voided expense is reversed.
 - Sources: admin, till, payroll sync (salaries, wages, advances) and rider float spend.
+- Wages, salaries and advances show on Expenses, its totals and its export only to a member with payroll access,
+  `finance.view` or `reports.view_all`. A cashier who only records expenses does not see them.
 - Voiding an expense paid from a drawer: while the shift is open the drawer expects the cash again, and a closed
   shift is put right by its settlement. When the shift is already settled, the void posts a shortage to Cash Over
   and Short for exactly the amount it put back, so nothing stays on the drawer.
@@ -1396,7 +1401,8 @@ both shares and frees the dish count. The worker may then take a meal again in t
   and queues the claim. On reconnect the server judges each meal at the kiosk's scan time and refuses a second helping
   or a scan older than 72 hours. Two offline kiosks cannot see each other's claims until one syncs. The counter needs
   the connection.
-- A session that opens between midnight and the day end belongs to the previous business day.
+- A session that opens between midnight and the day end belongs to the previous business day, unless it runs for 12
+  hours or more: an all-day session from 00:00 belongs to the calendar day it is on, and serves that day's menu.
 
 Permissions: `canteen.manage` (sessions, plans, workers, cancelling meals, reports) and `canteen.serve` (kiosk and
 counter by a staff login).
@@ -1647,7 +1653,11 @@ How it works:
 3. On reconnect the queue pushes by itself. Each record carries its own id, so a retry is recorded once.
 4. The server applies the same rules as online: customer required, waiter required, limits, locked days.
 5. A record the server refuses moves to the Needs attention list (till: Attention tab; admin: Settings, Needs
-   attention). The cashier fixes it and retries.
+   attention). The cashier fixes it and retries. The simple till's top bar shows a red "1 needs attention" that opens
+   the list, and beside Offline how many records wait to be sent.
+6. The server gives the order its number of the day when it arrives, so the numbers follow the order of arrival, not
+   the time of sale. With orders 3 and 4 the last ones before the cut, two tills with three offline orders each get 5
+   to 10; each till's own orders keep their sequence. The offline label still finds the order.
 
 The order of the queue:
 
@@ -1662,6 +1672,10 @@ The order of the queue:
 
 Differences from online:
 
+- Two tills can each open an order on one table while offline. Both are taken. The table shows the one that arrived
+  first and passes to the other when that one is paid or cancelled. Online, an occupied table is still refused.
+- A till without internet does not get the orders other tills make until the connection is back. It says so under the
+  top bar.
 - A sale already happened, so the server does not undo it. A khata sale over the limit stands and is written to the
   audit log. A non-cash payment above what the server asks for is taken at the amount due.
 - Prices. The till sends what it charged for each line: the price, the tax and each extra's price. The server keeps

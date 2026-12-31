@@ -25,7 +25,7 @@ module Api
         send_data csv, filename: "expenses-#{range.begin}-#{range.end}.csv", type: "text/csv"
       end
 
-      def show = render(json: DeliverySerializers.expense(guard_expense_branch!(Expense.includes(:category, :payment_method).find(params[:id]))))
+      def show = render(json: DeliverySerializers.expense(guard_expense_branch!(readable.includes(:category, :payment_method).find(params[:id]))))
 
       # POST /expenses { category_id, amount_minor, method_code, spent_on, paid_to, note, receipt_key, client_id, approver_pin? }
       def create
@@ -73,7 +73,7 @@ module Api
         render json: DeliverySerializers.expense(e.reload)
       end
 
-      def summary = render(json: Reports::Expenses.summary(branch: current_branch, from: range.first, to: range.last))
+      def summary = render(json: Reports::Expenses.summary(branch: current_branch, from: range.first, to: range.last, visible: readable))
 
       # GET /expenses/categories  tree, seeded on first use
       def categories
@@ -101,6 +101,13 @@ module Api
       end
 
       private
+
+      # What this member may read here. Wages, salaries and advances name a colleague and what they are paid: only a
+      # member who runs payroll, or who reads the finances, sees them (31 Dec 2026 audit: a cashier who records
+      # expenses saw them all).
+      def readable
+        payroll_access? || current_membership&.can?("finance.view") || current_membership&.can?("reports.view_all") ? Expense.all : Expense.not_pay
+      end
 
       # The salary advance this expense paid out, while it still stands (paid, or repaid through pay).
       def paid_advance(expense, lock: false)
@@ -133,7 +140,7 @@ module Api
       end
 
       def filtered
-        scope = Expense.includes(:category, :payment_method).where(branch_id: current_branch.id).order(spent_on: :desc, created_at: :desc)
+        scope = readable.includes(:category, :payment_method).where(branch_id: current_branch.id).order(spent_on: :desc, created_at: :desc)
         scope = scope.where(spent_on: range)
         scope = scope.where(category_id: ExpenseCategory.where(id: params[:category_id]).or(ExpenseCategory.where(parent_id: params[:category_id])).select(:id)) if params[:category_id].present?
         scope = scope.where(category_id: params[:subcategory_id]) if params[:subcategory_id].present?

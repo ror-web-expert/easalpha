@@ -53,7 +53,7 @@ import { Package } from "lucide-react";
 
 type PinOpts = { pin?: string; approver_pin?: string };
 /** What picking a waiter carries on with, when a missing waiter stopped it. */
-type AfterWaiter = "place" | "pay" | null;
+type AfterWaiter = "place" | "pay" | "hold" | null;
 
 /** The till's keys (E2), as the "?" button lists them. */
 const KEYS: [string, string][] = [["F1", "New order (clears the cart)"], ["F2", "Search the menu"], ["F3", "Customer"], ["F4", "Hold order"], ["F6", "Waiter"], ["F7", "Orders panel"], ["F8", "Place Order, or pay the order picked in the Orders panel"], ["F9", "Print bill"], ["F10", "Pay"], ["Enter", "In the Orders search: open the first match"], ["Esc", "Back to the menu"], ["?", "This list"]];
@@ -376,10 +376,10 @@ function SellScreen() {
     }
   };
 
-  const hold = async () => {
-    if (reopened || !ensureOrderTaker()) return;
+  const hold = async (order: Cart = cart) => {
+    if (reopened || !(order.waiter_id || ensureOrderTaker("hold"))) return;
     setBusy(true);
-    try { await run((pin) => (pin ? saveOrder(cart, { approver_pin: pin }).then(() => holdOrder(cart)) : holdOrder(cart)), what("Hold order")); toast.success("Order held. Recall it from Orders."); reset(); }
+    try { await run((pin) => (pin ? saveOrder(order, { approver_pin: pin }).then(() => holdOrder(order)) : holdOrder(order)), what("Hold order")); toast.success("Order held. Recall it from Orders."); reset(); }
     catch (e) { if (!startOverIfClosed(e)) toast.error("Could not hold", errorMessage(e)); }
     finally { setBusy(false); }
   };
@@ -436,6 +436,14 @@ function SellScreen() {
   const pickWaiter = async (w: { id: string; name: string } | null) => {
     const then = afterWaiter.current;
     afterWaiter.current = null;
+    // The picker Hold opened: the order is held under the waiter. It used to be placed, so the kitchen cooked an order
+    // the cashier had put on hold (31 Dec 2026 audit).
+    if (then === "hold" && w && cart.lines.length > 0 && !reopened) {
+      patch({ waiter_id: w.id, waiter_name: w.name });
+      void useStaffStore.getState().remember(w.id);
+      await hold({ ...cart, waiter_id: w.id, waiter_name: w.name });
+      return;
+    }
     const fresh = simple && w && cart.lines.length > 0 && !cart.saved && !reopened;
     if (!fresh || (cart.order_type === "delivery" && !cart.address_id && !cart.address_text)) { await setWaiter(w); return; }
     const order: Cart = { ...cart, waiter_id: w.id, waiter_name: w.name };
@@ -774,6 +782,7 @@ function SellScreen() {
     if (!cart.lines.length || busy || !ensureCustomer() || !ensureOrderTaker()) return;
     const cash = paymentMethods.find((m) => m.kind === "cash" && m.active && !m.internal);
     if (!cash) { toast.error("No cash method", "Add a Cash payment method in Settings, Payments, to use Exact cash."); return; }
+    if (settingBool(settings as never, "pos.shift.required_for_cash", false) && !useCatalogStore.getState().shift) { toast.error("Open a shift first", "Cash can be taken once a shift is open on this till."); await openPay(); return; }
     if (reopened) { const c = await saveReopened(); if (!c) return; }
     const totals = payableTotals(shownCart, { settings, cash: roundsCash([cash.code], paymentMethods) });
     const due = Math.max(0, totals.total_minor - (cart.paid_minor ?? 0));
@@ -885,7 +894,7 @@ function SellScreen() {
           onNotes={() => { setEditing(null); setNotes(cart.notes); setNotesOpen(true); }}
           onWaiter={() => { afterWaiter.current = null; setWaiterOpen(true); }} waiterRequired={waiterRequired}
           onTable={() => setTableOpen(true)} onAddress={deliveryAddress.show}
-          onPay={() => void (reopened ? openPay() : placeOrder())} onHold={hold} busy={busy} covered={!!product || !!deal || payOpen || !!confirmed}
+          onPay={() => void (reopened ? openPay() : placeOrder())} onHold={() => void hold()} busy={busy} covered={!!product || !!deal || payOpen || !!confirmed}
           onPayNow={() => void payNow()} onClear={newOrderWithUndo} onKeys={() => setKeysOpen(true)}
           leftPane={leftPane} onLeftPane={(p) => { setLeftPane(p); if (p === "menu") setSelOrder(null); }} openCount={feed.openCount} unpaidMinor={feed.unpaidMinor} ordersPanel={ordersPanel} middle={detailPane}>
           {overlays}
@@ -921,7 +930,7 @@ function SellScreen() {
           <div className="min-h-0 flex-1">
             <OrderPanel cart={shownCart} currency={currency} settings={settings} onQty={qtyWithUndo} onEditLine={editLine} onOverride={setOverride} onRemove={removeWithUndo}
               onCustomer={() => setCustomerOpen(true)} onTable={() => setTableOpen(true)} onWaiter={() => setWaiterOpen(true)} waiterRequired={waiterRequired} onNotes={() => { setEditing(null); setNotes(cart.notes); setNotesOpen(true); }} onStaffMeal={() => (cart.is_staff_meal ? void setStaffMeal(false) : setStaffOpen(true))}
-              onHold={hold} onSend={send} onPay={openPay} onNew={newOrderWithUndo} busy={busy} canOverride={true} overrideNeedsPin={!can("prices.override")} onPreview={() => setBillOpen(true)}
+              onHold={() => void hold()} onSend={send} onPay={openPay} onNew={newOrderWithUndo} busy={busy} canOverride={true} overrideNeedsPin={!can("prices.override")} onPreview={() => setBillOpen(true)}
               canRemove={canRemove} canDecrease={canDecrease} onPlaceUnpaid={unpaidOk ? placeUnpaid : undefined} unpaidLabel={unpaidLabel} onAddress={deliveryAddress.show} />
           </div>
         </div>
