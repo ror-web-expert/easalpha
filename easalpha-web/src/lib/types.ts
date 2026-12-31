@@ -871,6 +871,8 @@ export interface QrOrder extends OrderSummary {
   /** The lines waiting for the cashier: a guest's round on a running order, or the whole of a new one. */
   waiting_items?: { name: string; quantity: string }[];
 }
+/** GET /qr_orders/:id: one guest's order in full, with the lines that wait for approval. qr_status is null once a waiter's order lost its rejected round. */
+export interface WebOrder extends Order { qr_status: "pending" | "accepted" | "rejected" | null; waiting_item_ids: ID[] }
 export interface TableRequest { id: ID; table_id: ID; table_code: string; kind: "call_waiter" | "ask_bill"; guest_name: string | null; note: string | null; requested_at: string; handled_at: string | null; handled_by_membership_id: ID | null }
 export interface QrSettings { enabled: boolean; cashier_accept: boolean; call_waiter: boolean; ask_bill: boolean; running_bill: boolean; guest_name: boolean; welcome: string | null }
 export interface TableQrCard { table_id: ID; code: string; token: string; url: string; enabled: boolean }

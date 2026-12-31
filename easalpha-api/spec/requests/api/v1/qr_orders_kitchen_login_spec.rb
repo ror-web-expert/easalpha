@@ -44,6 +44,8 @@ RSpec.describe "Online & QR orders queue: a kitchen-only login", type: :request 
     expect(response.body).not_to include("Main Boulevard")
     get "/api/v1/qr_orders/requests", headers: cook_headers
     denied!
+    get "/api/v1/qr_orders/#{id}", headers: cook_headers
+    denied!
     api_post "/api/v1/qr_orders/#{id}/accept", {}, headers: cook_headers
     denied!
     api_post "/api/v1/qr_orders/#{id}/reject", { reason: "no" }, headers: cook_headers
@@ -63,6 +65,22 @@ RSpec.describe "Online & QR orders queue: a kitchen-only login", type: :request 
     cashier = add_member!(biz, "cashier", pin: "1111")
     api_post "/api/v1/qr_orders/#{id}/accept", {}, headers: auth_headers(cashier, app: "pos")
     expect(response).to have_http_status(:ok), response.body
+  end
+
+  it "gives one order in full, waiting and after it was answered" do
+    id = online_order!
+    cashier = auth_headers(add_member!(biz, "cashier", pin: "1111"), app: "pos")
+    get "/api/v1/qr_orders/#{id}", headers: cashier
+    expect(response).to have_http_status(:ok), response.body
+    expect(json).to include(id: id, qr_status: "pending", guest_name: "Ayesha", guest_phone: "+923001112233")
+    expect(json[:address_text]).to include("12 Main Boulevard")
+    get "/api/v1/qr_orders", headers: cashier
+    expect(json[:data].first).to include(guest_phone: "+923001112233")
+    get "/api/v1/qr_orders/#{id}", headers: cashier
+    expect(json[:waiting_item_ids]).to eq(json[:items].map { |i| i[:id] })
+    api_post "/api/v1/qr_orders/#{id}/accept", {}, headers: cashier
+    get "/api/v1/qr_orders/#{id}", headers: cashier
+    expect(json).to include(qr_status: "accepted", waiting_item_ids: [])
   end
 
   it "does not stream the till's live order feed to a kitchen-only session" do

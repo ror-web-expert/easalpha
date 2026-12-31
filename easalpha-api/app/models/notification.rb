@@ -18,7 +18,7 @@ class Notification < ApplicationRecord
   end
 
   # Stored links that were written for a page the admin panel does not have, and the page that shows the thing.
-  # An order waiting to be accepted and a call from a table are on Online & QR orders; any other order opens in its
+  # An order waiting to be accepted opens on its own page and a call from a table on Online & QR orders; any other order opens in its
   # panel on Orders Management.
   ADMIN_PAGES = {
     %r{\A/settings/support\z} => "/admin/support",
@@ -39,10 +39,16 @@ class Notification < ApplicationRecord
     path = link.to_s
     return nil if path.blank?
     return path if path.start_with?("/admin")
-    return "/admin/orders/qr" if WAITING_ORDER_KINDS.include?(kind) && path.start_with?("/orders/")
+    return "/admin/orders/qr?order=#{waiting_order_id}" if waiting_order_id
     pattern, page = ADMIN_PAGES.find { |known, _| path.match?(known) }
     pattern ? path.sub(pattern, page) : "/admin#{path}"
   end
+
+  # The order a guest's alert is about: the alert opens that order's own page (31 Dec 2026), not the whole queue.
+  def waiting_order_id = WAITING_ORDER_KINDS.include?(kind) ? link.to_s[%r{\A/orders/([^/?]+)\z}, 1] : nil
+
+  # The same page on a till, whose login does not open the admin panel.
+  def till_path = waiting_order_id && "/pos/qr?order=#{waiting_order_id}"
 
   after_create_commit { Push::Notifier.from_notification(self) } # browser push to the people who should see it
 end

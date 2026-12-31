@@ -1,6 +1,6 @@
 "use client";
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { QrCode, Check, X, Bell, ReceiptText, RefreshCw, Wifi, WifiOff, MapPin, Phone } from "lucide-react";
 import { errorMessage } from "@/lib/api";
 import { acceptQrOrder, handleRequest, rejectQrOrder } from "@/lib/till-extras";
@@ -13,12 +13,13 @@ import { toast } from "@/store/toast";
 import { PosShell } from "@/components/pos/shell";
 import { refreshLive, useLiveStore } from "@/components/pos/live";
 import { ReasonDialog } from "@/components/pos/dialogs";
+import { WebOrderScreen } from "@/components/pos/web-order-screen";
+import { webOrderHref } from "@/components/pos/web-order-alert";
+import { rejectReasons } from "@/components/orders/web-order-view";
 import { Badge, Button, EmptyState } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
-const REJECT_REASONS = ["Kitchen closed", "Item unavailable", "Table not seated", "Duplicate", "Suspicious order"];
-
-export default function QrOrdersPage() {
+function QrOrdersList() {
   const router = useRouter();
   const currency = useCatalogStore((s) => s.catalog?.business.currency);
   const { pending, requests, available, live, loading, lastAt } = useLiveStore();
@@ -30,9 +31,9 @@ export default function QrOrdersPage() {
     try {
       const order = await acceptQrOrder(o.id);
       await storeServerOrder(order);
-      toast.success(`${order.label} accepted`, o.table_code ? `Table ${o.table_code} · sent to the kitchen` : "Sent to the kitchen");
+      toast.success(`${order.label} approved`, o.table_code ? `Table ${o.table_code} · sent to the kitchen` : "Sent to the kitchen");
       refreshLive();
-    } catch (e) { toast.error("Could not accept", errorMessage(e)); refreshLive(); }
+    } catch (e) { toast.error("Could not approve", errorMessage(e)); refreshLive(); }
     finally { setBusy(null); }
   };
   const reject = async (reason: string) => {
@@ -73,7 +74,7 @@ export default function QrOrdersPage() {
           </div>
         ) : null}
         <div className="flex items-center gap-2 border-b bg-card p-2">
-          <div className="text-sm text-fg-secondary">{available ? `${pending.length} waiting for acceptance · refreshes every 10 s` : "This login cannot see QR orders."}</div>
+          <div className="text-sm text-fg-secondary">{available ? `${pending.length} waiting for approval · refreshes every 10 s` : "This login cannot see QR orders."}</div>
           <div className="flex-1" />
           <Button variant="secondary" size="lg" onClick={() => refreshLive()} loading={loading}><RefreshCw className="h-4 w-4" /> Refresh</Button>
         </div>
@@ -100,9 +101,9 @@ export default function QrOrdersPage() {
               <div className="mt-auto flex items-end justify-between gap-2 pt-2">
                 <span className="text-xl font-semibold tabular">{formatMoney(o.total_minor, currency)}</span>
                 <div className="flex gap-2">
-                  <Button variant="secondary" size="lg" onClick={() => router.push(`/pos?order=${o.id}`)}>View</Button>
+                  <Button variant="secondary" size="lg" onClick={() => router.push(webOrderHref(o.id))}>Open</Button>
                   <Button variant="destructive" size="lg" onClick={() => setRejecting(o)} disabled={busy === o.id}><X className="h-5 w-5" /> Reject</Button>
-                  <Button size="lg" onClick={() => accept(o)} loading={busy === o.id}><Check className="h-5 w-5" /> Accept</Button>
+                  <Button size="lg" onClick={() => accept(o)} loading={busy === o.id}><Check className="h-5 w-5" /> Approve</Button>
                 </div>
               </div>
             </div>
@@ -110,7 +111,18 @@ export default function QrOrdersPage() {
           {!pending.length ? <EmptyState icon={QrCode} title="No QR orders waiting" hint="Guests who order from a table card show here when the branch asks the cashier to accept first. Waiter calls and bill requests appear in the strip above." className="col-span-full m-4" /> : null}
         </div>
       </div>
-      <ReasonDialog open={!!rejecting} onClose={() => setRejecting(null)} onConfirm={reject} title={rejecting ? `Reject ${rejecting.table_code ? `table ${rejecting.table_code}` : rejecting.label}` : "Reject"} description="The guest sees the reason. Items already sent to the kitchen stay on the bill." confirmLabel="Reject order" loading={!!busy} presets={REJECT_REASONS} />
+      <ReasonDialog open={!!rejecting} onClose={() => setRejecting(null)} onConfirm={reject} title={rejecting ? `Reject ${rejecting.table_code ? `table ${rejecting.table_code}` : rejecting.label}` : "Reject"} description="The guest sees the reason. Items already sent to the kitchen stay on the bill." confirmLabel="Reject order" loading={!!busy} presets={rejectReasons(rejecting?.source ?? "qr")} />
     </PosShell>
   );
+}
+
+/** The queue, or with ?order= the page of that one order (the alert, a push and Open come here). */
+function QrOrders() {
+  const params = useSearchParams();
+  const id = params.get("order");
+  return id ? <WebOrderScreen key={id} id={id} back={params.get("back")} /> : <QrOrdersList />;
+}
+
+export default function QrOrdersPage() {
+  return <Suspense fallback={null}><QrOrders /></Suspense>;
 }

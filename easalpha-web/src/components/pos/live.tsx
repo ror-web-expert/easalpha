@@ -41,6 +41,7 @@ export function refreshLive(): Promise<void> {
 }
 
 function start(token: string) {
+  useLiveStore.getState().set({ available: true }); // a new person signed in: the last one's refusal is not theirs
   refreshLive();
   timer = setInterval(refreshLive, 10_000);
   sub = subscribe("OrdersChannel", token, (m) => {

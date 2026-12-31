@@ -9,7 +9,7 @@ module Api
       # read guests' phones and addresses in this queue and accepted or rejected their orders. The queue is the
       # till's: only a session that takes orders (waiters, cashiers, managers) opens it.
       before_action -> { require_permission!("orders.create") }
-      before_action :read_only_guard!, except: %i[index requests]
+      before_action :read_only_guard!, except: %i[index show requests]
 
       # GET /qr_orders?status=pending
       def index
@@ -24,9 +24,17 @@ module Api
         scope = status == "pending" ? scope.where(business_day: (today - 1)..) : scope.on_day(today) unless params[:all_days] == "true"
         rows, cursor = paginate(scope)
         render_page(rows, cursor) do |o|
-          OrderSerializers.summary(o).merge(qr_status: o.qr_status, guest_name: o.guest_name, address_text: o.address&.to_s.presence || o.delivery_address, guest_phone: o.guest_phone, notes: o.notes,
+          OrderSerializers.summary(o).merge(qr_status: o.qr_status, guest_name: o.guest_name, address_text: o.address&.to_s.presence || o.delivery_address, guest_phone: phone_of(o), notes: o.notes,
                                             waiting_items: Qr::Ordering.waiting_round(o, o.items).map { |i| { name: i.name_snapshot, quantity: i.quantity.to_s("F").sub(/\.0+\z/, "") } })
         end
+      end
+
+      # GET /qr_orders/:id: one guest's order on its own page, where it is approved or rejected (31 Dec 2026). It
+      # answers for an order already handled too, so a second till that opens it reads what became of it.
+      def show
+        order = find_order!(params[:id])
+        waiting = order.qr_status == "pending" ? Qr::Ordering.waiting_round(order) : []
+        render json: OrderSerializers.full(order).merge(qr_status: order.qr_status, guest_phone: phone_of(order), waiting_item_ids: waiting.map(&:id))
       end
 
       def accept
@@ -55,6 +63,11 @@ module Api
         r.update!(handled_at: Time.current, handled_by_membership_id: current_membership.id) if r.handled_at.nil?
         render json: { id: r.id, handled_at: r.handled_at }
       end
+
+      private
+
+      # An order that went onto the storefront's own customer record keeps the phone there, not on the order.
+      def phone_of(order) = order.guest_phone.presence || order.customer&.phone
     end
   end
 end

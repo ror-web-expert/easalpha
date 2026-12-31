@@ -16,8 +16,8 @@ RSpec.describe "Notification links", type: :request do
       [ "support_request", "/settings/support" ] => "/admin/support",
       [ "trial_reminder", "/settings/billing" ] => "/admin/settings/plan",
       [ "invoice_due", "/settings/billing" ] => "/admin/settings/plan",
-      [ "qr_order", "/orders/#{id}" ] => "/admin/orders/qr",
-      [ "online_order", "/orders/#{id}" ] => "/admin/orders/qr",
+      [ "qr_order", "/orders/#{id}" ] => "/admin/orders/qr?order=#{id}",
+      [ "online_order", "/orders/#{id}" ] => "/admin/orders/qr?order=#{id}",
       [ "table_request", "/tables/#{id}" ] => "/admin/orders/qr",
       [ "aggregator_order", "/orders/#{id}" ] => "/admin/orders?order=#{id}",
       [ "preorder_due", "/orders/#{id}" ] => "/admin/orders?order=#{id}",
@@ -43,6 +43,14 @@ RSpec.describe "Notification links", type: :request do
     within(biz) { Notification.create!(kind: "pending_customer", title: "No link") }
     get "/api/v1/notifications/feed", params: { tab: "unread", limit: 100 }, headers: headers
     expect(json[:data].find { |row| row[:title] == "No link" }[:link]).to be_nil
+  end
+
+  it "sends a till to the order's own page there, and the admin panel to its own" do
+    %w[admin pos].each { |app| api_post "/api/v1/push/subscriptions", { endpoint: "https://push.example/#{app}", keys: { p256dh: "p", auth: "a" }, app: app }, headers: headers }
+    allow(PushDeliveryJob).to receive(:perform_later)
+    within(biz) { Notification.create!(kind: "online_order", title: "Online order", link: "/orders/#{id}") }
+    expect(PushDeliveryJob).to have_received(:perform_later).with(anything, hash_including(url: "/pos/qr?order=#{id}")).once
+    expect(PushDeliveryJob).to have_received(:perform_later).with(anything, hash_including(url: "/admin/orders/qr?order=#{id}")).once
   end
 
   it "sends the same page with the browser push" do

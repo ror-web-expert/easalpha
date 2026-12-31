@@ -18,12 +18,15 @@ const listeners = new Set<OrderListener>();
 let sub: CableSubscription | null = null;
 let token: string | null = null;
 let audio: AudioContext | null = null;
+let lastTone = 0;
 
 /** A short two-note chime, distinct from the scanner's beep. Nothing happens where the page has no audio. */
 export function playNewOrderTone() {
   try {
     const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctx) return;
+    // The Orders panel and the web order alert both hear of the same order: one chime, not two.
+    if (!Ctx || Date.now() - lastTone < 3000) return;
+    lastTone = Date.now();
     audio ??= new Ctx();
     if (audio.state === "suspended") void audio.resume();
     const notes: [number, number, number][] = [[880, 0, 0.12], [1320, 0.13, 0.18]];

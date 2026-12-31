@@ -569,6 +569,13 @@ Temporary riders have a lifetime: one order, N orders, the rest of today or N ho
 
 ## 5. Online ordering and QR table ordering
 
+A new order raises an alert on every till screen (`web-order-alert.tsx`), which stays until someone opens or closes it.
+Open goes to that order's own page (`/pos/qr?order=<id>`, in the admin `/admin/orders/qr?order=<id>`): the customer, the
+address, every dish with its note and price, the whole bill, and Approve and Reject (with a reason the customer sees).
+After an answer the till offers the next waiting order, or goes back to the screen the cashier was on. An order another
+till has answered says so and has no buttons. The bell and the browser push open the same page. It reads
+`GET /qr_orders/:id`. The alert never opens the page by itself, so a sale is not interrupted.
+
 Both arrive in one place: the till's QR orders tab and Admin, Orders, Online & QR orders. That queue carries guests'
 phone numbers and addresses and is where an order is accepted or rejected, so it needs `orders.create` (waiters,
 cashiers, managers). A login that holds only `kitchen.view` does not open it and does not hear the till's live feed.
@@ -600,7 +607,7 @@ Set up in Settings, Website Config (theme, pages, availability, delivery, pricin
 3. The system checks: online ordering is open, not in maintenance, delivery is enabled, and the minimum order for
    delivery is met.
 4. The system creates an order with source `online`. It waits as pending.
-5. The cashier accepts or rejects it. On accept it goes to the kitchen like a till order.
+5. The cashier approves or rejects it on the order's own page. On approval it goes to the kitchen like a till order.
 6. The customer follows the order with a link that carries a token. Stages: waiting, accepted, preparing, ready, on
    the way, done, rejected, cancelled.
 

@@ -439,6 +439,7 @@ Rails.application.routes.draw do
       post "qr_orders/:id/reject", to: "qr_orders#reject"
       get "qr_orders/requests", to: "qr_orders#requests"
       post "qr_orders/requests/:id/handle", to: "qr_orders#handle_request"
+      get "qr_orders/:id", to: "qr_orders#show"
       get "kitchen/queue", to: "kitchen#queue"
       get "tables/:id/qr", to: "tables#qr_card"
       resources :report_schedules, only: %i[index create update destroy] do

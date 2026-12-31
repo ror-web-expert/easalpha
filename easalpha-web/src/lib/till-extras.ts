@@ -3,7 +3,7 @@
 import { api } from "@/lib/api";
 import { uuid } from "@/lib/utils";
 import type { BadgeVariant } from "@/components/ui";
-import type { Delivery, DeliveryStatus, Expense, ExpenseCategory, ID, Order, Page, QrOrder, Rider, TableRequest, ZoneQuote } from "@/lib/types";
+import type { Delivery, DeliveryStatus, Expense, ExpenseCategory, ID, Order, Page, QrOrder, Rider, TableRequest, WebOrder, ZoneQuote } from "@/lib/types";
 
 // ---- Types not yet in lib/types.ts ----
 export interface ChecklistRunItem { key: string; label: string; done: boolean; by_membership_id?: ID | null; at?: string | null }
@@ -45,6 +45,7 @@ export function deliveryStatusVariant(s: DeliveryStatus | string | null | undefi
 // ---- QR orders ----
 export const listPendingQrOrders = () => api<Page<QrOrder>>("/qr_orders", { auth: "pos", query: { status: "pending", limit: 100 } }).then((p) => p.data);
 export const listOpenRequests = () => api<{ data: TableRequest[] }>("/qr_orders/requests", { auth: "pos", query: { open: true } }).then((r) => r.data);
+export const getWebOrder = (id: ID) => api<WebOrder>(`/qr_orders/${id}`, { auth: "pos" });
 export const acceptQrOrder = (id: ID) => api<Order>(`/qr_orders/${id}/accept`, { method: "POST", auth: "pos" });
 export const rejectQrOrder = (id: ID, reason: string) => api<Order>(`/qr_orders/${id}/reject`, { method: "POST", auth: "pos", body: { reason } });
 export const handleRequest = (id: ID) => api<{ id: ID; handled_at: string }>(`/qr_orders/requests/${id}/handle`, { method: "POST", auth: "pos" });

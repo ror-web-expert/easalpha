@@ -11,6 +11,7 @@ import { loadCurrentShift, pruneOldOrders } from "@/lib/pos-actions";
 import { settingValue } from "@/lib/pricing";
 import { simpleOn, useRememberTillScreen } from "@/lib/till-entry";
 import { Loading } from "@/components/ui";
+import { WebOrderAlert } from "./web-order-alert";
 
 /** Client side of the till: service worker, route guards, sync, the inactivity lock and the touch-screen rules. */
 export function PosRoot({ children }: { children: React.ReactNode }) {
@@ -99,5 +100,5 @@ export function PosRoot({ children }: { children: React.ReactNode }) {
   // The root is exactly the visible screen (dvh leaves out the browser's address bar) and scrolls itself only when a
   // page is taller, such as the PIN pad on a short landscape tablet; the page behind never moves.
   if (!hydrated || (session && !catalogLoaded)) return <div className="till touch-ui h-dvh overflow-y-auto overscroll-none bg-page"><Loading /></div>;
-  return <div className="till touch-ui h-dvh overflow-y-auto overscroll-none bg-page text-fg">{children}</div>;
+  return <div className="till touch-ui h-dvh overflow-y-auto overscroll-none bg-page text-fg">{children}{signedIn && tillData ? <WebOrderAlert /> : null}</div>;
 }

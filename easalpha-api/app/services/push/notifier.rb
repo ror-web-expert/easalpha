@@ -22,6 +22,10 @@ module Push
       when :tills then PushSubscription.where(app: %w[pos kitchen]).or(PushSubscription.where(membership_id: manager_ids))
       else PushSubscription.where(membership_id: manager_ids)
       end
+      if n.till_path
+        deliver(subs.where(app: "pos"), title: n.title, body: n.body, url: n.till_path, kind: n.kind, tag: n.kind)
+        subs = subs.where.not(app: "pos")
+      end
       deliver(subs, title: n.title, body: n.body, url: n.admin_path || "/admin", kind: n.kind, tag: n.kind)
     end
 
