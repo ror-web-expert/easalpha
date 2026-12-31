@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canDeliver, checkoutProblems, count, deliveryLine, EMPTY_CUSTOMER, isFinalStage, lineKey, ratingBadge, stageLabel, subtotal, trackingSteps, validPhone,
-  type StorefrontCartLine,
-} from "./cart-helpers";
+  type StorefrontCartLine, freeDelivery } from "./cart-helpers";
 
 const line = (over: Partial<StorefrontCartLine> = {}): StorefrontCartLine => ({
   key: "p1", product_id: "p1", variant_id: null, name: "Chicken Karahi", variant_name: null, unit_minor: 120000, quantity: 1, ...over,
@@ -129,5 +128,14 @@ describe("ratingBadge", () => {
   it("hides when nobody has rated", () => {
     expect(ratingBadge({ average: null, rated: 0 })).toBeNull();
     expect(ratingBadge(undefined)).toBeNull();
+  });
+});
+
+describe("freeDelivery", () => {
+  it("says how far a delivery is from being free, and nothing for pickup or without the offer", () => {
+    expect(freeDelivery({ enabled: true, free_above_minor: 150000 }, "delivery", 50000)).toEqual({ left_minor: 100000, pct: 33 });
+    expect(freeDelivery({ enabled: true, free_above_minor: 150000 }, "delivery", 200000)).toEqual({ left_minor: 0, pct: 100 });
+    expect(freeDelivery({ enabled: true, free_above_minor: 150000 }, "takeaway", 50000)).toBeNull();
+    expect(freeDelivery({ enabled: true, free_above_minor: null }, "delivery", 50000)).toBeNull();
   });
 });

@@ -2,27 +2,24 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, KeyRound } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { ExternalLink, LogIn } from "lucide-react";
 import { useSuperApi, superKey } from "@/components/super/api";
+import { useOpenStore } from "@/components/super/open-store";
 import { ErrorNote } from "@/components/super/shell";
 import {
-  BUSINESS_STATUSES, BUSINESS_STATUS_HINTS, businessStatusVariant, composeSupportSession, supportRequestCategoryVariant,
-  supportSessionStatusVariant, type BusinessStatus, type MePayload, type SupportTokenResponse,
+  BUSINESS_STATUSES, BUSINESS_STATUS_HINTS, businessStatusVariant, supportRequestCategoryVariant,
+  supportSessionStatusVariant, type BusinessStatus,
 } from "@/components/super/super-helpers";
 import { useAction } from "@/components/admin/crud";
 import type { Page, SuperBusinessDetail, SuperSupportRequest } from "@/lib/types";
-import { api, errorMessage } from "@/lib/api";
-import { useAuthStore } from "@/store/auth";
-import { toast } from "@/store/toast";
-import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, Field, Input, KeyValue, Loading, Select, Textarea } from "@/components/ui";
+import { Badge, Button, Card, CardBody, CardHeader, CardTitle, Dialog, Field, Input, KeyValue, Loading, Select } from "@/components/ui";
 import { formatDate, formatDateTime } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 
 export default function SuperBusinessPage() {
   const { id } = useParams<{ id: string }>();
   const sapi = useSuperApi();
-  const qc = useQueryClient();
   const key = superKey("business", id);
   const detail = useQuery({ queryKey: key, queryFn: () => sapi<SuperBusinessDetail>(`/super/businesses/${id}`) });
   const openRequests = useQuery({ queryKey: superKey("support_requests", { business_id: id, status: "open" }), queryFn: () => sapi<Page<SuperSupportRequest>>("/super/support_requests", { query: { business_id: id, status: "open" } }) });
@@ -32,12 +29,9 @@ export default function SuperBusinessPage() {
   const [nextStatus, setNextStatus] = useState<BusinessStatus>("trial");
   const [typedSlug, setTypedSlug] = useState("");
   const [trialEnd, setTrialEnd] = useState<string | null>(null);
-  const [accessOpen, setAccessOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  const [opening, setOpening] = useState<string | null>(null);
+  const { openStore, opening } = useOpenStore();
 
   const patch = useAction<Record<string, unknown>>(["super"], (body) => sapi(`/super/businesses/${id}`, { method: "PATCH", body }), "Business updated");
-  const requestAccess = useAction<string>(["super"], (r) => sapi("/super/support_sessions", { method: "POST", body: { business_id: id, reason: r } }), "Access requested. The owner sees it in their admin panel.");
 
   const changeStatus = () => {
     patch.mutate({ status: nextStatus }, { onSuccess: () => { setStatusOpen(false); setTypedSlug(""); } });
@@ -46,25 +40,6 @@ export default function SuperBusinessPage() {
   const [planId, setPlanId] = useState<string | null>(null);
   const currentPlanId = (plans.data?.data ?? []).find((pl) => pl.code === detail.data?.plan?.code)?.id ?? null;
   const saveTrial = () => { if (trialEnd !== null) patch.mutate({ trial_ends_on: trialEnd || null }, { onSuccess: () => setTrialEnd(null) }); };
-
-  /** Approved session -> owner-level admin token -> GET /me -> a Session shaped like POST /auth/login -> /admin in a new tab. */
-  const openAsSupport = async (sessionId: string) => {
-    setOpening(sessionId);
-    // Open the tab synchronously so popup blockers allow it; point it at /admin once the session is stored.
-    const win = window.open("about:blank", "_blank");
-    try {
-      const tok = await sapi<SupportTokenResponse>(`/super/support_sessions/${sessionId}/token`, { method: "POST" });
-      const me = await api<MePayload>("/me", { auth: "none", headers: { Authorization: `Bearer ${tok.access_token}` } });
-      const session = composeSupportSession(tok, me);
-      useAuthStore.getState().setSession(session);
-      if (win) win.location.href = "/admin"; else window.open("/admin", "_blank");
-      toast.success("Opened the admin panel as support", `Access ends ${formatDateTime(tok.expires_at)}. Every action is logged for the owner.`);
-      qc.invalidateQueries({ queryKey: key });
-    } catch (e) {
-      win?.close();
-      toast.error("Could not open as support", errorMessage(e));
-    } finally { setOpening(null); }
-  };
 
   if (detail.isLoading) return <Loading />;
   if (detail.error || !b) return <ErrorNote error={detail.error ?? new Error("Business not found")} />;
@@ -84,6 +59,7 @@ export default function SuperBusinessPage() {
           </div>
           <p className="mt-0.5 text-sm text-fg-muted"><span className="font-mono">{b.slug}</span> · {b.country} · {b.currency} · {b.time_zone}{b.email ? ` · ${b.email}` : ""}{b.phone ? ` · ${b.phone}` : ""}</p>
         </div>
+        {b.status === "deleted" ? null : <Button loading={opening === b.id} onClick={() => void openStore(b)}><LogIn className="h-4 w-4" /> Open store</Button>}
         <a href={`/store/${b.slug}`} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-strong px-4 text-sm font-medium text-primary hover:bg-primary/8">Storefront <ExternalLink className="h-4 w-4" /></a>
       </div>
 
@@ -147,22 +123,21 @@ export default function SuperBusinessPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Support access</CardTitle>
-            <Button size="sm" variant="secondary" onClick={() => setAccessOpen(true)}><KeyRound className="h-4 w-4" /> Request access</Button>
+            <CardTitle>Store access</CardTitle>
+            <Link href={`/super/activity?business_id=${b.id}`} className="text-sm font-medium text-primary hover:underline">Activity</Link>
           </CardHeader>
           <CardBody className="space-y-4">
-            <p className="text-sm text-fg-secondary">Ask the owner for a one-hour login to their admin panel. They approve it in Settings → Support; every action is logged.</p>
-            {b.support_sessions.length === 0 ? <p className="text-sm text-fg-muted">No access sessions yet.</p> : (
+            <p className="text-sm text-fg-secondary">Open store signs you in to this store&apos;s admin for four hours. What you do there shows on the Activity page under Super admin, not in the store&apos;s own Audit Logs. Staff, devices, billing and sign-in details stay closed.</p>
+            {b.support_sessions.length === 0 ? <p className="text-sm text-fg-muted">Nobody has opened this store yet.</p> : (
               <ul className="divide-y rounded-xl border">
                 {b.support_sessions.map((s) => (
                   <li key={s.id} className="space-y-1.5 px-4 py-3 text-sm">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant={supportSessionStatusVariant(s.status, s.active)}>{s.status === "approved" && !s.active ? "Expired" : titleCase(s.status)}</Badge>
-                      <span className="text-xs text-fg-muted" title={formatDateTime(s.created_at)}>asked {formatDateTime(s.created_at)}</span>
+                      <span className="text-xs text-fg-muted" title={formatDateTime(s.created_at)}>{formatDateTime(s.created_at)}</span>
                       {s.expires_at ? <span className="text-xs text-fg-muted">· {s.active ? "ends" : "ended"} {formatDateTime(s.expires_at)}</span> : null}
                     </div>
                     <p className="text-fg-secondary">{s.reason}</p>
-                    {s.active ? <Button size="sm" loading={opening === s.id} onClick={() => openAsSupport(s.id)}>Open admin as support <ExternalLink className="h-4 w-4" /></Button> : null}
                   </li>
                 ))}
               </ul>
@@ -198,16 +173,6 @@ export default function SuperBusinessPage() {
             <Input value={typedSlug} onChange={(e) => setTypedSlug(e.target.value)} autoFocus className="font-mono" />
           </Field>
         ) : null}
-      </Dialog>
-
-      <Dialog open={accessOpen} onClose={() => setAccessOpen(false)} size="sm" title="Request support access" description="The owner sees this reason and approves or denies it from their admin panel. Approved access lasts one hour."
-        footer={<>
-          <Button variant="secondary" onClick={() => setAccessOpen(false)}>Cancel</Button>
-          <Button disabled={reason.trim().length < 5} loading={requestAccess.isPending} onClick={() => requestAccess.mutate(reason.trim(), { onSuccess: () => { setAccessOpen(false); setReason(""); } })}>Send request</Button>
-        </>}>
-        <Field label="Reason" hint="Say what you will look at, e.g. 'Checking why Z-report totals differ on 9 Oct'.">
-          <Textarea value={reason} onChange={(e) => setReason(e.target.value)} autoFocus rows={3} />
-        </Field>
       </Dialog>
     </>
   );

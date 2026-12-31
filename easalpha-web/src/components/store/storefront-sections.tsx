@@ -9,7 +9,8 @@ import { formatDate } from "@/lib/dates";
 import { cn, titleCase } from "@/lib/utils";
 import { averageRatingLabel, RATING_WORDS, ratingWord } from "@/components/admin/marketing-helpers";
 import { Dialog } from "@/components/ui";
-import { ratingBars, shade, type LegalDocument, type SocialNetwork, type SocialProfile } from "./storefront-helpers";
+import { footerBand, ratingBars, shade, themeBand, type LegalDocument, type SocialNetwork, type SocialProfile } from "./storefront-helpers";
+import { readableOn } from "@/components/admin/marketing-helpers";
 
 // The branded sections of the public storefront around the menu: brand mark and backdrop, section headings, the offers
 // slider, About, Reviews (with the Leave a review form), Visit us, the app banner and the footer. storefront.tsx lays
@@ -35,7 +36,7 @@ export function BrandMark({ logo, name, theme, onTheme, alt = "", className }: {
 export function BrandBackdrop({ theme, className }: { theme: string; className?: string }) {
   const circle = (style: React.CSSProperties) => <span className="absolute aspect-square rounded-full" style={style} />;
   return (
-    <div aria-hidden className={cn("absolute inset-0 overflow-hidden", className)} style={{ background: `linear-gradient(120deg, ${shade(theme, 0.14)} 0%, ${theme} 45%, ${shade(theme, -0.32)} 100%)` }}>
+    <div aria-hidden className={cn("absolute inset-0 overflow-hidden", className)} style={{ background: readableOn(theme) === "#ffffff" ? themeBand(theme) : `linear-gradient(120deg, ${shade(theme, 0.14)} 0%, ${theme} 45%, ${shade(theme, -0.32)} 100%)` }}>
       {circle({ width: "34%", right: "-7%", top: "-38%", backgroundColor: "rgb(255 255 255 / 0.12)" })}
       {circle({ width: "22%", right: "20%", bottom: "-42%", backgroundColor: "rgb(0 0 0 / 0.10)" })}
       {circle({ width: "18%", left: "-5%", bottom: "-30%", backgroundColor: "rgb(255 255 255 / 0.08)" })}
@@ -340,9 +341,8 @@ export interface FooterProps {
 export function SiteFooter({ name, description, logo, theme, onTheme, roomForBar, links, extraLinks, address, hours, phone, email, socials, footerText, documents }: FooterProps) {
   const [doc, setDoc] = useState<LegalDocument | null>(null);
   const year = new Date().getFullYear();
-  const background = onTheme === "#ffffff" ? shade(theme, -0.62) : "#15171c"; // a darkened light colour turns muddy
   return (
-    <footer className="text-white" style={{ backgroundColor: background }}>
+    <footer className="text-white" style={{ backgroundImage: footerBand(theme) }}>
       <div className="mx-auto grid max-w-6xl grid-cols-2 gap-x-6 gap-y-10 px-4 py-12 sm:px-6 sm:py-16 md:grid-cols-[1.5fr_1fr_1fr]">
         <div className="col-span-2 md:col-span-1">
           <div className="flex items-center gap-3">
@@ -379,7 +379,7 @@ export function SiteFooter({ name, description, logo, theme, onTheme, roomForBar
       <div className="border-t border-white/10">
         <div className={cn("mx-auto flex max-w-6xl flex-col gap-3 px-4 py-5 text-xs text-white/60 sm:flex-row sm:items-center sm:justify-between sm:px-6", roomForBar ? "pb-28 sm:pb-32" : "")}>
           <p>&copy; {year} {name}. All rights reserved.</p>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:pr-36">
             {documents.map((d) => <button key={d.key} type="button" onClick={() => setDoc(d)} className="transition hover:text-white">{d.label}</button>)}
             <a href="https://easalpha.com" target="_blank" rel="noreferrer" className="transition hover:text-white">Powered by <span className="font-semibold">EasAlpha</span></a>
           </div>

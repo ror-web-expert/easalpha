@@ -24,9 +24,26 @@ module Api
 
         def update
           b = Business.find(params[:id])
-          b.update!(params.permit(:status, :trial_ends_on, :plan_id))
-          AuditLog.record(action: "settings_change", record: b, after: params.permit(:status, :trial_ends_on, :plan_id).to_h, business: b)
+          changes = params.permit(:status, :trial_ends_on, :plan_id).to_h
+          before = b.attributes.slice(*changes.keys)
+          b.update!(changes)
+          AuditLog.record_super(@super_admin, action: "settings_change", record: b, before: before, after: changes, business: b)
           render json: Serializers.business(b)
+        end
+
+        # POST /super/businesses/:id/open  -> an admin token for the store at once, with no request to its owner (the
+        # owner of EasAlpha's decision, 31 Dec 2026). It is a support session like an approved one: marked as support,
+        # so sign-in details, staff, devices and billing stay closed to it, and logged as the super admin.
+        def open
+          b = Business.find(params[:id])
+          raise Api::Errors::Unprocessable.new("business.deleted", "This business was deleted") if b.status == "deleted"
+          Tenancy::Context.with(b) do
+            owner = Membership.active.joins(:role).where(roles: { system_key: "owner" }).includes(:user).first
+            raise Api::Errors::Unprocessable.new("business.no_owner", "This store has no active owner account to open it with") unless owner
+            s = SupportSession.create!(business: b, super_admin_id: @super_admin.id, reason: SupportSession::DIRECT_REASON, status: "approved", approved_at: Time.current, expires_at: SupportSession::DIRECT_TTL.from_now)
+            AuditLog.record_super(@super_admin, action: "store_open", record: s, after: { opened_by: @super_admin.email, until: s.expires_at.iso8601 }, business: b)
+            render json: { access_token: Auth::TokenService.support_token(support_session: s, membership: owner), expires_at: s.expires_at, business: Serializers.business(b), support: support_info(s) }
+          end
         end
 
         def plans

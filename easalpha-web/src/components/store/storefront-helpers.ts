@@ -1,5 +1,6 @@
 import type { StorefrontProduct } from "@/lib/types";
 import { priceFor, type StorefrontOrderType } from "./cart-helpers";
+import { readableOn } from "@/components/admin/marketing-helpers";
 
 // Pure helpers for the branded storefront page (storefront.tsx and storefront-sections.tsx). No React; unit-tested in
 // storefront-helpers.test.ts. Website Config sections arrive as loose key/value hashes, so every reader here tolerates
@@ -140,6 +141,38 @@ export function footerLinks(links: unknown): { label: string; url: string }[] {
     .map((l) => ({ ...l, url: /^www\./i.test(l.url) ? `https://${l.url}` : l.url }))
     .filter((l) => /^(https?:\/\/|mailto:|tel:|\/|#)/i.test(l.url))
     .map((l) => ({ label: l.label || l.url, url: l.url }));
+}
+
+/** "06:01 to 02:01" as a guest reads it: "6:01 am to 2:01 am". Anything else comes back as given. */
+export function readableHours(hours: string): string {
+  return hours.replace(/\b([01]?\d|2[0-3]):([0-5]\d)\b(?!\s*[ap]m)/gi, (_, h: string, m: string) => `${Number(h) % 12 || 12}:${m} ${Number(h) < 12 ? "am" : "pm"}`);
+}
+
+/** The site colour a new business starts with (WebsiteConfig): a site still on it wears the EasAlpha scheme. */
+const DEFAULT_COLOR = "#10294d";
+/** The teal of the scheme of 24 Dec 2026 (--band in globals.css), 5.5:1 with white text. */
+const SCHEME_TEAL = "#0f766e";
+
+/** The colour of the site's buttons and accents: the restaurant's own, or teal while it has not chosen one. */
+export function storeAccent(color: unknown): string {
+  const own = normalizeHex(color);
+  return !own || own === DEFAULT_COLOR ? SCHEME_TEAL : own;
+}
+
+/** The band behind the header and the cart's title: navy to teal, or the restaurant's colour, dark enough for white text. A light colour gets charcoal: darkened, it turns muddy. */
+export function themeBand(accent: string): string {
+  if (accent === SCHEME_TEAL) return "linear-gradient(135deg, #0b1f3a, #0f766e)";
+  if (readableOn(accent) !== "#ffffff") return "linear-gradient(135deg, #15171c, #33363f)";
+  let base = accent;
+  for (let k = 0; k < 8 && themeInk(base) !== base.toLowerCase(); k++) base = shade(base, -0.12);
+  return `linear-gradient(135deg, ${shade(base, -0.5)}, ${base})`;
+}
+
+/** The footer's band: the same colours, darker, so its small grey-white text reads. */
+export function footerBand(accent: string): string {
+  if (accent === SCHEME_TEAL) return "linear-gradient(135deg, #0b1f3a, #0a3a42)";
+  if (readableOn(accent) !== "#ffffff") return "linear-gradient(135deg, #15171c, #22252c)";
+  return `linear-gradient(135deg, ${shade(accent, -0.75)}, ${shade(accent, -0.55)})`;
 }
 
 /** Digits for a wa.me link, or null when there is no number. */

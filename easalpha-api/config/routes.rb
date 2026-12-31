@@ -193,6 +193,7 @@ Rails.application.routes.draw do
       patch "website_config", to: "website_config#update"
       get "public/storefront/:slug", to: "storefront#show"
       post "public/storefront/:slug/reviews", to: "storefront#create_review"
+      post "public/storefront/:slug/quote", to: "storefront#quote"
       post "public/storefront/:slug/orders", to: "storefront#create_order"
       get "public/storefront/:slug/orders/:id", to: "storefront#order"
       get "customer_payments", to: "customer_payments#all"
@@ -636,7 +637,11 @@ Rails.application.routes.draw do
         get "me", to: "sessions#me"
         get "stats", to: "businesses#stats"
         get "plans", to: "businesses#plans"
-        resources :businesses, only: %i[index show update]
+        resources :businesses, only: %i[index show update] do
+          post :open, on: :member
+        end
+        get "activity", to: "activity#index"
+        get "activity/options", to: "activity#options"
         get "support_sessions", to: "support_sessions#index"
         get "support_requests", to: "support_requests#index"
         post "support_requests/:id/reply", to: "support_requests#reply"

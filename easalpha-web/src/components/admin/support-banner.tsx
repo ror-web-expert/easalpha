@@ -11,7 +11,7 @@ export function supportBannerText(s: SupportInfo, businessName: string, now: num
   const ends = s.expires_at ? Date.parse(s.expires_at) : NaN;
   const left = Number.isFinite(ends) ? Math.max(0, Math.ceil((ends - now) / 60000)) : null;
   const until = left === null ? "" : left === 0 ? " Access has ended." : ` Access ends at ${format(ends, "HH:mm")} (${left} min left).`;
-  return `You are in ${businessName} as ${who}.${until} Everything you do is logged for the owner; sign-in details, staff, devices and billing cannot be changed.`;
+  return `You are in ${businessName} as ${who}.${until} Everything you do is kept in the super admin activity log; sign-in details, staff, devices and billing cannot be changed.`;
 }
 
 export function SupportBanner() {

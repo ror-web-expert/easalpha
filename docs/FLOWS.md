@@ -594,12 +594,23 @@ Set up in Settings, Website Config (theme, pages, availability, delivery, pricin
    the branch that takes online orders. That is the price the order is charged, and the cart, the total and the
    delivery minimum use it too.
 2. The customer picks delivery or pickup and gives a name, a mobile number and, for delivery, an address.
+   The cart shows the whole bill before the order is placed: subtotal, discount, delivery charge, tax and total. The
+   server works it out (`POST public/storefront/:slug/quote`) by building the order with the same code and rolling it
+   back, so it equals the bill of the order. The address typed so far picks the delivery zone.
 3. The system checks: online ordering is open, not in maintenance, delivery is enabled, and the minimum order for
    delivery is met.
 4. The system creates an order with source `online`. It waits as pending.
 5. The cashier accepts or rejects it. On accept it goes to the kitchen like a till order.
 6. The customer follows the order with a link that carries a token. Stages: waiting, accepted, preparing, ready, on
    the way, done, rejected, cancelled.
+
+A dish or size with no price (Rs 0) is shown with "Ask the restaurant" and no Add button, and the server refuses it
+(`product.no_price`). The till still sells it. A cart line the menu no longer has must be removed before ordering. An
+order sent again after a lost answer is one order: its submit key is kept with the cart until the order changes.
+
+On a screen of 1024 px or wider the cart stands beside the menu. The site's buttons take the theme colour of Website
+Config, and its header, cart title and footer a band of it (charcoal for a light colour). A site still on the default
+colour (`#10294D`) wears the EasAlpha navy-to-teal scheme with teal buttons (`storeAccent`).
 
 The storefront has no OTP step, so a phone number is a claim. An online order attaches only to a customer record the
 storefront itself created. It never attaches to a till customer's history or khata. Online orders earn no regular
@@ -1217,7 +1228,17 @@ that the PIN's holder has the permission. Both names are saved on the record and
 The sidebar shows a page only to a session that holds one of its codes (`easalpha-web/src/components/admin/nav.ts`). A
 page opened by URL without access shows a "no access" state. Staff lists and settings forms show read-only instead.
 
-Settings, Audit Logs lists every create, update and delete with the user, time, before and after.
+Settings, Audit Logs lists every create, update and delete made by the store's own people, with the user, time, before
+and after. It shows that store only, and leaves out what an EasAlpha super admin did there (`AuditLog.for_store`).
+
+The owner panel's Activity page (`/super/activity`) shows the last 30 days of every store, with filters for the store,
+action, dates and a search. Its Super admin tab shows what the super admins did: signing in, opening a store, changes
+inside a store, status, trial and plan changes, payments confirmed and support replies. The rows are kept after 30
+days; the page stops showing them.
+
+A super admin opens any store with Open store (`POST /super/businesses/:id/open`), with no request to its owner, for
+four hours. The login works through the owner's membership and is marked as support, so staff, devices, billing and
+sign-in details stay closed to it. Help & Support tells the store that the EasAlpha team can open it.
 
 Staff, Commissions: rules that pay a commission per order taker or waiter. An order-taker commission credits the
 waiter picked on the order, else whoever punched it.
@@ -1513,8 +1534,7 @@ Notes:
 - Items of a module that is switched off are hidden: the khata pages under Customers, the whole Payroll group, the
   whole Canteen group.
 - Help & Support is a help button on every admin page and the page `/admin/support`. It is not a sidebar group. Any
-  staff member can write to EasAlpha. Managers approve support
-  logins.
+  staff member can write to EasAlpha.
 - Old admin addresses redirect to the current ones.
 
 ### 12.2 Standard page layout

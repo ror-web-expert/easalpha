@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { footerLinks, fromPrice, legalDocuments, mapEmbed, mapLink, matchesMenu, normalizeHex, ratingBars, shade, sliderImages, socialProfiles, themeInk, whatsappHref } from "./storefront-helpers";
+import { footerLinks, fromPrice, legalDocuments, mapEmbed, mapLink, matchesMenu, normalizeHex, ratingBars, shade, sliderImages, socialProfiles, themeInk, whatsappHref, footerBand, readableHours, storeAccent, themeBand } from "./storefront-helpers";
 
 describe("colours", () => {
   it("normalises hex colours and rejects anything else", () => {
@@ -120,5 +120,27 @@ describe("content lists", () => {
     expect(whatsappHref("+92 343 7172731")).toBe("https://wa.me/923437172731");
     expect(whatsappHref("+923437172731", "Salam! I would like to order.")).toBe("https://wa.me/923437172731?text=Salam!%20I%20would%20like%20to%20order.");
     expect(whatsappHref("")).toBeNull();
+  });
+});
+
+describe("the site's colours", () => {
+  it("wears the navy-to-teal scheme until the restaurant picks its own colour", () => {
+    expect(storeAccent("#10294D")).toBe("#0f766e");
+    expect(storeAccent(null)).toBe("#0f766e");
+    expect(storeAccent("#C62828")).toBe("#c62828");
+    expect(themeBand("#0f766e")).toContain("#0b1f3a, #0f766e");
+    expect(themeBand("#c62828")).toContain("#c62828)");
+  });
+  it("keeps white text readable on a light colour", () => {
+    expect(themeBand("#facc15")).toContain("#15171c");
+    expect(footerBand("#facc15")).toContain("#15171c");
+  });
+});
+
+describe("readableHours", () => {
+  it("writes 24-hour times as a guest reads them, and leaves the rest alone", () => {
+    expect(readableHours("06:01 to 02:01")).toBe("6:01 am to 2:01 am");
+    expect(readableHours("12:00 to 23:30")).toBe("12:00 pm to 11:30 pm");
+    expect(readableHours("9:00 am to 11 pm")).toBe("9:00 am to 11 pm");
   });
 });

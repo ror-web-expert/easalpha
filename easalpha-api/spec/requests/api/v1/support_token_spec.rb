@@ -97,24 +97,24 @@ RSpec.describe "Support access tokens", type: :request do
     expect(response).to have_http_status(:created)
     row = AuditLog.where(business_id: biz.id, table_name: "customers").order(:occurred_at).last
     expect(row).to have_attributes(user_id: nil, super_admin_id: admin.id)
+    # The store's own log leaves it out; the owner panel's Activity page names the super admin (31 Dec 2026).
     get "/api/v1/audit_logs?table_name=customers", headers: auth_headers(owner)
-    expect(json[:data].first).to include(user_name: "EasAlpha support (Hina from EasAlpha)", super_admin_id: admin.id)
+    expect(json[:data].map { |r| r[:super_admin_id] }.uniq).to eq([ nil ])
+    expect(response.body).not_to include("Added by support")
     api_post "/api/v1/customers", { name: "Added by the owner", phone: "+923451112256" }, headers: auth_headers(owner)
     expect(AuditLog.where(business_id: biz.id, table_name: "customers").order(:occurred_at).last).to have_attributes(user_id: owner.user_id, super_admin_id: nil)
   end
 
-  # L2, 7 Nov 2026: the insights grouped by user alone, so support's rows (no user) were counted as "System".
-  it "names the support person in the audit insights, apart from what nobody signed in did" do
+  # The insights leave support's rows out like the list does, and do not count them as "System" (L2, 7 Nov 2026).
+  it "leaves support out of the store's audit insights, and does not count it as nobody" do
     2.times { |i| api_post "/api/v1/customers", { name: "Added by support #{i}", phone: "+92345111226#{i}" }, headers: support }
     expect(response).to have_http_status(:created)
     within(biz) { AuditLog.record(action: "export", table_name: "orders", business: biz, actor: { user_id: nil, super_admin_id: nil }) } # a job's row
     get "/api/v1/audit_logs/insights?table_name=customers", headers: auth_headers(owner)
-    expect(json[:by_actor].first).to eq(user_id: nil, super_admin_id: admin.id, name: "EasAlpha support (Hina from EasAlpha)", count: 2)
-    expect(json[:by_actor].pluck(:name)).not_to include("System")
+    expect(json[:by_actor].pluck(:user_id)).to eq([ owner.user_id ]) # the customer sign-up made
     get "/api/v1/audit_logs/insights", headers: auth_headers(owner)
     actors = json[:by_actor].index_by { |a| a[:name] }
-    expect(actors["EasAlpha support (Hina from EasAlpha)"]).to include(super_admin_id: admin.id)
-    expect(actors["System"]).to include(user_id: nil, super_admin_id: nil)
     expect(actors["System"][:count]).to eq(AuditLog.where(business_id: biz.id, user_id: nil, super_admin_id: nil).count)
+    expect(json[:total]).to eq(AuditLog.where(business_id: biz.id, super_admin_id: nil).count)
   end
 end

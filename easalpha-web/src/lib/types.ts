@@ -126,6 +126,10 @@ export interface AuditLog {
   user_name?: string | null; approved_by_name?: string | null;
 }
 
+/** GET /super/activity: a store's row, or a super admin's own (then user_name is the super admin). */
+export interface SuperActivityRow extends AuditLog { business: { id: ID; name: string } | null }
+export interface SuperActivityOptions { businesses: { id: ID; name: string }[]; actions: string[]; action_labels: Record<string, string>; days: number }
+
 export interface AuditEntities { data: string[]; actions: string[]; action_labels?: Record<string, string>; /** "Order items" for order_items (S13) */ entity_labels?: Record<string, string> }
 export interface AuditInsights {
   total: number; by_action: Record<string, number>; by_entity: Record<string, number>;
@@ -1411,6 +1415,12 @@ export interface StorefrontOrder {
   /** line_subtotal_minor: unit price times quantity, what a bill line shows (absent before 17 Oct 2026). */
   items: { name: string; quantity: string; line_subtotal_minor?: number; line_total_minor: number }[];
   subtotal_minor: number; discount_minor?: number; service_charge_minor?: number; delivery_charge_minor: number; tax_minor: number; tax_inclusive_minor?: number; rounding_minor?: number; total_minor: number; currency: string;
+}
+
+/** POST /public/storefront/:slug/quote: the bill a cart will have, worked out by the server before it is ordered. */
+export interface StorefrontQuote {
+  subtotal_minor: number; discount_minor: number; service_charge_minor: number; delivery_charge_minor: number; tax_minor: number; tax_inclusive_minor: number;
+  rounding_minor: number; total_minor: number; currency: string; min_order_minor: number;
 }
 
 // ---- POS discounts and reviews (SPEC "Three discount mechanisms", reviews "from the tablet") ----

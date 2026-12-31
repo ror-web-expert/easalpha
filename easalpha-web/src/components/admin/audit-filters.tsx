@@ -44,6 +44,12 @@ export function auditNotes(a: Pick<AuditLog, "before" | "after">): string {
   const before = a.before ?? {};
   const reason = ["reason", "note", "notes"].map((k) => after[k]).find((v) => typeof v === "string" && v.trim() !== "");
   if (reason) return String(reason);
+  // A record added or deleted whole reads as its name ("Zinger Burger"), not as a list of its fields (31 Dec 2026).
+  if (!a.before !== !a.after) {
+    const row = a.after ?? before;
+    const name = ["name", "title", "name_snapshot", "guest_name", "label", "code", "opened_by", "email"].map((k) => row[k]).find((v) => typeof v === "string" && v.trim() !== "");
+    if (name) return String(name);
+  }
   const changed = Object.keys({ ...before, ...after }).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
   if (!changed.length) return "-";
   const shown = changed.slice(0, 4).map((k) => k.replace(/_/g, " "));

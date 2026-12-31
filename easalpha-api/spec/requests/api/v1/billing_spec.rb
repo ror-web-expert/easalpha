@@ -130,7 +130,10 @@ RSpec.describe "Billing, onboarding, support, alerts", type: :request do
     expect(response).to have_http_status(:ok)
     get "/api/v1/me", headers: { "Authorization" => "Bearer #{json[:access_token]}" }
     expect(json[:business][:id]).to eq(biz.id)
-    get "/api/v1/audit_logs?action_name=login", headers: headers
+    # In the owner panel's Activity, not in the store's own Audit Logs (31 Dec 2026).
+    get "/api/v1/audit_logs?action_name=store_open", headers: headers
+    expect(json[:data]).to eq([])
+    get "/api/v1/super/activity?by=super&action_name=store_open&business_id=#{biz.id}", headers: super_headers
     expect(json[:data].first[:after][:support_login]).to eq(admin.email)
   end
 

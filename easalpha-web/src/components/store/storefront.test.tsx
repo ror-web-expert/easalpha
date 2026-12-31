@@ -84,8 +84,9 @@ describe("StorefrontView ordering", () => {
     expect(JSON.parse(localStorage.getItem("easalpha.store.cart")!).state.lines).toHaveLength(2);
   });
 
-  it("opens the cart sheet, blocks Place order until the form is valid, then shows tracking on success", async () => {
+  it("opens the cart sheet, says what is missing, then shows tracking on success", async () => {
     apiMock.mockImplementation((path: string, opts: { method?: string }) => {
+      if (path.endsWith("/quote")) return Promise.reject(new Error("no bill"));
       if (opts?.method === "POST") return Promise.resolve(order({ stage: "waiting" }));
       if (path.includes("/orders/o1")) return Promise.resolve(order({ stage: "preparing" }));
       return Promise.reject(new Error(`unexpected ${path}`));
@@ -96,24 +97,66 @@ describe("StorefrontView ordering", () => {
     fireEvent.click(screen.getByRole("button", { name: "View cart" }));
     const dialog = screen.getByRole("dialog");
     const place = within(dialog).getByRole("button", { name: /Place order/ });
-    expect(place).toBeDisabled();
+    const placed = () => apiMock.mock.calls.filter((c) => c[0].endsWith("/orders"));
+    fireEvent.click(place);
+    expect(within(dialog).getByText("Enter your name")).toBeInTheDocument();
+    expect(within(dialog).getByText("Enter the address to deliver to")).toBeInTheDocument();
+    expect(within(dialog).getByPlaceholderText("Full name")).toHaveFocus();
     expect(within(dialog).getByText(/Delivery in about 45 minutes · minimum order Rs 500/)).toBeInTheDocument();
     fireEvent.change(within(dialog).getByPlaceholderText("Full name"), { target: { value: "Ali" } });
     fireEvent.change(within(dialog).getByPlaceholderText("+92 3xx xxxxxxx"), { target: { value: "0300 1234567" } });
-    expect(place).toBeDisabled(); // address still missing for delivery
+    fireEvent.click(place);
+    expect(placed()).toHaveLength(0); // address still missing for delivery
     fireEvent.change(within(dialog).getByPlaceholderText("House, street, landmark"), { target: { value: "12 Main St" } });
-    expect(place).toBeEnabled();
     fireEvent.click(place);
     await waitFor(() => expect(apiMock).toHaveBeenCalledWith("/public/storefront/demo-cafe/orders", expect.objectContaining({ method: "POST", auth: "none" })));
-    const body = apiMock.mock.calls[0][1].body;
+    const body = placed()[0][1].body;
     expect(body.lines).toEqual([{ product_id: "p1", variant_id: undefined, quantity: 1 }]);
     expect(body.customer).toMatchObject({ name: "Ali", phone: "0300 1234567", address: "12 Main St" });
-    await waitFor(() => expect(screen.getByText("Preparing your order")).toBeInTheDocument());
+    expect(await within(screen.getByRole("dialog")).findByText("Preparing your order")).toBeInTheDocument();
     expect(useStorefrontCart.getState().lines).toEqual([]);
     expect(useStorefrontCart.getState().lastOrder).toEqual({ id: "o1", guest_token: "tok" });
     expect(screen.getByText("Order #1042")).toBeInTheDocument();
     expect(screen.getByText("Rs 1,350")).toBeInTheDocument();
     expect(screen.getByText(/Estimated delivery in about 45 minutes/)).toBeInTheDocument();
+  });
+
+  it("sends the same key when an order is placed again after the cart was closed, and a new one when it changed", async () => {
+    apiMock.mockRejectedValue(new Error("lost"));
+    const keys = () => apiMock.mock.calls.filter((c) => c[0].endsWith("/orders")).map((c) => c[1].body.client_id);
+    renderStore();
+    await waitFor(() => expect(useStorefrontCart.getState().hydrated).toBe(true));
+    act(() => useStorefrontCart.getState().setCustomer({ name: "Ali", phone: "03001234567", address: "12 Main St" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Chicken Karahi" }));
+    const send = async (n: number) => {
+      fireEvent.click(screen.getByRole("button", { name: "View cart" }));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /Place order/ }));
+      await waitFor(() => expect(keys()).toHaveLength(n));
+      await within(screen.getByRole("dialog")).findByRole("alert");
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Add more" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    await send(1); await send(2);
+    act(() => useStorefrontCart.getState().increment(useStorefrontCart.getState().lines[0].key));
+    await send(3);
+    expect(keys()[1]).toBe(keys()[0]);
+    expect(keys()[2]).not.toBe(keys()[0]);
+  });
+
+  it("offers no Add on a dish without a price, and asks to remove a cart line the menu no longer has", async () => {
+    const data = storefront();
+    data.products[0].price_minor = 0;
+    renderStore(data);
+    await waitFor(() => expect(useStorefrontCart.getState().hydrated).toBe(true));
+    expect(screen.queryByRole("button", { name: "Add Chicken Karahi" })).toBeNull();
+    expect(screen.getByText("Ask the restaurant")).toBeInTheDocument();
+    act(() => useStorefrontCart.getState().add({ product_id: "gone", variant_id: null, name: "Old Dish", variant_name: null, unit_minor: 10000 }));
+    fireEvent.click(screen.getByRole("button", { name: "View cart" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Not available now")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: /Place order/ })).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Remove" }));
+    expect(within(dialog).getByText("Your cart is empty")).toBeInTheDocument();
   });
 
   it("refuses a delivery below the minimum with a friendly line", async () => {

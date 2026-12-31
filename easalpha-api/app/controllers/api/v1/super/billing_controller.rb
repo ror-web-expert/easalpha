@@ -16,7 +16,7 @@ module Api
           inv = Invoice.unscoped.find(params[:id])
           Tenancy::Context.with(inv.business) do
             Billing::Issuer.confirm!(Invoice.find(inv.id), by_super_admin: @super_admin)
-            AuditLog.record(action: "update", record: inv, after: { confirmed_by: @super_admin.email }, business: inv.business)
+            AuditLog.record_super(@super_admin, action: "update", record: inv, after: { confirmed_by: @super_admin.email }, business: inv.business)
           end
           render json: { id: inv.id, status: "paid", business_status: inv.business.reload.status }
         end

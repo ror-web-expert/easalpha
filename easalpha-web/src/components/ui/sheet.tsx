@@ -15,11 +15,13 @@ interface SheetProps {
   footer?: React.ReactNode;
   side?: "right" | "bottom";
   className?: string;
+  /** CSS variables for the panel: the storefront puts the restaurant's colour in --band and --cta. */
+  style?: React.CSSProperties;
   /** The icon in the navy band's chip. */
   icon?: React.ReactNode;
 }
 
-export function Sheet({ open, onClose, title, description, children, footer, side = "right", className, icon }: SheetProps) {
+export function Sheet({ open, onClose, title, description, children, footer, side = "right", className, style, icon }: SheetProps) {
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -37,6 +39,7 @@ export function Sheet({ open, onClose, title, description, children, footer, sid
         aria-modal="true"
         aria-labelledby={title ? titleId : undefined}
         aria-describedby={description ? descriptionId : undefined}
+        style={style}
         className={cn(
           "animate-in absolute flex flex-col overflow-hidden bg-page shadow-[var(--shadow-pop)] outline-none",
           side === "right" ? "right-0 top-0 h-full w-full max-w-xl sm:rounded-l-2xl" : "bottom-0 left-0 right-0 max-h-[90vh] rounded-t-[28px]",

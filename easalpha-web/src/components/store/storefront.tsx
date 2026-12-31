@@ -11,8 +11,8 @@ import { readableOn } from "@/components/admin/marketing-helpers";
 import { useStorefrontCart } from "@/store/storefront-cart";
 import { count, deliveryEnabled, deliveryMinimum, lineKey, priceFor, pricedOrderType, ratingBadge, type DeliverySettings, type StorefrontOrderType } from "./cart-helpers";
 import { DishImage } from "./dish-placeholder";
-import { CartBar, CartSheet, QtyStepper, type CartSheetView } from "./cart-sheet";
-import { footerLinks, fromPrice, legalDocuments, mapEmbed, mapLink, matchesMenu, normalizeHex, sliderImages, socialProfiles, themeInk, whatsappHref } from "./storefront-helpers";
+import { CartBar, CartPanel, CartSheet, OrderTypeSwitch, QtyStepper, type CartSheetView } from "./cart-sheet";
+import { footerLinks, fromPrice, legalDocuments, mapEmbed, mapLink, matchesMenu, readableHours, sliderImages, storeAccent, themeBand, socialProfiles, themeInk, whatsappHref } from "./storefront-helpers";
 import { AboutSection, AppBanner, BrandBackdrop, BrandMark, PromoSlider, ReviewsSection, SectionHeading, SiteFooter, VisitSection } from "./storefront-sections";
 
 // Public storefront: the restaurant's own branded site, driven by Website Config. A sticky top bar (logo, page links,
@@ -76,10 +76,24 @@ function useStorefrontDocument() {
   }, []);
 }
 
+/** A screen wide enough for the cart to stand beside the menu. False until mounted, and where it cannot be asked. */
+function useWide(): boolean {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const q = window.matchMedia("(min-width: 1024px)");
+    const read = () => setWide(q.matches);
+    read();
+    q.addEventListener?.("change", read);
+    return () => q.removeEventListener?.("change", read);
+  }, []);
+  return wide;
+}
+
 export function StorefrontView({ slug, data }: { slug: string; data: Storefront }) {
   const cfg = data.config;
   const identity = cfg.identity ?? {};
-  const theme = normalizeHex(identity.theme_color) ?? "#10294d";
+  const theme = storeAccent(identity.theme_color);
   const onTheme = readableOn(theme);
   const ink = themeInk(theme);
   const pages = cfg.pages ?? {};
@@ -104,7 +118,7 @@ export function StorefrontView({ slug, data }: { slug: string; data: Storefront 
   const socials = useMemo(() => socialProfiles(cfg.social, cfg.instagram?.handle), [cfg.social, cfg.instagram]);
   const slides = useMemo(() => sliderImages(cfg.menu_slider?.items), [cfg.menu_slider]);
   const address = str(location.address) || data.branch?.address || "";
-  const hours = data.branch?.hours ?? "";
+  const hours = readableHours(data.branch?.hours ?? "");
   const phone = str(contact.phone) || data.business.phone || "";
   const email = str(contact.email);
   const waNumber = str(wa.number) || str(contact.whatsapp) || (data.business.phone ?? ""); // Branding: blank uses the business WhatsApp
@@ -149,7 +163,9 @@ export function StorefrontView({ slug, data }: { slug: string; data: Storefront 
     return () => { cancelled = true; };
   }, [slug]);
   const closeSheet = useCallback(() => setSheet(null), []);
-  const barVisible = cartCount > 0 || hasLastOrder;
+  const wide = useWide();
+  const panel = wide && menuOn && canOrder;
+  const barVisible = cartCount > 0 ? !panel : hasLastOrder;
   return (
     <main id="top" className="min-h-screen bg-page text-fg" style={{ ["--primary" as string]: theme, ["--primary-fg" as string]: onTheme, ["--primary-hover" as string]: theme }}>
       {maintenance ? <div className="bg-warning px-4 py-2 text-center text-sm font-medium text-warning-fg">{closedMessage}</div> : null}
@@ -162,7 +178,8 @@ export function StorefrontView({ slug, data }: { slug: string; data: Storefront 
       <div className="mx-auto max-w-6xl space-y-16 px-4 pb-20 pt-10 sm:space-y-24 sm:px-6 sm:pt-14">
         {slides.length ? <PromoSlider images={slides} name={name} /> : null}
         {menuOn ? (
-          <MenuSection categories={byCategory} currency={currency} showPrices={showPrices} canOrder={canOrder} closedMessage={maintenance ? null : closedMessage} theme={theme} onTheme={onTheme} ink={ink} deliveryOn={deliveryEnabled(delivery)} />
+          <MenuSection categories={byCategory} currency={currency} showPrices={showPrices} canOrder={canOrder} closedMessage={maintenance ? null : closedMessage} theme={theme} onTheme={onTheme} ink={ink} deliveryOn={deliveryEnabled(delivery)}
+            panel={panel ? <CartPanel data={data} currency={currency} theme={theme} onTheme={onTheme} onOpen={setSheet} canOrder={canOrder} /> : null} />
         ) : null}
         {aboutOn ? <AboutSection name={name} description={description} cover={cover} logo={logo} theme={theme} onTheme={onTheme} ink={ink} /> : null}
         {reviewsOn ? <ReviewsSection slug={slug} data={data} theme={theme} onTheme={onTheme} ink={ink} /> : null}
@@ -183,7 +200,7 @@ export function StorefrontView({ slug, data }: { slug: string; data: Storefront 
           <span className="hidden sm:inline">{str(wa.button_label) || "Need help?"}</span>
         </a>
       ) : null}
-      <CartBar data={data} currency={currency} theme={theme} onTheme={onTheme} onOpen={setSheet} />
+      <CartBar slug={slug} panel={panel} data={data} currency={currency} theme={theme} onTheme={onTheme} onOpen={setSheet} />
       <CartSheet slug={slug} data={data} open={sheet !== null} view={sheet ?? "cart"} onViewChange={setSheet} onClose={closeSheet} theme={theme} onTheme={onTheme} canOrder={canOrder} closedMessage={closedMessage} />
     </main>
   );
@@ -197,28 +214,28 @@ function StoreNav({ name, logo, theme, onTheme, links, showOrder, onCart, onInst
   const lastOrder = useStorefrontCart((s) => s.lastOrder);
   const n = hydrated ? count(lines) : 0;
   return (
-    <header className="sticky top-0 z-30 border-b border-border/70 bg-card/85 backdrop-blur-md">
+    <header className="sticky top-0 z-30 text-white shadow-[0_8px_24px_-16px_rgb(15_23_42/0.7)]" style={{ backgroundImage: themeBand(theme) }}>
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-3 px-4 sm:h-16 sm:px-6">
         <a href="#top" className="flex min-w-0 items-center gap-2.5">
           <BrandMark logo={logo} name={name} theme={theme} onTheme={onTheme} className="h-9 w-9 rounded-xl text-base ring-1 ring-black/5 sm:h-10 sm:w-10" />
-          <span className="truncate text-base font-extrabold tracking-tight text-heading sm:text-lg">{name}</span>
+          <span className="truncate text-base font-extrabold tracking-tight text-white sm:text-lg">{name}</span>
         </a>
         <nav aria-label="Site" className="ml-auto hidden items-center gap-1 md:flex">
-          {links.map((l) => <a key={l.href} href={l.href} className="rounded-full px-3.5 py-2 text-sm font-medium text-fg-secondary transition hover:bg-fg/5 hover:text-fg">{l.label}</a>)}
+          {links.map((l) => <a key={l.href} href={l.href} className="rounded-full px-3.5 py-2 text-sm font-medium text-white/90 transition hover:bg-white/15 hover:text-white">{l.label}</a>)}
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-2 md:ml-2">
           {onInstall ? (
-            <button type="button" onClick={onInstall} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-card px-3.5 text-sm font-semibold transition hover:bg-fg/5" aria-label={`Install the ${name} app`}>
+            <button type="button" onClick={onInstall} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-3.5 text-sm font-semibold transition hover:bg-white/20" aria-label={`Install the ${name} app`}>
               <Download className="h-4 w-4" /> App
             </button>
           ) : null}
           {hydrated ? (
-            <button type="button" onClick={() => onCart(!n && lastOrder ? "tracking" : "cart")} aria-label={n ? `Cart, ${n} item${n === 1 ? "" : "s"}` : "Cart, empty"} className="relative grid h-10 w-10 place-items-center rounded-full border border-border bg-card transition hover:bg-fg/5">
+            <button type="button" onClick={() => onCart(!n && lastOrder ? "tracking" : "cart")} aria-label={n ? `Cart, ${n} item${n === 1 ? "" : "s"}` : "Cart, empty"} className="relative grid h-10 w-10 place-items-center rounded-full border border-white/25 bg-white/10 transition hover:bg-white/20">
               <ShoppingBag className="h-5 w-5" />
-              {n ? <span aria-hidden className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-bold tabular ring-2 ring-card" style={{ backgroundColor: theme, color: onTheme }}>{n}</span> : null}
+              {n ? <span aria-hidden className="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full px-1 text-[11px] font-bold tabular" style={{ backgroundColor: "#ffffff", color: themeInk(theme) }}>{n}</span> : null}
             </button>
           ) : null}
-          {showOrder ? <a href="#menu" className="hidden h-10 items-center rounded-full px-5 text-sm font-semibold shadow-sm transition hover:brightness-110 sm:inline-flex" style={{ backgroundColor: theme, color: onTheme }}>Order now</a> : null}
+          {showOrder ? <a href="#menu" className="hidden h-10 items-center rounded-full px-5 text-sm font-semibold shadow-sm transition hover:bg-white/90 sm:inline-flex" style={{ backgroundColor: "#ffffff", color: themeInk(theme) }}>Order now</a> : null}
         </div>
       </div>
     </header>
@@ -352,7 +369,7 @@ function useActiveCategory(ids: string[], barRef: React.RefObject<HTMLDivElement
   return [active, pick] as const;
 }
 
-function MenuSection({ categories, currency, showPrices, canOrder, closedMessage, theme, onTheme, ink, deliveryOn }: { categories: MenuCategory[]; currency: string; showPrices: boolean; canOrder: boolean; closedMessage: string | null; theme: string; onTheme: string; ink: string; deliveryOn: boolean }) {
+function MenuSection({ categories, currency, showPrices, canOrder, closedMessage, theme, onTheme, ink, deliveryOn, panel }: { categories: MenuCategory[]; currency: string; showPrices: boolean; canOrder: boolean; closedMessage: string | null; theme: string; onTheme: string; ink: string; deliveryOn: boolean; /** The cart beside the menu, on wide screens. */ panel: React.ReactNode }) {
   const [query, setQuery] = useState("");
   // The menu shows what an order of the cart's type pays (delivery until the guest picks Pickup): the server charges a
   // line the price of its order type, which the base price shown before could differ from (29 Dec 2026 review).
@@ -384,6 +401,7 @@ function MenuSection({ categories, currency, showPrices, canOrder, closedMessage
           </label>
         ) : null}
       </SectionHeading>
+      {canOrder && deliveryOn && !panel ? <div className="mt-4 sm:max-w-sm"><OrderTypeSwitch deliveryOn theme={theme} onTheme={onTheme} /></div> : null}
       {!canOrder && closedMessage ? (
         <div role="status" className="mt-5 flex items-start gap-3 rounded-2xl bg-warning-soft px-4 py-3 text-sm text-warning-ink">
           <Clock className="mt-0.5 h-4 w-4 shrink-0" />
@@ -391,9 +409,10 @@ function MenuSection({ categories, currency, showPrices, canOrder, closedMessage
         </div>
       ) : null}
       {categories.length ? (
-        <>
+        <div className={panel ? "grid grid-cols-[minmax(0,1fr)_340px] items-start gap-8" : undefined}>
+          <div className="min-w-0">
           {visible.length > 1 ? (
-            <div ref={barRef} className="sticky top-14 z-20 -mx-4 mt-5 bg-page/90 px-4 py-3 backdrop-blur-md sm:top-16 sm:-mx-6 sm:px-6">
+            <div ref={barRef} className="sticky top-14 z-20 -mx-4 mt-5 bg-page px-4 py-3 sm:top-16 sm:-mx-6 sm:px-6 lg:-mx-1 lg:px-1">
               <nav ref={tabsRef} aria-label="Menu categories" className="flex gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {visible.map((c) => {
                   const on = active === c.id;
@@ -421,7 +440,7 @@ function MenuSection({ categories, currency, showPrices, canOrder, closedMessage
                     </div>
                     <span className="shrink-0 text-xs font-medium text-fg-muted">{c.products.length} item{c.products.length === 1 ? "" : "s"}</span>
                   </div>
-                  <ul className="grid gap-3 sm:grid-cols-2 sm:gap-5 lg:grid-cols-3">
+                  <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4">
                     {c.products.map((p) => <ProductCard key={p.id} product={p} orderType={orderType} currency={currency} showPrices={showPrices} canOrder={canOrder} theme={theme} onTheme={onTheme} />)}
                   </ul>
                 </section>
@@ -433,7 +452,9 @@ function MenuSection({ categories, currency, showPrices, canOrder, closedMessage
               <button type="button" onClick={() => setQuery("")} className="mt-3 inline-flex h-10 items-center rounded-full border border-border-strong px-5 text-sm font-semibold hover:bg-fg/5">Show the whole menu</button>
             </div>
           )}
-        </>
+          </div>
+          {panel ? <div className="mt-8 h-full">{panel}</div> : null}
+        </div>
       ) : <p className="mt-6 rounded-3xl border border-dashed bg-card px-6 py-10 text-center text-sm text-fg-muted">The menu is being updated. Check back soon.</p>}
     </section>
   );
@@ -450,6 +471,8 @@ function ProductCard({ product: p, orderType, currency, showPrices, canOrder, th
   const qtyOf = (variantId: string | null) => (hydrated ? lines.find((l) => l.key === lineKey(p.id, variantId))?.quantity ?? 0 : 0);
   const hasVariants = p.variants.length > 0;
   const totalQty = hasVariants ? p.variants.reduce((n, v) => n + qtyOf(v.id), 0) : qtyOf(null);
+  // No price yet: the server does not sell it online (31 Dec 2026 review: it went out for Rs 0).
+  const priced = fromPrice(p, orderType) > 0;
   const pickerOpen = hasVariants && (picker || totalQty > 0);
   const addButton = (onClick: () => void, label = "Add") => (
     <button type="button" onClick={onClick} aria-label={`${label} ${p.name}`} className="inline-flex h-10 items-center gap-1.5 rounded-full px-4 text-sm font-semibold shadow-[0_8px_18px_-10px_rgb(15_23_42/0.6)] transition hover:brightness-110 active:scale-95" style={{ backgroundColor: theme, color: onTheme }}>
@@ -457,11 +480,11 @@ function ProductCard({ product: p, orderType, currency, showPrices, canOrder, th
     </button>
   );
   return (
-    // Phones: a row with the picture on the right. Wider screens: a picture-first card (the picture comes second in the DOM so
-    // screen readers hear the name first; flex-col-reverse puts it on top).
-    <li className={cn("group flex gap-4 rounded-2xl border bg-card p-3.5 transition sm:flex-col-reverse sm:gap-0 sm:overflow-hidden sm:p-0", totalQty ? "" : "hover:shadow-[0_18px_40px_-22px_rgb(15_23_42/0.45)]")} style={totalQty ? { borderColor: theme, boxShadow: `0 0 0 1px ${theme}` } : undefined}>
-      <div className="flex min-w-0 flex-1 flex-col sm:p-4">
-        <h4 className="text-base font-bold leading-snug text-heading sm:text-[17px]">{p.name}</h4>
+    // A row with the picture on the right, on every screen: more dishes in view, and a menu whose pictures are missing or
+    // plain does not fill the screen with them (31 Dec 2026 review).
+    <li className={cn("group flex gap-4 rounded-2xl border bg-card p-3.5 transition", totalQty ? "" : "hover:shadow-[0_18px_40px_-22px_rgb(15_23_42/0.45)]")} style={totalQty ? { borderColor: theme, boxShadow: `0 0 0 1px ${theme}` } : undefined}>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <h4 className="text-base font-bold leading-snug text-heading">{p.name}</h4>
         {p.description ? <p className="mt-1 line-clamp-2 text-sm leading-5 text-fg-secondary">{p.description}</p> : null}
         {hasVariants ? (
           <ul className={cn("mt-2 text-sm text-fg-secondary", pickerOpen ? "space-y-1.5" : "space-y-0.5")}>
@@ -483,12 +506,12 @@ function ProductCard({ product: p, orderType, currency, showPrices, canOrder, th
           </ul>
         ) : null}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-3">
-          {showPrices ? (
+          {!priced ? <span className="text-sm font-medium text-fg-secondary">Ask the restaurant</span> : showPrices ? (
             <span className="text-base font-extrabold tabular text-heading">
               {hasVariants ? <><span className="text-xs font-semibold text-fg-muted">From </span>{formatMoney(fromPrice(p, orderType), currency)}</> : formatMoney(priceFor(p, orderType), currency)}
             </span>
           ) : <span />}
-          {canOrder ? (
+          {canOrder && priced ? (
             hasVariants ? (
               pickerOpen ? (
                 totalQty ? <span className="rounded-full px-3 py-1.5 text-xs font-bold" style={{ backgroundColor: `${theme}1a`, color: themeInk(theme) }}>{totalQty} in cart</span> : <button type="button" onClick={() => setPicker(false)} className="h-10 rounded-full px-3 text-sm font-medium text-fg-secondary hover:bg-fg/5">Close</button>
@@ -499,8 +522,8 @@ function ProductCard({ product: p, orderType, currency, showPrices, canOrder, th
           ) : null}
         </div>
       </div>
-      <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-xl bg-muted sm:aspect-[4/3] sm:h-auto sm:w-full sm:rounded-none">
-        <DishImage src={p.image_key} color={theme} className="h-full w-full rounded-xl transition duration-300 sm:rounded-none motion-safe:group-hover:scale-[1.04]" />
+      <div className="relative h-28 w-28 shrink-0 overflow-hidden rounded-xl bg-muted sm:h-32 sm:w-32">
+        <DishImage src={p.image_key} color={theme} className="h-full w-full rounded-xl transition duration-300 motion-safe:group-hover:scale-[1.04]" />
       </div>
     </li>
   );

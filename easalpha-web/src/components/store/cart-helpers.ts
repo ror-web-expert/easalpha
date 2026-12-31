@@ -24,6 +24,9 @@ export interface DeliverySettings { enabled?: unknown; min_order_minor?: unknown
 
 export const EMPTY_CUSTOMER: StorefrontCustomer = { name: "", phone: "", address: "", area: "", city: "" };
 
+/** The most of one dish a guest can order (the server's GUEST_MAX_QUANTITY). */
+export const MAX_QUANTITY = 99;
+
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : null);
 
 /** One cart line per product + variant; the same variant tapped twice bumps the quantity instead of adding a row. */
@@ -135,6 +138,31 @@ export function checkoutProblems(input: CheckoutInput): string[] {
     if (!d.ok && d.reason) problems.push(d.reason);
   }
   return problems;
+}
+
+/** What is wrong with each field of the form, for the message under it. */
+export function fieldProblems(orderType: StorefrontOrderType, customer: StorefrontCustomer): { name?: string; phone?: string; address?: string } {
+  return {
+    ...(customer.name.trim() ? {} : { name: "Enter your name" }),
+    ...(validPhone(customer.phone) ? {} : { phone: "Enter your mobile number, for example 0300 1234567" }),
+    ...(orderType === "delivery" && !customer.address.trim() ? { address: "Enter the address to deliver to" } : {}),
+  };
+}
+
+/** The lines whose dish or size the menu no longer has, or has with no price: the server refuses an order with them. */
+export function unavailableKeys(lines: StorefrontCartLine[], products: StorefrontProduct[], orderType: StorefrontOrderType): Set<string> {
+  return new Set(lines.filter((l) => {
+    const product = products.find((p) => p.id === l.product_id);
+    const item = l.variant_id ? product?.variants.find((v) => v.id === l.variant_id) : product;
+    return !item || priceFor(item, orderType) <= 0;
+  }).map((l) => l.key));
+}
+
+/** How far a delivery is from being free: null when there is no such offer or no delivery. */
+export function freeDelivery(delivery: DeliverySettings | null | undefined, orderType: StorefrontOrderType, subtotalMinor: number): { left_minor: number; pct: number } | null {
+  const above = num(delivery?.free_above_minor);
+  if (orderType !== "delivery" || !deliveryEnabled(delivery) || above === null || above <= 0) return null;
+  return { left_minor: Math.max(0, above - subtotalMinor), pct: Math.min(100, Math.round((subtotalMinor / above) * 100)) };
 }
 
 export const FINAL_STAGES: readonly StorefrontOrderStage[] = ["done", "rejected", "cancelled"];

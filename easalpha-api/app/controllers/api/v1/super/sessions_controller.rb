@@ -6,6 +6,7 @@ module Api
           admin = SuperAdmin.find_by(email: params[:email].to_s.downcase)
           raise Api::Errors::Unauthorized.new("login.invalid", "Email or password is wrong") unless admin&.authenticate(params[:password].to_s)
           admin.update_column(:last_login_at, Time.current)
+          AuditLog.record_super(admin, action: "login", record: admin, after: { email: admin.email })
           render json: { access_token: Auth::TokenService.super_token(admin), admin: { id: admin.id, name: admin.name, email: admin.email } }
         end
 

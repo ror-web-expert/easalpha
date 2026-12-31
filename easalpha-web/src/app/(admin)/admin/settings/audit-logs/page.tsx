@@ -38,7 +38,7 @@ export default function AuditLogsPage() {
   };
   return (
     <>
-      <PageHeader icon={ScrollText} title="Audit Logs" description="Every create, update and delete, append-only; nothing can be erased."
+      <PageHeader icon={ScrollText} title="Audit Logs" description="What your team created, changed and deleted in this store. Nothing here can be edited."
         actions={<>
           <Button variant="success-outline" onClick={exportCsv} loading={exporting}><Download className="h-4 w-4" /> Export CSV</Button>
           <Button variant="secondary" onClick={() => qc.invalidateQueries({ queryKey: ["audit_logs"] })}><RefreshCw className="h-4 w-4" /> Refresh</Button>

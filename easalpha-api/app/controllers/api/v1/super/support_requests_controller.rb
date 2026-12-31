@@ -18,7 +18,7 @@ module Api
           r.update!(reply: params.require(:reply), replied_by_super_admin_id: @super_admin.id, replied_at: Time.current, status: "answered")
           Tenancy::Context.with(r.business) do
             Notification.create!(kind: "support_reply", user_id: r.membership&.user_id, title: "EasAlpha support replied: #{r.subject}", body: r.reply.to_s.truncate(200), link: "/admin/support")
-            AuditLog.record(action: "update", record: r, after: { replied_by: @super_admin.email }, business: r.business)
+            AuditLog.record_super(@super_admin, action: "update", record: r, after: { replied_by: @super_admin.email }, business: r.business)
           end
           render json: serialize(r)
         end

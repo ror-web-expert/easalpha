@@ -8,7 +8,7 @@ module Api
 
       def index
         require_permission!("settings.manage")
-        render json: { data: SupportSession.order(created_at: :desc).limit(20).map { |s| serialize(s) } }
+        render json: { data: SupportSession.asked.order(created_at: :desc).limit(20).map { |s| serialize(s) } }
       end
 
       def approve
@@ -47,7 +47,7 @@ module Api
         Tenancy::Context.with(s.business) do
           owner = Membership.active.joins(:role).where(roles: { system_key: "owner" }).includes(:user).first
           Current.support_session = s
-          AuditLog.record(action: "login", record: s, after: { support_login: @super_admin.email }, business: s.business)
+          AuditLog.record(action: "store_open", record: s, after: { support_login: @super_admin.email }, business: s.business)
           render json: { access_token: Auth::TokenService.support_token(support_session: s, membership: owner), expires_at: s.expires_at, business: Serializers.business(s.business),
                          support: support_info(s) }
         end

@@ -53,6 +53,16 @@ module Api
         end
       end
 
+      # POST /public/storefront/:slug/quote { lines, order_type, customer: { address, area, city } }  -> the bill, nothing saved
+      def quote
+        cfg = Tenancy::Context.unscoped { WebsiteConfig.find_by!(slug: params[:slug], published: true) }
+        business = Business.find(cfg.business_id)
+        Tenancy::Context.with(business) do
+          customer = params[:customer].respond_to?(:to_unsafe_h) ? params[:customer].to_unsafe_h : {}
+          render json: Storefront::Ordering.quote(business, cfg, lines: Orders::Builder.guest_lines(params[:lines]), order_type: params[:order_type], customer: customer)
+        end
+      end
+
       # GET /public/storefront/:slug/orders/:id?guest_token=  tracking while the kitchen works
       def order
         cfg = Tenancy::Context.unscoped { WebsiteConfig.find_by!(slug: params[:slug], published: true) }

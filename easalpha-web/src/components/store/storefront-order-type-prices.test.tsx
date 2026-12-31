@@ -34,11 +34,20 @@ function renderStore(data = storefront()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(<QueryClientProvider client={qc}><StorefrontView slug="demo-cafe" data={data} /></QueryClientProvider>);
 }
+/** The server's bill: the prices of the order type, Rs 150 delivery and 16% tax. */
+const quote = (_: string, opts: { body: { order_type: string; lines: { quantity: number }[] } }) => {
+  const each = opts.body.order_type === "delivery" ? 50000 : 45000;
+  const subtotal = opts.body.lines.reduce((n, l) => n + l.quantity * each, 0);
+  const delivery = opts.body.order_type === "delivery" ? 15000 : 0;
+  const tax = Math.round(subtotal * 0.16);
+  return Promise.resolve({ subtotal_minor: subtotal, discount_minor: 0, service_charge_minor: 0, delivery_charge_minor: delivery, tax_minor: tax, tax_inclusive_minor: 0, rounding_minor: 0, total_minor: subtotal + delivery + tax, currency: "PKR", min_order_minor: 0 });
+};
 const card = (name: string) => screen.getByRole("heading", { name, level: 4 }).closest("li")!;
 
 beforeEach(() => {
   localStorage.clear();
   apiMock.mockReset();
+  apiMock.mockImplementation(quote);
   window.history.replaceState({}, "", "/store/demo-cafe");
   useStorefrontCart.setState({ slug: null, lines: [], lastOrder: null, hydrated: false, order_type: "delivery", customer: { name: "", phone: "", address: "", area: "", city: "" }, notes: "" });
 });
@@ -57,12 +66,15 @@ describe("StorefrontView order-type prices", () => {
     fireEvent.click(screen.getByRole("button", { name: "View cart" }));
     const dialog = screen.getByRole("dialog");
     expect(within(dialog).getByText("Rs 500 each")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Place order · Rs 1,000" })).toBeInTheDocument();
+    // The whole bill before ordering: 1,000 + 150 delivery + 160 tax (31 Dec 2026 review).
+    expect(await within(dialog).findByRole("button", { name: "Place order · Rs 1,310" })).toBeInTheDocument();
+    expect(within(dialog).getByText("Delivery charge").nextSibling).toHaveTextContent("Rs 150");
 
     // Pickup pays the menu price: the lines, the button, the bar and the menu all follow.
     fireEvent.click(within(dialog).getByRole("radio", { name: "Pickup" }));
     expect(within(dialog).getByText("Rs 450 each")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Place order · Rs 900" })).toBeInTheDocument();
+    expect(await within(dialog).findByRole("button", { name: "Place order · Rs 1,044" })).toBeInTheDocument();
+    expect(within(dialog).queryByText("Delivery charge")).toBeNull();
     expect(screen.getByText("2 items · Rs 900")).toBeInTheDocument();
     expect(within(card("Zinger Burger")).getByText("Rs 450")).toBeInTheDocument();
     expect(within(card("Pizza")).getByText("Rs 900")).toBeInTheDocument();

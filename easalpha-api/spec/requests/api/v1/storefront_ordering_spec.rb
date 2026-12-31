@@ -4,7 +4,7 @@ RSpec.describe "Storefront online ordering", type: :request do
   let!(:owner) { signup_business }
   let(:business) { owner.business }
   let!(:menu) { build_menu!(business) }
-  let(:product) { within(business) { Product.active.first } }
+  let(:product) { within(business) { Product.active.order(:created_at).detect { |p| p.variants.none? } } }
   let(:price) { product.base_price_minor }
 
   before do
@@ -69,6 +69,31 @@ RSpec.describe "Storefront online ordering", type: :request do
     place(lines: [ { product_id: product.id, quantity: 6 } ], order_type: "delivery", customer: { name: "Bilal", phone: "03001112233", address: "Street 5" })
     expect(response).to have_http_status(:created), response.body
     expect(json[:delivery_charge_minor]).to eq(0)
+  end
+
+  # 31 Dec 2026 review: the guest saw the delivery charge and the tax only after ordering.
+  it "quotes the bill the order will have, and saves nothing" do
+    lines = [ { product_id: product.id, quantity: 3 } ]
+    before = within(business) { [ Order.count, OrderItem.count, AuditLog.count, Customer.count ] }
+    api_post "/api/v1/public/storefront/karachi-grill/quote", { lines: lines, order_type: "delivery", customer: {} }
+    expect(response).to have_http_status(:ok), response.body
+    quote = json.dup
+    expect(quote).to include(delivery_charge_minor: 15_000, min_order_minor: price * 3)
+    within(business) { expect([ Order.count, OrderItem.count, AuditLog.count, Customer.count ]).to eq(before) }
+    place(lines: lines, order_type: "delivery", customer: { name: "A", phone: "03001234567", address: "X" })
+    expect(json[:total_minor]).to eq(quote[:total_minor])
+
+    api_post "/api/v1/public/storefront/karachi-grill/quote", { lines: [ { product_id: product.id, quantity: 6 } ], order_type: "delivery" }
+    expect(json[:delivery_charge_minor]).to eq(0)
+    api_post "/api/v1/public/storefront/karachi-grill/quote", { lines: [ { product_id: product.id, quantity: 1 } ], order_type: "takeaway" }
+    expect(json).to include(delivery_charge_minor: 0, min_order_minor: 0)
+  end
+
+  it "does not sell a dish that has no price yet" do
+    within(business) { product.update!(base_price_minor: 0) }
+    place(lines: [ { product_id: product.id, quantity: 1 } ], order_type: "takeaway", customer: { name: "A", phone: "03001234567" })
+    expect(response).to have_http_status(:unprocessable_content)
+    expect(json.dig(:error, :code)).to eq("product.no_price")
   end
 
   it "refuses bad input and closed ordering with clear codes" do

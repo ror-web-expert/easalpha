@@ -257,7 +257,7 @@ export function RequestList() {
   return <ul className="space-y-3">{rows.map((r) => <RequestCard key={r.id} r={r} />)}</ul>;
 }
 
-/** Support access: EasAlpha staff can only open this business after a manager approves, and every action is logged. */
+/** Support access: what the EasAlpha team can do here, and any request for access a manager can approve or deny. */
 export function SupportAccess() {
   const q = useSupportSessions(true);
   const [confirm, setConfirm] = useState<SupportSession | null>(null);
@@ -273,7 +273,7 @@ export function SupportAccess() {
     <div className="space-y-3">
       <p className="flex items-start gap-2 text-sm text-fg-secondary">
         <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-        <span>EasAlpha staff can only open this business after you approve a request here. Access lasts one hour and every action they take is written to the audit log.</span>
+        <span>The EasAlpha team can open this store to set it up and give support. What they do is kept in EasAlpha&apos;s own log, not in your Audit Logs. They cannot change staff, devices, billing or how you sign in.</span>
       </p>
       {q.isLoading ? <Loading /> : q.isError ? <p className="text-sm text-danger">Could not load support access requests.</p> : !rows.length ? (
         <EmptyState icon={ShieldCheck} title="No access requests" hint="When EasAlpha support asks to look at your account, the request appears here for you to approve or deny." />
@@ -307,7 +307,7 @@ export function SupportAccess() {
         onClose={() => setConfirm(null)}
         onConfirm={() => confirm && run(confirm, "approve")}
         title="Let EasAlpha support in?"
-        description="They will be able to open this business as an owner for one hour. Everything they do is logged under Settings > Audit log."
+        description="They will be able to open this business as an owner for one hour. What they do is kept in EasAlpha’s own log."
         confirmLabel="Approve"
         loading={act.isPending}
       />

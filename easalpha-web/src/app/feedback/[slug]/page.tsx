@@ -3,6 +3,7 @@ import { Suspense, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { MessageCircle, Star } from "lucide-react";
+import { storeAccent } from "@/components/store/storefront-helpers";
 import { api, errorMessage } from "@/lib/api";
 import type { PublicFeedbackInfo } from "@/lib/types-settings-web";
 
@@ -29,7 +30,7 @@ function FeedbackForm() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { if (info.data?.mode === "google" && info.data.google_review_url) window.location.replace(info.data.google_review_url); }, [info.data]);
-  const colour = info.data?.theme_color || "#10294D";
+  const colour = storeAccent(info.data?.theme_color);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!message.trim()) return;

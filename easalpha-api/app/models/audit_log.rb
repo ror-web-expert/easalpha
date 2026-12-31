@@ -7,7 +7,7 @@ class AuditLog < ApplicationRecord
     "create" => "Create", "update" => "Update", "delete" => "Delete", "bulk_update" => "Bulk update", "bulk_delete" => "Bulk delete",
     "cancel" => "Cancel", "receive" => "Receive", "status_change" => "Status change", "ledger_debit" => "Ledger debit", "ledger_credit" => "Ledger credit",
     "void" => "Void", "refund" => "Refund", "discount" => "Discount", "price_change" => "Price change", "permission_change" => "Permission change",
-    "login" => "Sign-in", "logout" => "Sign-out", "pin_login" => "PIN sign-in", "pin_failed" => "Wrong PIN", "pin_set_refused" => "PIN setting refused", "export" => "Export",
+    "login" => "Sign-in", "store_open" => "Store opened by EasAlpha", "logout" => "Sign-out", "pin_login" => "PIN sign-in", "pin_failed" => "Wrong PIN", "pin_set_refused" => "PIN setting refused", "export" => "Export",
     "settings_change" => "Settings change", "pair_device" => "Device paired", "revoke_device" => "Device removed", "approve" => "Manager approval",
     # Offline sales replayed by the server
     "client_time_clamped" => "Till clock corrected", "offline_payment_adjusted" => "Offline payment adjusted",
@@ -29,6 +29,32 @@ class AuditLog < ApplicationRecord
     "reservation_cancelled" => "Reservation cancelled", "reservation_completed" => "Reservation completed"
   }.freeze
   ACTIONS = ACTION_LABELS.keys.freeze
+
+  # A store's own Audit Logs leave out what an EasAlpha super admin did there; the super admin's Activity page shows it
+  # (the owner's decision of 31 Dec 2026). The rows are always written, with super_admin_id.
+  scope :for_store, ->(business) { where(business_id: business.id, super_admin_id: nil) }
+  scope :by_super_admin, -> { where.not(super_admin_id: nil) }
+
+  # What a super admin does from the owner panel, where Current holds no membership and no support session.
+  def self.record_super(super_admin, ip: Current.ip, **attrs)
+    record(**attrs, actor: { super_admin_id: super_admin.id, ip: ip })
+  end
+
+  # The Audit Logs filters, shared by the store's page and the super admin's Activity page.
+  def self.filtered(scope, params, zone: "UTC")
+    scope = scope.where(action: params[:action_name]) if params[:action_name].present?
+    scope = scope.where(table_name: params[:table_name]) if params[:table_name].present?
+    scope = scope.where(record_id: params[:record_id]) if params[:record_id].present?
+    if params[:q].present?
+      # ARFAPOS Audit Logs Search box: the action, entity, identifier or anything inside the before/after snapshots.
+      q = "%#{ActiveRecord::Base.sanitize_sql_like(params[:q].to_s.strip)}%"
+      scope = scope.where("audit_logs.action ILIKE :q OR audit_logs.table_name ILIKE :q OR audit_logs.record_id::text ILIKE :q OR audit_logs.before::text ILIKE :q OR audit_logs.after::text ILIKE :q", q: q)
+    end
+    scope = scope.where(user_id: params[:user_id]) if params[:user_id].present?
+    scope = scope.where("occurred_at >= ?", Date.parse(params[:from]).in_time_zone(zone).beginning_of_day) if params[:from].present?
+    scope = scope.where("occurred_at <= ?", Date.parse(params[:to]).in_time_zone(zone).end_of_day) if params[:to].present?
+    scope
+  end
 
   # Who acts now: the signed-in person, or EasAlpha support on an approved session, which works through the owner's
   # membership but is logged as itself (super_admin_id, no user; QA of 6 Nov 2026, P3).

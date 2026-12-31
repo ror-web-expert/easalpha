@@ -10,6 +10,7 @@ import { Button } from "@/components/ui";
 export const SUPER_NAV: { href: string; label: string; exact?: boolean }[] = [
   { href: "/super", label: "Dashboard", exact: true },
   { href: "/super/businesses", label: "Businesses" },
+  { href: "/super/activity", label: "Activity" },
   { href: "/super/support", label: "Support" },
   { href: "/super/invoices", label: "Invoices" },
   { href: "/super/flags", label: "Feature flags" },

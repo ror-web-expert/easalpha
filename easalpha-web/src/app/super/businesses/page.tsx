@@ -3,17 +3,19 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useSuperApi, superKey } from "@/components/super/api";
+import { useOpenStore } from "@/components/super/open-store";
 import { SuperPageHeader, ErrorNote } from "@/components/super/shell";
 import { BUSINESS_STATUSES, businessStatusVariant } from "@/components/super/super-helpers";
 import { FilterBar, LoadMore, SearchInput } from "@/components/admin/page";
 import type { Page, SuperBusinessRow } from "@/lib/types";
-import { Badge, EmptyRow, Loading, Select, TBody, TD, TH, THead, TR, Table } from "@/components/ui";
+import { Badge, Button, EmptyRow, Loading, Select, TBody, TD, TH, THead, TR, Table } from "@/components/ui";
 import { formatDate } from "@/lib/dates";
 import { titleCase } from "@/lib/utils";
 
 export default function SuperBusinessesPage() {
   const sapi = useSuperApi();
   const router = useRouter();
+  const { openStore, opening } = useOpenStore();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const list = useInfiniteQuery({
@@ -37,9 +39,9 @@ export default function SuperBusinessesPage() {
       </FilterBar>
       <ErrorNote error={list.error} />
       <Table compact>
-        <THead><tr><TH>Name</TH><TH>Slug</TH><TH>Plan</TH><TH>Status</TH><TH right>Members</TH><TH>Trial ends</TH><TH>Created</TH></tr></THead>
+        <THead><tr><TH>Name</TH><TH>Slug</TH><TH>Plan</TH><TH>Status</TH><TH right>Members</TH><TH>Trial ends</TH><TH>Created</TH><TH right>Admin</TH></tr></THead>
         <TBody>
-          {list.isLoading ? <tr><td colSpan={7}><Loading /></td></tr> : rows.length === 0 ? <EmptyRow colSpan={7}>No businesses match</EmptyRow> : rows.map((b) => (
+          {list.isLoading ? <tr><td colSpan={8}><Loading /></td></tr> : rows.length === 0 ? <EmptyRow colSpan={8}>No businesses match</EmptyRow> : rows.map((b) => (
             <TR key={b.id} onClick={() => router.push(`/super/businesses/${b.id}`)}>
               <TD className="font-medium">{b.name}</TD>
               <TD className="font-mono text-xs text-fg-secondary">{b.slug}</TD>
@@ -48,6 +50,7 @@ export default function SuperBusinessesPage() {
               <TD right>{b.members}</TD>
               <TD>{b.trial_ends_on ? <>{formatDate(b.trial_ends_on)} <span className="text-xs text-fg-muted">({b.trial_days_left}d)</span></> : <span className="text-fg-muted">-</span>}</TD>
               <TD>{formatDate(b.created_at)}</TD>
+              <TD right>{b.status === "deleted" ? null : <Button size="sm" variant="secondary" aria-label={`Open ${b.name}`} loading={opening === b.id} disabled={!!opening} onClick={(e) => { e.stopPropagation(); void openStore(b); }}>Open store</Button>}</TD>
             </TR>
           ))}
         </TBody>

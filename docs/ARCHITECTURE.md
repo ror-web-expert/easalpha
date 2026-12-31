@@ -248,7 +248,7 @@ All tokens are JWTs signed with HS256 and the Rails `secret_key_base` (`app/serv
 | `access` | 15 minutes | user, membership, business, branch, device, app, the granted permission codes | Admin, till after PIN, rider app |
 | `device` | 365 days | device, business, branch | A paired machine before anyone enters a PIN |
 | `super` | 8 hours | super admin id | `/super` |
-| support (an `access` token with `sup`) | Until the support session ends | The owner's membership, marked as support | EasAlpha staff inside a business, after the owner approves |
+| support (an `access` token with `sup`) | Until the support session ends | The owner's membership, marked as support | EasAlpha staff inside a business: opened at once from the owner panel (4 hours), or a request its owner approved (1 hour) |
 
 Refresh tokens are rows in `refresh_tokens`, valid 30 days by default. A refresh token is spent when used and a new pair is issued.
 

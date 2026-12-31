@@ -183,7 +183,7 @@ module Api
         zone = ActiveSupport::TimeZone[current_business.time_zone] || Time.zone
         window = zone.parse(range.begin.to_s)..zone.parse(range.end.to_s).end_of_day
         csv(%w[occurred_at action table record_id user_id device_id approved_by after support_admin_id]) do |out|
-          AuditLog.where(business_id: current_business.id, occurred_at: window).find_each do |a|
+          AuditLog.for_store(current_business).where(occurred_at: window).find_each do |a|
             out << [ a.occurred_at.in_time_zone(zone).strftime("%Y-%m-%d %H:%M:%S"), a.action, a.table_name, a.record_id, a.user_id, a.device_id, a.approved_by_user_id, AuditLog.redact(a.after)&.to_json, a.super_admin_id ]
           end
         end
