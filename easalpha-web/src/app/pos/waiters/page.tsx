@@ -13,7 +13,8 @@ import { useDeviceStore } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { useStaffStore } from "@/store/staff";
 import { useSyncStore } from "@/store/sync";
-import { SimpleHeader, avatarTint, initials } from "@/components/pos/simple-chrome";
+import { OpenSummary } from "@/components/pos/open-summary";
+import { NewOrderButton, TillBottomBar, TillTopBar, avatarTint, initials, useNewOrderKey } from "@/components/pos/simple-chrome";
 
 /**
  * Waiters (owner's request, 22 Dec 2026: a Home button to reach the orders by waiter). The branch's order takers as
@@ -22,6 +23,7 @@ import { SimpleHeader, avatarTint, initials } from "@/components/pos/simple-chro
  */
 export default function WaitersPage() {
   const router = useRouter();
+  useNewOrderKey();
   const branch = useDeviceStore((s) => s.branch);
   const branchId = useCatalogStore((s) => s.catalog?.branch?.id);
   const currency = useCatalogStore((s) => s.catalog?.business.currency);
@@ -46,11 +48,11 @@ export default function WaitersPage() {
 
   return (
     <div className="flex h-dvh flex-col bg-page text-fg">
-      <SimpleHeader back="/pos/home" backLabel="Home" title="Waiters" subtitle={`Today · ${busy} with open orders`}
-        right={<>
+      <TillTopBar title="Waiters" subtitle={`Today · ${busy} with open orders`}
+        action={<>
           <button type="button" onClick={() => void load()} disabled={offline || refreshing} aria-label="Refresh" title="Refresh"
-            className="grid h-[var(--t-btn)] w-[var(--t-btn)] place-items-center rounded-xl bg-white/15 text-white hover:bg-white/25 disabled:opacity-50"><RefreshCw className={cn("h-4.5 w-4.5", refreshing && "animate-spin")} /></button>
-          <button type="button" onClick={() => router.push("/pos")} className="flex min-h-[var(--t-btn)] items-center rounded-xl bg-cta px-4.5 text-sm font-bold text-white hover:brightness-110">New order</button>
+            className="grid h-11 w-11 place-items-center rounded-[10px] bg-white/16 text-white hover:bg-white/25 disabled:opacity-50"><RefreshCw className={cn("h-4.5 w-4.5", refreshing && "animate-spin")} /></button>
+          <NewOrderButton />
         </>} />
       <main className="mx-auto flex w-full max-w-[1400px] flex-1 flex-col gap-4 overflow-y-auto p-4">
         <p className="text-[15px] text-fg-secondary">Tap a waiter to see their orders.</p>
@@ -89,6 +91,7 @@ export default function WaitersPage() {
           </div>
         )}
       </main>
+      <TillBottomBar keys={[["F1", "New order"]]} right={<OpenSummary />} />
     </div>
   );
 }

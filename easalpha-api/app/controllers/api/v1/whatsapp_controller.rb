@@ -1,7 +1,8 @@
 module Api
   module V1
     class WhatsappController < BaseController
-      before_action -> { require_permission!("settings.manage") }
+      before_action -> { require_permission!("settings.manage") }, except: :status
+      before_action :authenticate!, only: :status
       before_action :read_only_guard!, only: %i[send_one bulk create_template update_template destroy_template start_connection]
       # Linking a phone as the business's WhatsApp outlives a support session: support never does it.
       before_action :refuse_support!, only: %i[start_connection logout_connection]
@@ -10,6 +11,10 @@ module Api
       def templates
         render json: { data: WhatsappTemplate.where(business_id: [ nil, current_business.id ]).order(:name, :language).map { |t| template_json(t) } }
       end
+
+      # The green dot on the till's dashboard: whether messages can go out now, and nothing else (no number, no QR code),
+      # so any signed-in member may ask.
+      def status = render(json: { connected: Whatsapp::Provider.live?(current_business) })
 
       # Link a phone by QR (WhatsApp Web style): GET /whatsapp/connection, POST /whatsapp/connection/start, POST /whatsapp/connection/logout
       def connection = render(json: connection_payload(Whatsapp::Gateway.status(current_business)))

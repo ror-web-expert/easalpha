@@ -190,6 +190,8 @@ function SellScreen() {
     const wantPay = !!params.get("pay");
     loadOrderForEdit(id).then((c) => { setOrderPin(undefined); loadCart(c); router.replace("/pos"); if (wantPay) setPayOpen(true); }).catch((e) => toast.error("Could not open order", errorMessage(e)));
   }, [params, loadCart, router]);
+  // ?tables=1: the dashboard's More, Tables: the table screen opens over the order.
+  useEffect(() => { if (params.get("tables")) { setTableOpen(true); router.replace("/pos"); } }, [params, router]);
   useEffect(() => { if (settings?.default_order_type) useCartStore.setState({ defaultType: startingOrderType(settings.default_order_type) }); }, [settings?.default_order_type]);
   // A waiter on a tablet is the waiter: a fresh, empty order starts under their own name (they can change it).
   useEffect(() => {

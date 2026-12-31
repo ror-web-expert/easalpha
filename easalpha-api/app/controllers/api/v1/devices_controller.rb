@@ -96,6 +96,32 @@ module Api
         render json: Auth::SessionIssuer.issue(user: membership.user, membership: membership, app: app, device: current_device, branch: current_device.branch, request: request)
       end
 
+      # POST /devices/pin_unlock  pin, area   (a till with someone signed in)
+      # Expenses and Reports on the till's dashboard ask for a PIN again (EASALPHA_POS_SPEC 1.8). The PIN may be the
+      # cashier's own or a manager's; whoever holds it must have the area's permission. The answer is an access token
+      # alone, with no refresh token: the pages close by themselves when it ends and the PIN is asked again.
+      UNLOCK_AREAS = { "expenses" => %w[expenses.manage EXPENSES finance.view reports.view_all], "reports" => %w[reports.view_all reports.view_branch] }.freeze
+      def pin_unlock
+        authenticate!
+        raise Api::Errors::Forbidden.new("app.denied", "Open this from a till") unless current_device&.app == "pos"
+        area = params[:area].to_s
+        codes = UNLOCK_AREAS[area] or raise Api::Errors::BadRequest.new("unlock.area", "No such page")
+        throttle = "device:#{current_device.id}" # the sign-in's own count, so this is no second way to guess PINs
+        Auth::PinThrottle.check!(throttle)
+        allowed = ->(m) { codes.any? { |c| m.can?(c) } }
+        found = Auth::PinMatch.call(params.require(:pin).to_s, among: Membership.active.includes(:role, :user),
+                                    keep: ->(m) { m.branch_allowed?(current_device.branch_id) && !m.pin_locked? }, enough: ->(ms) { ms.any?(&allowed) })
+        if found.empty?
+          Auth::PinThrottle.failed!(throttle)
+          AuditLog.record(action: "pin_failed", after: { device: current_device.code, area: area })
+          raise Api::Errors::Unauthorized.new("pin.invalid", "Wrong PIN")
+        end
+        member = found.find(&allowed) or raise Api::Errors::Forbidden.new("permission.denied", "This PIN may not open #{area}. Ask a manager to enter theirs.")
+        Auth::PinThrottle.clear!(throttle)
+        AuditLog.record(action: "pin_unlock", after: { device: current_device.code, area: area, opened_by: member.user.name })
+        render json: Auth::SessionIssuer.unlock(membership: member, device: current_device)
+      end
+
       # POST /devices/heartbeat  app_version, pending_sync   (device or access token)
       def heartbeat
         raise Api::Errors::Unauthorized unless current_device

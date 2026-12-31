@@ -1,16 +1,14 @@
 "use client";
 // Simple mode chrome (docs/FLOWS.md): every simple-mode screen is a full page with its own navy header,
-// never a popup. Home, Sell and Orders carry the identity bar with the clock and a bottom bar with the keys (approved
-// design, 31 Dec 2026); every other screen carries a back arrow, a title and its own actions on the same band.
-import { useEffect, useMemo, useState } from "react";
-import Image from "next/image";
+// never a popup. The dashboard has its own bar (home-top-bar.tsx); every other screen has the short bar, and all of them the
+// bottom bar with the keys (EASALPHA_POS_SPEC 1.3 and 1.4). Pages laid over a screen (payment, sizes) keep SimpleHeader.
+import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { AlertTriangle, ChevronLeft, Lock, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronLeft, Lock, Plus, type LucideIcon } from "lucide-react";
 import { useDeviceStore } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { useSyncStore } from "@/store/sync";
-import { hasPrinter } from "@/lib/print";
 import { ORDER_TYPE_LABELS } from "@/lib/pos-rules";
 import type { OrderType } from "@/lib/types";
 import { formatDateTime, formatTime } from "@/lib/dates";
@@ -70,73 +68,90 @@ export function SimplePill({ className, children }: { className?: string; childr
   return <span className={cn("inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[13px] font-semibold", className)}>{children}</span>;
 }
 
-/** The ticking clock of the Home header (01-home.html): time big, the day under it. */
-export function useClock() {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => { const t = setInterval(() => setNow(new Date()), 10_000); return () => clearInterval(t); }, []);
-  return useMemo(() => ({
-    time: now.toLocaleTimeString("en-PK", { hour: "numeric", minute: "2-digit" }),
-    date: now.toLocaleDateString("en-PK", { weekday: "long", day: "numeric", month: "long", year: "numeric" }),
-  }), [now]);
-}
-
-/** The simple till's top bar (approved design, 31 Dec 2026): who and where, the clock in the middle, then the person, Online, the printer and Lock. */
-export function TillTopBar() {
-  const router = useRouter();
-  const business = useCatalogStore((s) => s.catalog?.business);
-  const branch = useDeviceStore((s) => s.branch);
-  const device = useDeviceStore((s) => s.device);
-  const session = useDeviceStore((s) => s.session);
-  const lock = useDeviceStore((s) => s.lock);
+/** Online or Offline with what waits to be sent, then a link to anything the server refused ("Online" alone hid those). */
+export function OnlineChip() {
   const online = useSyncStore((s) => s.status !== "offline");
   const waiting = useSyncStore((s) => s.pending);
-  // Records the server refused, or a push it refused as a whole: "Online" alone hid them (31 Dec 2026 audit).
   const attention = useSyncStore((s) => s.attention);
   const problem = useSyncStore((s) => (s.status === "online" ? s.lastError : null));
-  const settings = useCatalogStore((s) => s.catalog?.business.settings);
-  const clock = useClock();
-  const pill = "hidden h-[30px] items-center whitespace-nowrap rounded-full px-3 text-xs font-semibold";
   return (
     <>
-    <header className="no-print grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 bg-pos-bar px-4 text-white">
-      <div className="flex min-w-0 items-center gap-2.5">
-        <Image src="/brand/logo-mark.svg" alt="EasAlpha" width={32} height={32} priority unoptimized className="h-8 w-8 shrink-0 rounded-[9px]" />
-        <div className="min-w-0 leading-tight">
-          <div className="truncate text-[15px] font-bold">{business?.name ?? "EasAlpha"}</div>
-          <div className="truncate text-[11px] text-white/80">{[branch?.name, device?.name].filter(Boolean).join(" · ")}</div>
-        </div>
-      </div>
-      <div className="text-center leading-tight">
-        <div className="text-lg font-bold tabular">{clock.time}</div>
-        <div className="hidden text-[11px] text-white/80 md:block">{clock.date}</div>
-      </div>
-      <div className="flex min-w-0 items-center justify-end gap-2">
-        {session?.user?.name ? <span className={cn(pill, "min-w-0 bg-white/16 md:flex")}><span className="truncate">{session.user.name}{session.membership?.role?.name ? ` · ${session.membership.role.name}` : ""}</span></span> : null}
-        <span className={cn(pill, "flex gap-1.5", online ? "bg-green-100 text-green-900" : "bg-amber-100 text-amber-900")}><span className={cn("h-[7px] w-[7px] rounded-full", online ? "bg-green-700" : "bg-amber-600")} />{online ? "Online" : "Offline"}{waiting ? ` · ${waiting} to send` : ""}</span>
-        {attention || problem ? (
-          <Link href="/pos/attention" title={problem ?? "The server refused these records. Open them to fix and send again."} className={cn(pill, "flex gap-1.5 bg-red-100 text-red-900 hover:bg-red-200")}>
-            <AlertTriangle className="h-3.5 w-3.5" />{attention ? `${attention} need${attention === 1 ? "s" : ""} attention` : "Sync problem"}
-          </Link>
-        ) : null}
-        {hasPrinter(settings) ? <span className={cn(pill, "bg-teal-100 text-teal-900 xl:flex")}>Printer ready</span> : null}
-        <button type="button" aria-label="Lock the till" title="Lock the till" onClick={() => { lock(); router.replace("/pos/pin"); }}
-          className="grid h-[max(34px,var(--t-btn))] w-[max(34px,var(--t-btn))] shrink-0 place-items-center rounded-[9px] bg-white/16 hover:bg-white/25"><Lock className="h-4 w-4" /></button>
-      </div>
-    </header>
-    {online ? null : (
-      <div role="status" className="no-print shrink-0 bg-amber-100 px-4 py-1 text-center text-xs font-medium text-amber-900">
-        No internet. Orders are saved on this till and sent when it is back. New orders from other tills do not show until then.
-      </div>
-    )}
+      <span className={cn(CHIP, online ? "bg-green-100 text-green-900" : "bg-amber-100 text-amber-900")}><span className={cn("h-[7px] w-[7px] rounded-full", online ? "bg-green-700" : "bg-amber-600")} />{online ? "Online" : "Offline"}{waiting ? ` · ${waiting} to send` : ""}</span>
+      {attention || problem ? (
+        <Link href="/pos/attention" title={problem ?? "The server refused these records. Open them to fix and send again."} className={cn(CHIP, "bg-red-100 text-red-900 hover:bg-red-200")}>
+          <AlertTriangle className="h-3.5 w-3.5" />{attention ? `${attention} need${attention === 1 ? "s" : ""} attention` : "Sync problem"}
+        </Link>
+      ) : null}
     </>
   );
+}
+const CHIP = "flex h-[30px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-semibold";
+
+/** Under the top bar while there is no internet: what still works and what does not. */
+export function OfflineNote() {
+  const online = useSyncStore((s) => s.status !== "offline");
+  return online ? null : (
+    <div role="status" className="no-print shrink-0 bg-amber-100 px-4 py-1 text-center text-xs font-medium text-amber-900">
+      No internet. Orders are saved on this till and sent when it is back. New orders from other tills do not show until then.
+    </div>
+  );
+}
+
+/**
+ * The short top bar of every till screen but the dashboard (EASALPHA_POS_SPEC 1.3): back to the dashboard, the screen's
+ * name with one line under it, the screen's own buttons, Online, who is signed in, and Lock.
+ */
+export function TillTopBar({ title, subtitle, action }: { title: string; subtitle?: React.ReactNode; action?: React.ReactNode }) {
+  const router = useRouter();
+  const session = useDeviceStore((s) => s.session);
+  const lock = useDeviceStore((s) => s.lock);
+  const role = session?.membership?.role?.name;
+  return (
+    <>
+      <header className="no-print flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 bg-pos-bar px-4 py-1.5 text-white">
+        <Link href="/pos/home" className="flex h-11 shrink-0 items-center gap-2 rounded-[10px] bg-white/16 px-3 text-sm font-bold text-white hover:bg-white/25"><ArrowLeft className="h-[18px] w-[18px]" />Dashboard</Link>
+        <div className="min-w-0 flex-1 leading-tight">
+          <h1 className="truncate text-lg font-bold text-white">{title}</h1>
+          {subtitle ? <div className="truncate text-xs text-white/80">{subtitle}</div> : null}
+        </div>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {action}
+          <OnlineChip />
+          {session?.user?.name ? <span className={cn(CHIP, "hidden max-w-56 bg-white/16 md:flex")}><span className="truncate">{session.user.name}{role ? ` · ${role}` : ""}</span></span> : null}
+          <button type="button" aria-label="Lock the till" title="Lock the till" onClick={() => { lock(); router.replace("/pos/pin"); }}
+            className="grid h-11 w-11 shrink-0 place-items-center rounded-[10px] bg-white/16 hover:bg-white/25"><Lock className="h-[18px] w-[18px]" /></button>
+        </div>
+      </header>
+      <OfflineNote />
+    </>
+  );
+}
+
+/** F1 starts an order, as the bottom bar says; not from behind an open dialog. */
+export function useNewOrderKey(enabled = true) {
+  const router = useRouter();
+  useEffect(() => {
+    if (!enabled) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "F1") return;
+      e.preventDefault();
+      if (!document.querySelector('[role="dialog"]')) router.push("/pos");
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [enabled, router]);
+}
+
+/** The orange button that starts an order, on the bar of screens where that is the next thing to do. */
+export function NewOrderButton() {
+  return <Link href="/pos" className="flex h-11 shrink-0 items-center gap-2 rounded-[10px] bg-cta px-3.5 text-sm font-bold text-white hover:brightness-110"><Plus className="h-[18px] w-[18px]" />New order (F1)</Link>;
 }
 
 /** The bottom bar: the keys a cashier uses on this screen, then the shift and what is unpaid. */
 export function TillBottomBar({ keys, right }: { keys: [string, string][]; right?: React.ReactNode }) {
   const shift = useCatalogStore((s) => s.shift);
   return (
-    <footer className="no-print flex h-7 shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap bg-pos-bar px-3.5 text-[11px] text-white">
+    <footer className="no-print flex h-8 shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap bg-pos-bar px-4 text-xs text-white">
       {keys.map(([k, label]) => <span key={k}><b>{k}</b> {label}</span>)}
       <span className="ml-auto">{shift ? `Shift open since ${new Date(shift.opened_at).toDateString() === new Date().toDateString() ? formatTime(shift.opened_at) : formatDateTime(shift.opened_at)}` : "No shift open"}</span>
       {right}
@@ -160,7 +175,7 @@ export function BackArrow({ onClick, label, onBand }: { onClick: () => void; lab
   return <button type="button" onClick={onClick} aria-label={label} title={label} className={cn("grid h-[var(--t-btn)] w-[var(--t-btn)] shrink-0 place-items-center rounded-full", onBand ? "bg-white/16 text-white hover:bg-white/25" : "bg-fg/8 text-fg hover:bg-fg/15")}><ChevronLeft className="h-5 w-5" /></button>;
 }
 
-/** Every other simple screen's bar, the same height and colour: back on the left, the title, then the screen's own actions on the right. */
+/** The bar of a page laid over a screen (payment, sizes and extras), the same height and colour: back on the left, the title, then the screen's own actions on the right. */
 export function SimpleHeader({ back, backLabel, title, subtitle, right, titleId }: { back: string | (() => void); backLabel: string; title: string; subtitle?: React.ReactNode; right?: React.ReactNode; /** Names the full page this header tops (aria-labelledby). */ titleId?: string }) {
   const router = useRouter();
   return (

@@ -1,6 +1,8 @@
 module Api
   module V1
     class ReportsController < BaseController
+      include CashBranchGuard
+
       before_action -> { require_permission!("reports.view_all", "reports.view_branch", "reports.view_own") }
       before_action :set_range, except: :dashboard
 
@@ -8,6 +10,13 @@ module Api
         require_permission!("reports.view_all", "reports.view_branch")
         day = params[:business_day].present? ? Date.parse(params[:business_day]) : nil
         render json: Reports::Dashboard.build(current_branch, day)
+      end
+
+      # GET /reports/till_day?from=YYYY-MM-DD  the till's Daily sales popup: one business day. The money accounts (the Cash
+      # and Day book tabs) only for a member who may see finance.
+      def till_day
+        money = current_membership.can?("finance.view") || current_membership.can?("reports.view_all")
+        render json: Reports::TillDay.build(branch: current_branch, day: @from, accounts: money ? own_branch_accounts(PaymentAccount.active) : nil)
       end
 
       # GET /reports/dashboard/spec?period=today|yesterday|7d|30d|month|custom&from&to  SPEC KPI cards, charts and pills

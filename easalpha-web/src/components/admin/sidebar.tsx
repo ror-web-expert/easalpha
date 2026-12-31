@@ -329,7 +329,7 @@ function DayBar() {
  * instead of a page drawn around failing calls. The page's sidebar entry says what its calls need (nav.ts); a page that
  * asks less (staff lists, settings forms) shows read-only instead (QA of 6 Nov 2026, P5, P6).
  */
-function PageGuard({ children }: { children: React.ReactNode }) {
+export function PageGuard({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const perms = useAuthStore((s) => s.session?.permissions);
   const item = useMemo(() => guardItemFor(pathname ?? ""), [pathname]);
@@ -340,7 +340,7 @@ function PageGuard({ children }: { children: React.ReactNode }) {
 
 /** A page that belongs to a switched-off module (opened from a bookmark or an old link) explains where to switch it on
  *  instead of showing the API's module.disabled error. */
-function ModuleGate({ children }: { children: React.ReactNode }) {
+export function ModuleGate({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const modules = useModules();
   const item = useMemo(() => navItemFor(pathname, (it) => !!it.module), [pathname]);

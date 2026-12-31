@@ -236,7 +236,7 @@ export interface Promotion {
 
 export interface Catalog {
   generated_at: string;
-  business: { id: ID; name: string; currency: string; time_zone: string; phone?: string | null; logo_key?: string | null; settings: BusinessSettings };
+  business: { id: ID; name: string; currency: string; time_zone: string; phone?: string | null; logo_key?: string | null; plan?: { code: string; name: string } | null; settings: BusinessSettings };
   branch: Branch | null;
   tax_rates: TaxRate[]; stations: Station[]; menus: Menu[]; categories: Category[]; products: Product[];
   modifier_groups: ModifierGroup[]; deals: Deal[]; promotions: Promotion[]; since: string | null;

@@ -102,6 +102,32 @@ export function hasPrinter(settings: BusinessSettings | undefined | null): boole
   return isDesktop() || !!printServer(settings);
 }
 
+/** ready: jobs have somewhere to go. problem: they do not, with the reason. browser: the browser's own print window. */
+export interface PrinterCheck { state: "ready" | "problem" | "browser"; name: string; connection: string; error?: string }
+
+/**
+ * What the dashboard's printer icon shows. The desktop app says which printers are added and the print server whether it
+ * answers; neither can tell that a printer is switched off or out of paper before a job is sent, so a test slip does.
+ */
+export async function checkPrinter(settings: BusinessSettings | undefined | null): Promise<PrinterCheck> {
+  const desktop = desktopApp();
+  if (typeof desktop?.listPrinters === "function") {
+    try {
+      const all = await desktop.listPrinters();
+      const p = all.find((x) => x.role === "receipt") ?? all[0];
+      if (!p) return { state: "problem", name: "No printer added", connection: "EasAlpha desktop app", error: "Open printer setup and add your receipt printer." };
+      return { state: "ready", name: p.name, connection: `${{ network: "Network", usb: "USB", system: "Windows printer" }[p.kind] ?? p.kind} · ${p.width} mm paper` };
+    } catch (e) { return { state: "problem", name: "Printer", connection: "EasAlpha desktop app", error: errText(e) }; }
+  }
+  const ps = printServer(settings);
+  if (!ps) return { state: "browser", name: "Browser print window", connection: "No printer is connected to this till" };
+  const at = { name: "Print server", connection: `${ps.ip}:${ps.port}` };
+  try {
+    const res = await fetch(`http://${ps.ip}:${ps.port}/health`, { signal: AbortSignal.timeout(5000) });
+    return res.ok ? { state: "ready", ...at } : { state: "problem", ...at, error: `The print server replied ${res.status}.` };
+  } catch { return { state: "problem", ...at, error: "The print server does not answer. Check that its computer is on and the EasAlpha app is open there." }; }
+}
+
 /** Characters per line for the thermal paper width. */
 export function paperWidth(paper: string | number | null | undefined): number {
   return String(paper ?? "80") === "58" ? 32 : 48;

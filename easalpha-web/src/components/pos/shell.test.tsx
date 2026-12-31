@@ -30,7 +30,7 @@ describe("PosShell", () => {
     expect(screen.getByText("rows")).toBeTruthy();
   });
 
-  it("gives a simple till's screen the navy bar with its name and a Home button, and no classic tabs", () => {
+  it("gives a simple till's screen the navy bar with its name, the way back to the dashboard and F1, and no classic tabs", () => {
     withSettings({ "pos.simple_mode": "true" });
     render(<PosShell title="Delivery · 2 unassigned · 1 on the road" simple={{ title: "Rider orders", subtitle: "2 unassigned · 1 on the road" }}><p>rows</p></PosShell>);
     expect(screen.getByRole("heading", { name: "Rider orders" })).toBeTruthy();
@@ -38,8 +38,10 @@ describe("PosShell", () => {
     expect(screen.queryByRole("link", { name: "Sell" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Campaign" })).toBeNull();
     expect(screen.getByText("rows")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Home/ }));
-    expect(h.push).toHaveBeenCalledWith("/pos/home");
+    expect(screen.getByRole("link", { name: "Dashboard" })).toHaveAttribute("href", "/pos/home");
+    expect(screen.getByRole("contentinfo")).toHaveTextContent("F1 New order");
+    fireEvent.keyDown(window, { key: "F1" });
+    expect(h.push).toHaveBeenCalledWith("/pos");
   });
 
   it("falls back to a plain-text title when a screen names no simple bar", () => {

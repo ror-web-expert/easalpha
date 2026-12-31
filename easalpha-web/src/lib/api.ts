@@ -57,6 +57,8 @@ interface Principal { token: string | null; refresh: string | null; branchId: st
 function principalFor(area: AuthArea): Principal {
   if (area === "admin") {
     const s = useAuthStore.getState();
+    // Customers and Attendance opened from the till run on the cashier's own sign-in, which renews itself.
+    if (s.till && s.till.expiresAt === null) return principalFor("pos");
     return { token: s.session?.access_token ?? null, refresh: s.session?.refresh_token ?? null, branchId: s.branchId, kind: "admin" };
   }
   if (area === "pos") {
@@ -97,6 +99,7 @@ function applySession(kind: SessionArea, s: Session) {
  * ours. A tab that locked or signed out, or another cashier's sign-in, changes nothing here. True when ours changed.
  */
 export function adoptSavedSession(kind: SessionArea): boolean {
+  if (kind === "admin" && useAuthStore.getState().till) return false; // a PIN's session is not the saved login
   const mine = sessionStore(kind).getState().session;
   const saved = savedSession(kind);
   if (!mine || !saved?.refresh_token || saved.membership?.id !== mine.membership?.id || saved.app !== mine.app || saved.refresh_token === mine.refresh_token) return false;

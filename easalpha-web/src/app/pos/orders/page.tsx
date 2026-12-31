@@ -23,7 +23,7 @@ import { formatTime } from "@/lib/dates";
 import { cn, titleCase } from "@/lib/utils";
 import { hasPrinter, paymentSlipLines, printJob, receiptLines, toastPrintFailed } from "@/lib/print";
 import { PosShell } from "@/components/pos/shell";
-import { BackArrow, TillBottomBar, TillEmpty, TillTopBar } from "@/components/pos/simple-chrome";
+import { NewOrderButton, TillBottomBar, TillEmpty, TillTopBar } from "@/components/pos/simple-chrome";
 import { settingBool } from "@/lib/pos-rules";
 import { ReceiptDialog } from "@/components/pos/receipt-dialog";
 import { filterOrders, OrdersList, orderName } from "@/components/pos/orders-list";
@@ -200,14 +200,9 @@ function OrdersScreen() {
   if (simple) {
     return (
       <div className="flex h-dvh flex-col bg-page text-[13px] text-fg">
-        <TillTopBar />
+        <TillTopBar title="Orders" subtitle={`${day === today ? "Today" : day} · ${openCount} open`} action={<NewOrderButton />} />
         <div className="flex min-h-0 flex-1 items-stretch">
           <aside className="flex w-[260px] shrink-0 flex-col gap-2 border-r border-border bg-high px-2.5 pb-1.5 pt-3 xl:w-[300px]">
-            <div className="flex shrink-0 items-center gap-1.5">
-              <BackArrow label="Home" onClick={() => router.push("/pos/home")} />
-              <div className="min-w-0 flex-1 leading-tight"><h1 className="truncate text-[15px] font-bold">Orders</h1><div className="truncate text-[11px] text-fg-secondary">{day === today ? "Today" : day} · {openCount} open</div></div>
-              <button type="button" onClick={() => router.push("/pos")} className="h-[var(--t-btn)] shrink-0 rounded-lg bg-cta px-2.5 text-[11px] font-semibold text-white hover:brightness-110">New order F1</button>
-            </div>
           <OrdersList dense ref={searchRef} rows={byState} selectedId={sel?.id} onSelect={setSel} onQuickPay={takePayment} onRefresh={() => void refresh()} refreshing={refreshing} offline={status === "offline"}
             day={today} thresholds={thresholds} now={now} currency={currency} type={typeF} onType={setTypeF} q={q} onQ={setQ} onEnter={(first) => { if (first) setSel(first); }}
             emptyText={EMPTY_VIEW[tab]} className="flex-1"

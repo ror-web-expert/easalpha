@@ -28,6 +28,14 @@ module Auth
       }.merge(app.to_s == "pos" ? Sync::Signature.fields_for(refresh) : {})
     end
 
+    # A page opened on a till by PIN (Expenses, Reports): the same shape as a sign-in, but an access token alone.
+    def self.unlock(membership:, device:)
+      { access_token: TokenService.access_token(user: membership.user, membership: membership, app: "pos", device: device, branch: device.branch),
+        refresh_token: nil, token_type: "Bearer", expires_in: TokenService::ACCESS_TTL.to_i, app: "pos", user: Serializers.user(membership.user),
+        business: Serializers.business(membership.business), branch: Serializers.branch(device.branch), membership: Serializers.membership(membership),
+        permissions: membership.permission_codes, modules: BusinessModules.all(membership.business), businesses: [] }
+    end
+
     # The businesses this person belongs to, with the apps each membership opens, so the admin's switcher offers only
     # the ones it can open (QA of 6 Nov 2026, P4).
     def self.businesses_of(user)

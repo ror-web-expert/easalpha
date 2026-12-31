@@ -4,12 +4,12 @@ import type { LocalOrder } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
 
 // The simple till's Home, changed at the owner's request on 22 Dec 2026: five active orders in view and a scrollbar for
-// the rest; quick actions for Preparing, Unpaid, Paid and Waiters with their counts; no Reports or More (the admin).
+// the rest; quick actions for Preparing, Unpaid, Paid and Waiters with their counts; since 31 Dec 2026 Reports, Expenses and More again (EASALPHA_POS_SPEC 1.5).
 const h = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn(), rows: [] as LocalOrder[] }));
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push, replace: h.replace }) }));
 vi.mock("@/store/device", () => {
-  const state = { branch: { day_end_time: "02:01" } };
+  const state = { branch: { day_end_time: "02:01" }, session: { permissions: ["customers.view", "staff.manage"] } };
   return { useDeviceStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }), usePosCan: () => () => true };
 });
 vi.mock("@/store/catalog", () => {
@@ -17,9 +17,12 @@ vi.mock("@/store/catalog", () => {
   return { useCatalogStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }) };
 });
 vi.mock("@/lib/pos-actions", () => ({ listLocalOrders: async () => h.rows, refreshOrdersFromServer: async () => undefined }));
-vi.mock("@/components/pos/simple-chrome", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/components/pos/simple-chrome")>()), TillTopBar: () => null, TillBottomBar: () => null }));
+vi.mock("@/components/pos/home-top-bar", () => ({ HomeTopBar: () => null }));
+vi.mock("@/components/pos/simple-chrome", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/components/pos/simple-chrome")>()), TillBottomBar: () => null }));
 
-vi.mock("@/components/pos/home-tools", () => ({ DailySales: () => null, Calculator: () => null }));
+vi.mock("@/components/pos/home-tools", () => ({ Calculator: () => null }));
+vi.mock("@/components/pos/daily-sales", () => ({ DailySales: () => null }));
+vi.mock("@/components/pos/pin-unlock", () => ({ PinUnlock: ({ area }: { area: string | null }) => (area ? <div>PIN for {area}</div> : null) }));
 
 import PosHomePage from "./page";
 
@@ -71,14 +74,35 @@ describe("simple Home", () => {
     expect(tile("state-waiters")).toHaveAttribute("href", "/pos/waiters");
   });
 
-  it("keeps the till's own actions and leaves the admin out: no Reports, no More", async () => {
+  it("shows the approved quick actions in order, and More with the count of what is inside", async () => {
     render(<PosHomePage />);
     const actions = screen.getByRole("region", { name: "Quick actions" });
-    expect(within(actions).queryByText("Reports")).toBeNull();
-    expect(within(actions).queryByText("More")).toBeNull();
-    expect(within(actions).queryByText("Expenses")).toBeNull();
-    expect(within(actions).getByText("Shift & cash").closest("a")).toHaveAttribute("href", "/pos/shift");
-    for (const label of ["Orders", "Kitchen display", "Rider orders", "QR orders"]) expect(within(actions).getByText(label)).toBeInTheDocument();
+    const names = ["Orders", "Kitchen display", "Expenses", "Reports", "Rider orders", "QR orders", "Web orders", "Marketing", "Shift & cash", "More"];
+    const found = names.map((n) => within(actions).getByText(n));
+    for (let i = 1; i < found.length; i++) expect(found[i - 1].compareDocumentPosition(found[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(found[5].closest("a")).toHaveAttribute("href", "/pos/qr?show=table");
+    expect(found[6].closest("a")).toHaveAttribute("href", "/pos/qr?show=web");
+    expect(found[9].closest("button")).toHaveTextContent("6");
+    fireEvent.click(found[9]);
+    const panel = screen.getByRole("dialog", { name: "More actions" });
+    for (const n of ["Customers", "Settings", "Tables", "Waiters", "Calculator", "Attendance"]) expect(within(panel).getByText(n)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId("state-paid")).toHaveTextContent(/1$/));
+  });
+
+  it("asks for a PIN before Expenses and Reports", async () => {
+    render(<PosHomePage />);
+    fireEvent.click(screen.getByText("Reports"));
+    expect(screen.getByText("PIN for reports")).toBeInTheDocument();
+    expect(h.push).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId("state-paid")).toHaveTextContent(/1$/));
+  });
+
+  it("answers its bottom bar's keys: F1 a new order, F7 the orders", async () => {
+    render(<PosHomePage />);
+    fireEvent.keyDown(window, { key: "F7" });
+    expect(h.push).toHaveBeenLastCalledWith("/pos/orders");
+    fireEvent.keyDown(window, { key: "F1" });
+    expect(h.push).toHaveBeenLastCalledWith("/pos");
     await waitFor(() => expect(screen.getByTestId("state-paid")).toHaveTextContent(/1$/));
   });
 });

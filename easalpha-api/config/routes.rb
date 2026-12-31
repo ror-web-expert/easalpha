@@ -51,6 +51,7 @@ Rails.application.routes.draw do
           post :pair
           post :register
           post :pin_login
+          post :pin_unlock
           post :heartbeat
         end
       end
@@ -201,6 +202,7 @@ Rails.application.routes.draw do
       patch "whatsapp/templates/:id", to: "whatsapp#update_template"
       delete "whatsapp/templates/:id", to: "whatsapp#destroy_template"
       get "whatsapp/variables", to: "whatsapp#variables"
+      get "whatsapp/status", to: "whatsapp#status"
       get "whatsapp/connection", to: "whatsapp#connection"
       post "whatsapp/connection/start", to: "whatsapp#start_connection"
       post "whatsapp/connection/logout", to: "whatsapp#logout_connection"
@@ -219,6 +221,7 @@ Rails.application.routes.draw do
         end
       end
       get "day_close", to: "day_closes#show"
+      get "reports/till_day", to: "reports#till_day"
       get "reports/dashboard", to: "reports#dashboard"
       get "reports/dashboard/spec", to: "reports#dashboard_spec"
       get "reports/dashboard/all", to: "reports#dashboard_all"

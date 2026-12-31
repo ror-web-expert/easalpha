@@ -88,15 +88,23 @@ The till has two looks. The logic is the same (`easalpha-web/src/app/pos/page.ts
 | | Classic till | Simple mode |
 |---|---|---|
 | Switch | A choice: `pos.simple_mode` off | `pos.simple_mode` on, in Settings, Point of Sale, Display Settings. On by default for every business; one that switched it off keeps the classic till |
-| After the PIN | Sell screen | Home (`/pos/home`): New Order tile, Active orders, Quick actions with counts for Preparing, Unpaid, Paid and Waiters |
+| After the PIN | Sell screen | Home (`/pos/home`): New Order tile, Active orders, counts for Preparing, Unpaid, Paid and Waiters, and the Quick actions: Orders, Kitchen display, Expenses (PIN), Reports (PIN), Rider orders, QR orders, Web orders, Marketing, Shift & cash, and More (Customers, Settings, Tables, Waiters, Calculator, Attendance). A tile the role cannot use is left out |
 | Menu | Category tabs and item tiles | Compact photo menu: categories with pictures in a white bar on the left, the order type and the search above the tiles, the cart on the right. Favourites first, every category on one scrolling page. `pos.simple_mode.columns` tiles in a row (7, from 3 to 8; fewer on a small screen) |
 | Size | One size | `pos.simple_mode.size`: automatic (compact with a mouse, larger buttons on a touch screen), compact or touch |
-| Bars | The admin colours | A navy to teal bar on top (business, branch, till, clock, cashier, connection, printer, lock) and one below (the keys, the shift, today's sales, unpaid orders) |
+| Bars | The admin colours | A navy to teal bar on top and one below on every screen. The dashboard's top bar has the greeting, who and where, the version, role, plan and hours, the clock with seconds, and the icons: Daily sales, Cash analytics, Refresh, Dark mode, Offline orders, Pending from earlier days, Printer status, Help and support, Settings, Log out. Every other screen has the short bar: Dashboard, the screen's name, Online, the person, Lock. The bottom bar has the screen's keys, the shift and the unpaid orders |
 | Sizes and extras | A sheet over the menu | A full page |
 | Payment | A dialog (F8) | **Pay** (F10) places the order and opens the Quick Pay window. Discounts, tips and split bills are on the full page, under More options |
 | After payment | Receipt dialog | Order confirmed page with the token number |
 | Paper | Kitchen ticket and receipt | Order slip, add-on slip, payment slip |
-| Tabs | Sell, Orders, QR orders, Delivery, Shift, Campaign, Attention | Opened from Home, each with a Home button |
+| Tabs | Sell, Orders, QR orders, Delivery, Shift, Campaign, Attention | Opened from the dashboard, each with a Dashboard button; F1 starts a new order from any of them |
+| Expenses and Reports | In the admin panel only | A 4-digit PIN, the cashier's own or a manager's, opens the admin's own pages between the till's bars. The PIN's holder needs the area's permission; five wrong PINs lock the till as at sign-in. It lasts about 15 minutes, then asks again; Dashboard, Lock, the idle lock and a reload close it. It needs the internet and never touches an admin login saved in the browser. Every opening is in the activity log (`pin_unlock`). Customers and Attendance open the same way on the cashier's own sign-in, without a PIN |
+| Daily sales | - | The top bar's icon or F9: one business day, live or earlier, with Summary, Order sales, Detailed report, Cash, Day book and My report; Print, WhatsApp and PDF. Total sales counts completed orders only; open ones are under Unpaid. Needs a reports permission (Cash and Day book also `finance.view` or `reports.view_all`); anyone else sees their own day |
+
+The printer icon's dot is green when a printer is added in the desktop app or the print server answers, red when neither
+is so or a test slip failed, and grey when the till prints through the browser. A printer that is switched off shows only when
+something is printed, so the card has Print test slip. The green dot on the store's letter means WhatsApp messages can go
+out (`GET /whatsapp/status`, any signed-in member; it returns yes or no and never the number). Cash analytics, Offline
+orders and Settings are hidden from roles without them.
 
 Both tills have an Orders panel inside the sell screen (F7 switches between Menu and Orders), with filters for the
 state (Open, Unpaid, Paid, All) and the waiter (every order taker by name, with a count). In Simple mode the left bar has Menu, Orders and

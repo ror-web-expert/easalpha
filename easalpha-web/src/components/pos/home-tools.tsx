@@ -1,5 +1,6 @@
 "use client";
-// The simple Home's Daily Sales popup (the cashier's own day, with Print and WhatsApp) and calculator (31 Dec 2026).
+// The dashboard's calculator, and Daily sales for a cashier who may see only their own day (31 Dec 2026).
+// Everyone with the reports permission gets the whole business: daily-sales.tsx.
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, errorMessage } from "@/lib/api";
@@ -13,7 +14,8 @@ import { useSyncStore } from "@/store/sync";
 import { Button, Dialog } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
-export function DailySales({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** A cashier without the reports permission: their own day only. */
+export function MyDaySales({ open, onClose }: { open: boolean; onClose: () => void }) {
   const business = useCatalogStore((s) => s.catalog?.business);
   const cashier = useDeviceStore((s) => s.session?.user?.name);
   const offline = useSyncStore((s) => s.status === "offline");
@@ -40,30 +42,35 @@ export function DailySales({ open, onClose }: { open: boolean; onClose: () => vo
   );
 }
 
-const KEYS = ["C", "⌫", "÷", "×", "7", "8", "9", "-", "4", "5", "6", "+", "1", "2", "3", "=", "0", "."];
+const KEYS = ["C", "⌫", "%", "÷", "7", "8", "9", "×", "4", "5", "6", "-", "1", "2", "3", "+", "0", ".", "="];
 const TYPED: Record<string, string> = { Enter: "=", "/": "÷", "*": "×", Backspace: "⌫", Delete: "C" };
-export function Calculator({ open, onClose }: { open: boolean; onClose: () => void }) {
+const KEY_NAMES: Record<string, string> = { C: "Clear", "⌫": "Delete the last digit", "%": "Percent" };
+/** The calculator's display and keys: the Calculator window, and the Cash tab of Daily sales. Typing works while it shows. */
+export function CalcPad({ active }: { active: boolean }) {
   const [c, setC] = useState(CALC_START);
   useEffect(() => {
-    if (!open) return;
+    if (!active) return;
     const onKey = (e: KeyboardEvent) => {
       const k = TYPED[e.key] ?? e.key;
-      if (!KEYS.includes(k)) return;
+      if (!KEYS.includes(k) || e.ctrlKey || e.metaKey || (e.target instanceof HTMLElement && e.target.matches("input, textarea, select"))) return;
       e.preventDefault();
       setC((v) => calcPress(v, k));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  }, [active]);
   return (
-    <Dialog open={open} onClose={onClose} title="Calculator" size="sm">
+    <>
       <div aria-live="polite" data-testid="calc-shown" className="mb-3 truncate rounded-[10px] border border-border bg-page px-4 py-3 text-right text-3xl font-bold tabular">{c.shown}</div>
       <div className="grid grid-cols-4 gap-2 pb-4">
         {KEYS.map((k) => (
-          <button key={k} type="button" onClick={() => setC((v) => calcPress(v, k))} aria-label={k === "⌫" ? "Delete the last digit" : k === "C" ? "Clear" : k}
-            className={cn("h-12 rounded-[10px] text-lg font-semibold", k === "=" ? "row-span-2 h-auto bg-teal-700 text-white" : k === "0" ? "col-span-2 border border-border bg-high" : /[\d.]/.test(k) ? "border border-border bg-high hover:bg-muted" : k === "C" ? "bg-red-100 text-red-800" : "bg-fg/8 hover:bg-fg/15")}>{k}</button>
+          <button key={k} type="button" onClick={() => setC((v) => calcPress(v, k))} aria-label={KEY_NAMES[k] ?? k}
+            className={cn("h-12 rounded-[10px] text-lg font-semibold", k === "=" ? "bg-teal-700 text-white" : /[\d.]/.test(k) ? "border border-border bg-high hover:bg-muted" : k === "C" ? "bg-red-100 text-red-800" : "bg-fg/8 hover:bg-fg/15", k === "0" && "col-span-2")}>{k}</button>
         ))}
       </div>
-    </Dialog>
+    </>
   );
+}
+export function Calculator({ open, onClose }: { open: boolean; onClose: () => void }) {
+  return <Dialog open={open} onClose={onClose} title="Calculator" size="sm"><CalcPad active={open} /></Dialog>;
 }

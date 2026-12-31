@@ -34,6 +34,8 @@ export function calcPress(c: Calc, key: string): Calc {
   if (key === ".") return c.fresh ? { ...c, shown: "0.", fresh: false } : c.shown.includes(".") ? c : { ...c, shown: `${c.shown}.` };
   if (key === "⌫") return c.fresh ? c : { ...c, shown: c.shown.length > 1 ? c.shown.slice(0, -1) : "0" };
   const now = Number(c.shown);
+  // As on a counter calculator: 500 + 10 % adds 10% of 500; anywhere else % is a hundredth.
+  if (key === "%") return { ...c, shown: tidy(c.held !== null && (c.op === "+" || c.op === "-") ? (c.held * now) / 100 : now / 100), fresh: false };
   if (key === "=") return c.op && c.held !== null ? { shown: tidy(work(c.held, c.op, now)), held: null, op: null, fresh: true } : { ...c, fresh: true };
   // An operator pressed right after another replaces it.
   if (c.op && c.held !== null && !c.fresh) { const r = tidy(work(c.held, c.op, now)); return r === "Error" ? { ...CALC_START, shown: r } : { shown: r, held: Number(r), op: key, fresh: true }; }

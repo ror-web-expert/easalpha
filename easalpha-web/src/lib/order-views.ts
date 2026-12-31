@@ -93,7 +93,7 @@ export function ageThresholds(settings: Record<string, unknown> | null | undefin
 export type AgeTone = "normal" | "amber" | "red";
 export interface OrderAge { minutes: number; label: string; tone: AgeTone; className: string }
 
-const AGE_CLASS: Record<AgeTone, string> = { normal: "text-fg-muted", amber: "text-amber-700 font-semibold", red: "text-red-700 font-semibold" };
+const AGE_CLASS: Record<AgeTone, string> = { normal: "text-fg-muted", amber: "text-amber-700 dark:text-amber-300 font-semibold", red: "text-red-700 dark:text-red-300 font-semibold" };
 
 /** Minutes since the order was taken, as a short label ("just now", "12 min", "1 h 05 min") with its colour. */
 export function orderAge(o: Pick<LocalOrder, "created_at" | "client_created_at">, thresholds: AgeThresholds = DEFAULT_AGE, now: number = Date.now()): OrderAge {

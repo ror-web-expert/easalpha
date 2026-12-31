@@ -47,7 +47,8 @@ describe("Waiters", () => {
   });
   it("opens the Orders screen on the waiter tapped: their open orders, or all of today's when none is open", async () => {
     render(<WaitersPage />);
-    await waitFor(() => expect(screen.getAllByTestId("waiter-card")[0]).toHaveTextContent("Bilal"));
+    // With their orders: the card is there, still at 0, a moment before the till's orders are read.
+    await waitFor(() => expect(screen.getAllByTestId("waiter-card")[0]).toHaveTextContent(/Bilal.*Open2/));
     fireEvent.click(screen.getAllByTestId("waiter-card")[0]);
     expect(h.push).toHaveBeenLastCalledWith("/pos/orders?show=open&waiter=w2");
     fireEvent.click(screen.getAllByTestId("waiter-card")[1]);

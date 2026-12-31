@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useDeviceStore } from "@/store/device";
 import { useCartStore } from "@/store/cart";
@@ -11,6 +11,8 @@ import { loadCurrentShift, pruneOldOrders } from "@/lib/pos-actions";
 import { settingValue } from "@/lib/pricing";
 import { simpleOn, useRememberTillScreen } from "@/lib/till-entry";
 import { Loading } from "@/components/ui";
+import { useAuthStore } from "@/store/auth";
+import { useIdleLock } from "@/lib/use-idle-lock";
 import { WebOrderAlert } from "./web-order-alert";
 
 /** Client side of the till: service worker, route guards, sync, the inactivity lock and the touch-screen rules. */
@@ -25,9 +27,7 @@ export function PosRoot({ children }: { children: React.ReactNode }) {
   // Settings, Point of Sale: pos.lock_minutes, 0 for never; the device store's 5 stands in until a catalog is downloaded.
   const lockAfter = Number(settingValue(settings, "pos.lock_minutes", lockMinutes));
   const lock = useDeviceStore((s) => s.lock);
-  const touch = useDeviceStore((s) => s.touch);
   const catalogLoaded = useCatalogStore((s) => s.loaded);
-  const lastActivity = useRef(Date.now());
 
   // The desktop app's Reload (up to 0.6.1) opens /setup, which brings the till back to the page noted here.
   useRememberTillScreen();
@@ -85,17 +85,9 @@ export function PosRoot({ children }: { children: React.ReactNode }) {
     return stop;
   }, [signedIn, tillData]);
 
-  // Inactivity lock
-  useEffect(() => {
-    if (!session || !(lockAfter > 0)) return;
-    const bump = () => { lastActivity.current = Date.now(); };
-    const events = ["pointerdown", "keydown", "touchstart"];
-    events.forEach((e) => window.addEventListener(e, bump));
-    const t = setInterval(() => {
-      if (Date.now() - lastActivity.current > lockAfter * 60_000) { lock(); router.replace("/pos/pin"); }
-    }, 10_000);
-    return () => { events.forEach((e) => window.removeEventListener(e, bump)); clearInterval(t); };
-  }, [session, lockAfter, lock, router, touch]);
+  useIdleLock(!!session, lockAfter, useCallback(() => { lock(); router.replace("/pos/pin"); }, [lock, router]));
+  // Back from Expenses or Reports: what the PIN opened closes here, before anything else can use it.
+  useEffect(() => { useAuthStore.getState().leaveTill(); }, []);
 
   // The root is exactly the visible screen (dvh leaves out the browser's address bar) and scrolls itself only when a
   // page is taller, such as the PIN pad on a short landscape tablet; the page behind never moves.

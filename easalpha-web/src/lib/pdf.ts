@@ -13,6 +13,8 @@ export type PdfOptions = {
   details?: [string, string][];
   /** Further tables printed under the first, each with its own heading (the ARFAPOS reports print several). */
   sections?: { title: string; columns: PdfColumn[]; rows: Record<string, unknown>[] }[];
+  /** Who it is from, when that is not the admin login (the till's reports). */
+  from?: { name: string; lines: string[] };
 };
 
 /** Who the document is from: the business, and the branch's address and phone when the session has them. */
@@ -102,13 +104,13 @@ export function splitFigure(text: string): { label: string; value: string } {
   return { label: "", value: text };
 }
 
-export async function exportTablePdf({ title: rawTitle, subtitle, columns, rows, footer, filename, landscape, details, sections }: PdfOptions): Promise<void> {
+export async function exportTablePdf({ title: rawTitle, subtitle, columns, rows, footer, filename, landscape, details, sections, from }: PdfOptions): Promise<void> {
   const [{ jsPDF }, { default: autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
   const doc = new jsPDF({ orientation: landscape ? "landscape" : "portrait", unit: "pt", format: "a4" });
   const width = doc.internal.pageSize.getWidth();
   const height = doc.internal.pageSize.getHeight();
   const title = pdfSafe(rawTitle);
-  const lh = letterhead();
+  const lh = from ?? letterhead();
   const head = lh ? { name: pdfSafe(lh.name), lines: lh.lines.map(pdfSafe) } : null;
   const printed = `Printed ${formatDateTime(new Date())}`;
   const TOP = 46; // where content starts on a continuation page, under the slim band

@@ -8,7 +8,8 @@ import { useDeviceStore, usePosCan } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { useSyncStore } from "@/store/sync";
 import { SyncBadge } from "./sync-badge";
-import { SimpleHeader } from "./simple-chrome";
+import { TillBottomBar, TillTopBar, useNewOrderKey } from "./simple-chrome";
+import { OpenSummary } from "./open-summary";
 import { useTillLive } from "./live";
 import { Button, ConfirmDialog, Dialog } from "@/components/ui";
 import { useThemeStore } from "@/store/theme";
@@ -82,13 +83,17 @@ export function PosShell({ children, title, simple }: { children: React.ReactNod
   const doLock = () => { setLockOpen(false); lock(); router.replace("/pos/pin"); };
   const tabs = TABS.filter((t) => !("perms" in t && t.perms) || can(...(t as { perms: string[] }).perms));
 
+  const simpleMode = settingBool(settings ?? {}, "pos.simple_mode", false);
+  useNewOrderKey(simpleMode && pathname !== "/pos"); // the sell screen has its own F1
+
   // Simple mode: the screens Home opens (Rider orders, QR orders, Marketing, Shift & cash...) carry the simple navy bar
   // with a Home button, not the classic tab bar, which led back to the menu rather than Home.
-  if (settingBool(settings ?? {}, "pos.simple_mode", false)) {
+  if (simpleMode) {
     return (
       <div className="flex h-dvh flex-col">
-        <SimpleHeader back="/pos/home" backLabel="Home" title={simple?.title ?? (typeof title === "string" ? title : "EasAlpha")} subtitle={simple?.subtitle} right={simple?.right} />
+        <TillTopBar title={simple?.title ?? (typeof title === "string" ? title : "EasAlpha")} subtitle={simple?.subtitle} action={simple?.right} />
         <div className="till-compact min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <TillBottomBar keys={[["F1", "New order"]]} right={<OpenSummary />} />
       </div>
     );
   }

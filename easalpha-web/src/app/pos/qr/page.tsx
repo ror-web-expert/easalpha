@@ -19,10 +19,17 @@ import { rejectReasons } from "@/components/orders/web-order-view";
 import { Badge, Button, EmptyState } from "@/components/ui";
 import { cn } from "@/lib/utils";
 
-function QrOrdersList() {
+type Show = "all" | "table" | "web";
+const SHOWS: { key: Show; label: string }[] = [{ key: "all", label: "All" }, { key: "table", label: "QR (tables)" }, { key: "web", label: "Web" }];
+
+/** The orders waiting to be accepted: from a table's QR card, from the website, or both (the dashboard's two tiles). */
+function QrOrdersList({ start }: { start: Show }) {
+  const [show, setShow] = useState<Show>(start);
   const router = useRouter();
   const currency = useCatalogStore((s) => s.catalog?.business.currency);
-  const { pending, requests, available, live, loading, lastAt } = useLiveStore();
+  const { pending: every, requests, available, live, loading, lastAt } = useLiveStore();
+  const pending = every.filter((o) => show === "all" || (show === "table") === !!o.table_code);
+  const title = show === "web" ? "Web orders" : "QR orders";
   const [busy, setBusy] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState<QrOrder | null>(null);
 
@@ -56,8 +63,8 @@ function QrOrdersList() {
   };
 
   return (
-    <PosShell title={<span className="flex items-center gap-2">QR orders {live ? <Wifi className="h-4 w-4 text-success" /> : <WifiOff className="h-4 w-4 text-fg-muted" />}{lastAt ? <span className="hidden text-xs text-fg-muted md:inline">updated {formatTime(lastAt)}</span> : null}</span>}
-      simple={{ title: "QR orders", subtitle: <span className="flex items-center gap-1.5">{live ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}{live ? "Live" : "Not live"}{lastAt ? ` · updated ${formatTime(lastAt)}` : ""}</span> }}>
+    <PosShell title={<span className="flex items-center gap-2">{title} {live ? <Wifi className="h-4 w-4 text-success" /> : <WifiOff className="h-4 w-4 text-fg-muted" />}{lastAt ? <span className="hidden text-xs text-fg-muted md:inline">updated {formatTime(lastAt)}</span> : null}</span>}
+      simple={{ title, subtitle: <span className="flex items-center gap-1.5">{live ? <Wifi className="h-3.5 w-3.5" /> : <WifiOff className="h-3.5 w-3.5" />}{live ? "Live" : "Not live"}{lastAt ? ` · updated ${formatTime(lastAt)}` : ""}</span> }}>
       <div className="flex h-full flex-col">
         {requests.length ? (
           <div className="flex gap-2 overflow-x-auto border-b bg-warning-soft/60 p-2">
@@ -74,6 +81,7 @@ function QrOrdersList() {
           </div>
         ) : null}
         <div className="flex items-center gap-2 border-b bg-card p-2">
+          <div role="group" aria-label="Show" className="flex gap-1.5">{SHOWS.map((x) => <button key={x.key} type="button" aria-pressed={show === x.key} onClick={() => setShow(x.key)} className={cn("h-11 rounded-lg px-3 text-sm font-semibold", show === x.key ? "bg-teal-700 text-white" : "border bg-card hover:bg-muted")}>{x.label}</button>)}</div>
           <div className="text-sm text-fg-secondary">{available ? `${pending.length} waiting for approval · refreshes every 10 s` : "This login cannot see QR orders."}</div>
           <div className="flex-1" />
           <Button variant="secondary" size="lg" onClick={() => refreshLive()} loading={loading}><RefreshCw className="h-4 w-4" /> Refresh</Button>
@@ -108,7 +116,7 @@ function QrOrdersList() {
               </div>
             </div>
           ))}
-          {!pending.length ? <EmptyState icon={QrCode} title="No QR orders waiting" hint="Guests who order from a table card show here when the branch asks the cashier to accept first. Waiter calls and bill requests appear in the strip above." className="col-span-full m-4" /> : null}
+          {!pending.length ? <EmptyState icon={QrCode} title={show === "web" ? "No web orders waiting" : "No QR orders waiting"} hint={show === "web" ? "Orders from your website show here until you approve or reject them." : "Guests who order from a table card show here when the branch asks the cashier to accept first. Waiter calls and bill requests appear in the strip above."} className="col-span-full m-4" /> : null}
         </div>
       </div>
       <ReasonDialog open={!!rejecting} onClose={() => setRejecting(null)} onConfirm={reject} title={rejecting ? `Reject ${rejecting.table_code ? `table ${rejecting.table_code}` : rejecting.label}` : "Reject"} description="The guest sees the reason. Items already sent to the kitchen stay on the bill." confirmLabel="Reject order" loading={!!busy} presets={rejectReasons(rejecting?.source ?? "qr")} />
@@ -120,7 +128,7 @@ function QrOrdersList() {
 function QrOrders() {
   const params = useSearchParams();
   const id = params.get("order");
-  return id ? <WebOrderScreen key={id} id={id} back={params.get("back")} /> : <QrOrdersList />;
+  return id ? <WebOrderScreen key={id} id={id} back={params.get("back")} /> : <QrOrdersList key={params.get("show") ?? "all"} start={(["table", "web"] as const).find((x) => x === params.get("show")) ?? "all"} />;
 }
 
 export default function QrOrdersPage() {

@@ -17,7 +17,7 @@ import { formatMoney } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/components/ui";
-import { BackArrow, initials, SimplePill, TillBottomBar, TillEmpty, TillTopBar } from "./simple-chrome";
+import { initials, SimplePill, TillBottomBar, TillEmpty, TillTopBar } from "./simple-chrome";
 import { CustomerSearch } from "./customer-search";
 import { modalOpen } from "./scanner";
 import { CATEGORY_TINTS } from "@/lib/pos-tints";
@@ -148,14 +148,10 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
   return (
     <div className="flex h-dvh flex-col bg-page">
       <div className="contents" inert={covered || undefined}>
-      <TillTopBar />
+      <TillTopBar title={reopened && cart.label ? `Order ${cart.label}` : "New order"} />
       <div className="flex min-h-0 flex-1 items-stretch text-[13px]">
         {/* Left bar: the categories, or the running orders (B1) */}
         <nav aria-label={leftPane === "orders" ? "Orders panel" : "Categories"} className={cn("flex shrink-0 flex-col gap-2 border-r border-border bg-high px-2.5 pb-1.5 pt-3", leftPane === "orders" ? "w-[260px] xl:w-[300px]" : "w-[212px] xl:w-[232px]")}>
-          <div className="flex shrink-0 items-center gap-1.5">
-            <BackArrow label="Home" onClick={() => router.push("/pos/home")} />
-            <h1 className="min-w-0 flex-1 text-[13px] font-bold leading-tight text-fg xl:text-[15px]">{leftPane === "orders" ? "Orders" : reopened && cart.label ? `Order ${cart.label}` : "New order"}</h1>
-          </div>
           {onLeftPane ? (
             <div role="group" aria-label="Left bar" className={cn("grid shrink-0 gap-1", leftPane === "orders" ? "grid-cols-3" : "grid-cols-[1fr_1.6fr_1fr]")}>
               {(["menu", "orders"] as const).map((pane) => (

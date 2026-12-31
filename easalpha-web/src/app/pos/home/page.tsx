@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bike, Calculator as CalculatorIcon, ChartNoAxesColumn, ChefHat, CircleCheck, HandCoins, ListOrdered, Megaphone, MonitorPlay, QrCode, ShoppingCart, Users, Wallet } from "lucide-react";
+import { Armchair, BarChart3, Calculator as CalculatorIcon, ChefHat, CircleCheck, FileText, Fingerprint, Globe, HandCoins, LayoutGrid, ListOrdered, Megaphone, QrCode, Receipt, RefreshCw, Settings as SettingsIcon, ShoppingCart, Truck, UserRound, Users, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { type LocalOrder } from "@/lib/db";
 import { listLocalOrders, refreshOrdersFromServer } from "@/lib/pos-actions";
@@ -12,10 +12,16 @@ import { settingBool } from "@/lib/pos-rules";
 import { useDeviceStore, usePosCan } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { formatMoney } from "@/lib/money";
-import { RIDER_PERMS } from "@/components/admin/riders-helpers";
 import { cn } from "@/lib/utils";
-import { DailySales, Calculator } from "@/components/pos/home-tools";
-import { SimplePill, TillBottomBar, TillEmpty, TillTopBar, statusBadge, typeBadgeClass, typeLabel } from "@/components/pos/simple-chrome";
+import { Calculator } from "@/components/pos/home-tools";
+import { DailySales } from "@/components/pos/daily-sales";
+import { PinUnlock, type PinArea } from "@/components/pos/pin-unlock";
+import { guardItemFor, pageAllows } from "@/components/admin/nav";
+import { TILL_AREAS } from "@/components/pos/till-frame";
+import { useAuthStore, type TillArea } from "@/store/auth";
+import { Dialog } from "@/components/ui";
+import { HomeTopBar } from "@/components/pos/home-top-bar";
+import { SimplePill, TillBottomBar, TillEmpty, statusBadge, typeBadgeClass, typeLabel } from "@/components/pos/simple-chrome";
 
 // Simple mode Home (docs/FLOWS.md/01-home.html): after the PIN the cashier lands here. One big New Order
 // tile (F1), the day's active orders as a table, and the quick actions. Off-switch or classic mode: /pos.
@@ -25,21 +31,38 @@ import { SimplePill, TillBottomBar, TillEmpty, TillTopBar, statusBadge, typeBadg
 // Reports and More (the admin panel) left the till; Expenses became "Shift & cash", the till's only way to its shift
 // (pay-outs, cash count, closing).
 //
-// 31 Dec 2026, the approved design: the navy bars, one compact screen that needs no scrolling on a 768 px laptop, and two
-// tools, the cashier's Daily sales (print, WhatsApp) and a calculator.
+// 31 Dec 2026, the approved design (EASALPHA_POS_SPEC 1.5 to 1.8): Expenses and Reports are back behind a PIN, More holds
+// what is used less, and Daily sales opens from the top bar or F9.
 
 const OPEN = OPEN_STATUSES;
 
-/** The quick actions row, with the soft colour tokens.css gives each one. Every target already exists. */
-const ACTIONS: { label: string; href: string; icon: LucideIcon; tint: string; perms?: string[] }[] = [
-  { label: "Orders", href: "/pos/orders", icon: ListOrdered, tint: "bg-blue-100 text-blue-800" },
-  { label: "Kitchen display", href: "/kitchen", icon: MonitorPlay, tint: "bg-amber-100 text-amber-800" },
-  { label: "Rider orders", href: "/pos/delivery", icon: Bike, tint: "bg-teal-100 text-teal-800" },
-  { label: "QR orders", href: "/pos/qr", icon: QrCode, tint: "bg-violet-100 text-violet-800" },
-  { label: "Marketing", href: "/pos/campaign", icon: Megaphone, tint: "bg-orange-100 text-orange-800", perms: ["MARKETING", "MARKETING_CAMPAIGN", "settings.manage"] },
-  { label: "Shift & cash", href: "/pos/shift", icon: Wallet, tint: "bg-slate-200 text-slate-700" },
-];
+type Tint = "teal" | "navy" | "orange";
+const TINTS: Record<Tint, string> = { teal: "bg-teal-100 text-teal-800", navy: "bg-blue-100 text-blue-900", orange: "bg-orange-100 text-orange-800" };
+const TINT_ORDER: Tint[] = ["teal", "navy", "orange"];
+interface Tile { label: string; icon: LucideIcon; href?: string; perms?: string[]; /** Asks for a PIN, then opens the page (1.8). */ pin?: PinArea; /** An admin page on the cashier's own sign-in. */ area?: TillArea; tool?: "calc" }
 
+/** The quick actions row (EASALPHA_POS_SPEC 1.5), in its order; a tile the role cannot use is left out. */
+const ACTIONS: Tile[] = [
+  { label: "Orders", href: "/pos/orders", icon: FileText },
+  { label: "Kitchen display", href: "/kitchen", icon: ChefHat },
+  // Both stay on for every cashier: the PIN may be a manager's.
+  { label: "Expenses", icon: Receipt, pin: "expenses" },
+  { label: "Reports", icon: BarChart3, pin: "reports" },
+  { label: "Rider orders", href: "/pos/delivery", icon: Truck },
+  { label: "QR orders", href: "/pos/qr?show=table", icon: QrCode },
+  { label: "Web orders", href: "/pos/qr?show=web", icon: Globe },
+  { label: "Marketing", href: "/pos/campaign", icon: Megaphone, perms: ["MARKETING", "MARKETING_CAMPAIGN", "settings.manage"] },
+  { label: "Shift & cash", href: "/pos/shift", icon: Wallet },
+];
+/** The More panel (1.6). */
+const MORE: Tile[] = [
+  { label: "Customers", icon: UserRound, area: "customers" },
+  { label: "Settings", icon: SettingsIcon, href: "/admin/settings", perms: ["settings.manage"] },
+  { label: "Tables", icon: Armchair, href: "/pos?tables=1" },
+  { label: "Waiters", icon: Users, href: "/pos/waiters" },
+  { label: "Calculator", icon: CalculatorIcon, tool: "calc" },
+  { label: "Attendance", icon: Fingerprint, area: "attendance" },
+];
 
 /** The order cell: its first item in bold, then where it sits (table and waiter, or the counter, or the road). */
 function orderCell(o: LocalOrder): { title: string; context: string } {
@@ -59,8 +82,11 @@ const TD = "px-2 py-1 border-b border-border/60";
 const VISIBLE_ROWS = 5;
 
 const TOOL = "flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-[10px] border border-border bg-high px-2 py-2.5 text-center transition hover:border-teal-700";
-function ToolFace({ icon: Icon, tint, label }: { icon: LucideIcon; tint: string; label: string }) {
-  return <><span className={cn("grid h-9 w-9 place-items-center rounded-lg", tint)}><Icon className="h-5 w-5" /></span><span className="text-xs font-semibold text-fg">{label}</span></>;
+function ToolFace({ icon: Icon, tint, label, pin }: { icon: LucideIcon; tint: Tint; label: string; pin?: boolean }) {
+  return <>
+    <span className={cn("grid h-9 w-9 place-items-center rounded-lg", TINTS[tint])}><Icon className="h-5 w-5" /></span>
+    <span className="flex items-center gap-1 text-xs font-semibold text-fg">{label}{pin ? <span title="Asks for a PIN" className="rounded bg-fg/8 px-1 text-[10px] font-bold text-fg-secondary">PIN</span> : null}</span>
+  </>;
 }
 
 export default function PosHomePage() {
@@ -76,7 +102,11 @@ export default function PosHomePage() {
   // A7 (22 Dec 2026): each order's age, coloured by the thresholds in Settings, ticking every half minute.
   const thresholds = useMemo(() => ageThresholds(settings as Record<string, unknown> | undefined), [settings]);
   const [now, setNow] = useState(() => Date.now());
-  const [tool, setTool] = useState<"sales" | "calc" | null>(null);
+  const [tool, setTool] = useState<"sales" | "cash" | "calc" | "more" | null>(null);
+  const [pinFor, setPinFor] = useState<PinArea | null>(null);
+  const session = useDeviceStore((s) => s.session);
+  const closeTool = useCallback(() => setTool(null), []);
+  const closePin = useCallback(() => setPinFor(null), []);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
 
   // The till's own copy first, so the list and counts never read empty while the server is asked (a slow link can
@@ -101,14 +131,41 @@ export default function PosHomePage() {
   // The catalog loads a moment after the page: only an explicit "off" sends the cashier back to the sell screen.
   useEffect(() => { if (settings && !simple) router.replace("/pos"); }, [settings, simple, router]);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "F1") { e.preventDefault(); router.push("/pos"); } };
+    // F7 and F9 are this screen's own keys (approved 31 Dec 2026); F9 on the Sell screen stays Quick Pay's business.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "F1") { e.preventDefault(); router.push("/pos"); }
+      if (e.key === "F7") { e.preventDefault(); router.push("/pos/orders"); }
+      if (e.key === "F9") { e.preventDefault(); setTool("sales"); }
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [router]);
 
+  // A page whose PIN ran out comes back here with ?unlock=: the PIN is asked again at once.
+  useEffect(() => {
+    const again = new URLSearchParams(window.location.search).get("unlock");
+    if (!again) return;
+    window.history.replaceState(null, "", "/pos/home");
+    if (again === "expenses" || again === "reports") setPinFor(again);
+  }, []);
+  const more = MORE.filter((a) => {
+    // An admin page: what its own guard asks for.
+    const page = a.area ? guardItemFor(TILL_AREAS[a.area].home) : null;
+    return page ? pageAllows(page, session?.permissions) : !a.perms || can(...a.perms);
+  });
+  const open = (a: Tile) => {
+    setTool(a.tool ?? null);
+    if (a.pin) setPinFor(a.pin);
+    if (a.area && session) { useAuthStore.getState().enterFromTill(session, { area: a.area, expiresAt: null }); router.push(TILL_AREAS[a.area].home); }
+  };
+  const tile = (a: Tile, i: number) => {
+    const face = <ToolFace icon={a.icon} tint={TINT_ORDER[i % 3]} label={a.label} pin={!!a.pin} />;
+    return a.href ? <Link key={a.label} href={a.href} className={TOOL}>{face}</Link> : <button key={a.label} type="button" onClick={() => open(a)} className={TOOL}>{face}</button>;
+  };
+
   return (
     <div className="flex h-dvh flex-col bg-page text-[13px]">
-      <TillTopBar />
+      <HomeTopBar openToday={orders.filter((o) => !carriedOver(o, day)).length} carried={orders.filter((o) => carriedOver(o, day)).length} onRefresh={() => void load()} onDailySales={() => setTool("sales")} onCash={() => setTool("cash")} />
       <main className="scrollbar-visible min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-3.5 px-4 py-3.5">
         <section className="flex items-stretch gap-3.5">
@@ -122,9 +179,11 @@ export default function PosHomePage() {
           </button>
           <section aria-label="Active orders" className="flex min-w-0 flex-1 flex-col rounded-xl border border-border bg-high px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
+              <span title="Updates by itself" className="h-2 w-2 rounded-full bg-green-600" />
               <h2 className="text-[15px] font-bold text-fg">Active orders</h2>
               <SimplePill className="bg-orange-100 px-2 py-0.5 text-xs text-orange-800">{orders.length}</SimplePill>
-              <Link href="/pos/orders" className="ml-auto py-1 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-300">View all orders</Link>
+              <button type="button" aria-label="Refresh active orders" title="Refresh active orders" onClick={() => void load()} className="ml-auto grid h-8 w-8 place-items-center rounded-lg text-fg-secondary hover:bg-muted"><RefreshCw className="h-4 w-4" /></button>
+              <Link href="/pos/orders" className="py-1 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-300">View all orders</Link>
             </div>
             {orders.length ? (
               <div data-testid="active-orders-scroll" className={cn("scrollbar-visible mt-1 overflow-auto", orders.length > VISIBLE_ROWS && "max-h-[273px] pr-1")}>
@@ -171,16 +230,22 @@ export default function PosHomePage() {
             ))}
           </div>
           <div className="grid grid-cols-[repeat(auto-fit,minmax(112px,1fr))] gap-2.5">
-            {ACTIONS.filter((a) => !a.perms || can(...a.perms)).map((a) => <Link key={a.label} href={a.href} className={TOOL}><ToolFace icon={a.icon} tint={a.tint} label={a.label} /></Link>)}
-            {can(...RIDER_PERMS.myTill) ? <button type="button" onClick={() => setTool("sales")} className={TOOL}><ToolFace icon={ChartNoAxesColumn} tint="bg-green-100 text-green-800" label="Daily sales" /></button> : null}
-            <button type="button" onClick={() => setTool("calc")} className={TOOL}><ToolFace icon={CalculatorIcon} tint="bg-sky-100 text-sky-800" label="Calculator" /></button>
+            {ACTIONS.filter((a) => !a.perms || can(...a.perms)).map(tile)}
+            <button type="button" onClick={() => setTool("more")} className={cn(TOOL, "relative")}>
+              <ToolFace icon={LayoutGrid} tint="teal" label="More" />
+              <span aria-hidden="true" className="absolute right-2 top-2 grid h-5 min-w-5 place-items-center rounded-full bg-cta px-1 text-[11px] font-bold text-white tabular">{more.length}</span>
+            </button>
           </div>
         </section>
         </div>
       </main>
-      <TillBottomBar keys={[["F1", "New order"]]} right={<span>{orders.length} open · {formatMoney(due, currency)} unpaid</span>} />
-      <DailySales open={tool === "sales"} onClose={() => setTool(null)} />
-      <Calculator open={tool === "calc"} onClose={() => setTool(null)} />
+      <TillBottomBar keys={[["F1", "New order"], ["F7", "Orders"], ["F9", "Daily sales"]]} right={<span>{orders.length} open · {formatMoney(due, currency)} unpaid</span>} />
+      <DailySales open={tool === "sales" || tool === "cash"} tab={tool === "cash" ? "cash" : undefined} onClose={closeTool} />
+      <Calculator open={tool === "calc"} onClose={closeTool} />
+      <Dialog open={tool === "more"} onClose={closeTool} title="More actions" size="md" icon={<LayoutGrid className="h-6 w-6" />}>
+        <div className="grid grid-cols-2 gap-2.5 pb-4 sm:grid-cols-3">{more.map(tile)}</div>
+      </Dialog>
+      <PinUnlock area={pinFor} onClose={closePin} />
     </div>
   );
 }

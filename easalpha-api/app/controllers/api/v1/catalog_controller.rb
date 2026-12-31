@@ -14,6 +14,7 @@ module Api
           generated_at: Time.current,
           business: { id: current_business.id, name: current_business.name, currency: current_business.currency, time_zone: current_business.time_zone,
                       phone: current_business.phone, logo_key: current_business.logo_key,
+                      plan: current_business.plan && { code: current_business.plan.code, name: current_business.plan.name }, # the dashboard's plan chip
                       settings: Setting.for_clients(current_business, branch: current_branch) },
           branch: current_branch && Serializers.branch(current_branch),
           tax_rates: TaxRate.active.map { |t| MenuSerializers.tax_rate(t) },

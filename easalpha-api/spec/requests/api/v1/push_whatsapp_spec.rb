@@ -84,4 +84,21 @@ RSpec.describe "Push and WhatsApp connection", type: :request do
     get "/api/v1/whatsapp/connection", headers: auth_headers(cashier)
     expect(response).to have_http_status(:forbidden)
   end
+
+  # The till's dashboard: a cashier sees whether messages can go out, never the number or the QR code.
+  it "tells any signed-in member whether WhatsApp is connected, and nothing more" do
+    allow(Whatsapp::Provider).to receive(:live?).and_return(true)
+    get "/api/v1/whatsapp/status", headers: auth_headers(cashier)
+    expect(response).to have_http_status(:ok)
+    expect(json).to eq({ connected: true })
+    get "/api/v1/whatsapp/connection", headers: auth_headers(cashier)
+    expect(response).to have_http_status(:forbidden)
+    get "/api/v1/whatsapp/status"
+    expect(response).to have_http_status(:unauthorized)
+  end
+
+  it "names the plan in the till's catalog" do
+    get "/api/v1/catalog", headers: headers
+    expect(json[:business]).to have_key(:plan)
+  end
 end
