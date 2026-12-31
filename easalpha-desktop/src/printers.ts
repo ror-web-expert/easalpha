@@ -5,7 +5,6 @@ import { loadSettings } from "./settings";
 import { sendToNetworkPrinter } from "./transports/network";
 import { sendRawToSystemPrinter } from "./transports/raw";
 import { sendToSystemPrinter } from "./transports/system";
-import { sendToUsbPrinter } from "./transports/usb";
 import type { PrintJob, PrintLine, PrintResult, PrinterConfig, PrinterInfo } from "./types";
 
 export function listPrinters(): PrinterInfo[] {
@@ -39,7 +38,6 @@ const queues = new Map<string, Promise<unknown>>();
 
 export function printerKey(p: PrinterConfig): string {
   if (p.kind === "network") return `network:${p.host ?? ""}:${p.port ?? 9100}`;
-  if (p.kind === "usb") return `usb:${p.vendorId ?? ""}:${p.productId ?? ""}`;
   return `system:${p.systemName ?? ""}`;
 }
 
@@ -56,7 +54,7 @@ export function queued<T>(key: string, job: () => Promise<T>): Promise<T> {
 }
 
 /** Transports, swappable in the tests. */
-export const transports = { network: sendToNetworkPrinter, usb: sendToUsbPrinter, raw: sendRawToSystemPrinter, driver: sendToSystemPrinter };
+export const transports = { network: sendToNetworkPrinter, raw: sendRawToSystemPrinter, driver: sendToSystemPrinter };
 
 export function printToPrinter(printer: PrinterConfig, lines: PrintLine[]): Promise<void> {
   return queued(printerKey(printer), () => sendNow(printer, lines));
@@ -67,10 +65,6 @@ async function sendNow(printer: PrinterConfig, lines: PrintLine[]): Promise<void
   switch (printer.kind) {
     case "network": {
       await transports.network(printer.host ?? "", printer.port ?? 9100, encodeLines(lines, printer.width, options));
-      return;
-    }
-    case "usb": {
-      await transports.usb(printer.vendorId, printer.productId, encodeLines(lines, printer.width, options));
       return;
     }
     case "system": {

@@ -2,7 +2,7 @@
 
 The desktop shell for the EasAlpha till. It wraps the web POS (the Next.js app, `/pos`) in an Electron window and adds the two things a browser cannot do:
 
-- direct ESC/POS printing to receipt and kitchen printers over the network, USB or the operating system's printer driver, exposed to the web POS as `window.easalphaDesktop`;
+- direct ESC/POS printing to receipt and kitchen printers over the network or through the operating system's printer queue (a USB printer is one installed on the computer), exposed to the web POS as `window.easalphaDesktop`;
 - the print server from the SPEC ("Kitchen display, printing and devices"): a small HTTP service on this computer that order-taker tablets print through. The admin panel stores this computer's IP as the Print Server and tablets connect to it automatically.
 
 Everything else (orders, offline queue, sync, permissions) lives in the web app. If the web app cannot be reached on first load the shell shows a plain "Cannot reach the server" page with a Retry button; after the first successful load the web app's own offline queue takes over.
@@ -25,7 +25,7 @@ If `pnpm start` prints `bad option: --...` the shell has `ELECTRON_RUN_AS_NODE=1
 ## Build installers
 
 ```sh
-pnpm dist:win       # Windows NSIS installer, x64 -> release/
+pnpm dist:win       # Windows NSIS installer: one .exe holding the x64 and the ia32 app -> release/
 pnpm dist:linux     # Linux AppImage and .deb -> release/
 pnpm dist:mac       # macOS .dmg and .zip, Intel and Apple Silicon -> release/ (run on a Mac)
 pnpm dist:dir       # unpacked folder only, for a quick check
@@ -35,20 +35,23 @@ Building the Windows installer on Linux needs Wine for the NSIS step; electron-b
 
 ## Self-update
 
-`src/updater.ts` (electron-updater) checks the release feed 20 s after start and every 4 hours, downloads in the background and installs on quit, with a "Restart now / Later" prompt so a shift is never cut. The feed is `publish.url` in `package.json` as baked in at build time (the GitHub workflow sets it to the repository's latest release) or `updateUrl` in `settings.json`. Supported: Windows NSIS and Linux AppImage; the .deb and unsigned macOS builds report "not automatic" under About. "Check for updates" is in the EasAlpha menu.
+`src/updater.ts` (electron-updater) checks the release feed 20 s after start and every 4 hours, downloads in the background and installs on quit, with a "Restart now / Later" prompt so a shift is never cut. The feed is `publish.url` in `package.json` as baked in at build time (the GitHub workflow sets it to the repository's latest release) or `updateUrl` in `settings.json`. Supported: Windows NSIS and Linux AppImage; the .deb and unsigned macOS builds report "not automatic" under About. "Check for updates" is in the EasAlpha menu. From 0.7.0 the app asks again when a shift is closed ("Update now?", the till calls `shiftClosed()`), and macOS and the `.deb`, which cannot install an update themselves, read the feed's version and say "A new version is ready" with a button to the Download page instead of downloading and failing (`src/updateCheck.ts`).
 
 ## Project layout
 
 ```
 src/main.ts              Electron main process: window, menu, IPC, startup
 src/updater.ts           self-update from the release feed (electron-updater)
+src/updateCheck.ts       pure: auto or manual update per system, feed version, "is newer"
+src/guard.ts             pure: which page may use the bridge, where the window may go, title, About line, crash rule
+src/log.ts               logs/app.log in the user-data folder (512 KB, one older file)
 src/preload.ts           exposes window.easalphaDesktop to the web POS
 src/settingsPreload.ts   bridge for the printer settings window
 src/settings.ts          settings.json read/write and sanitising
 src/escpos.ts            pure ESC/POS encoder (PrintLine[] -> Buffer), plain-text renderer
 src/printers.ts          printer selection, print dispatch, test print
 src/printServer.ts       HTTP print server for tablets
-src/transports/          network (TCP 9100), system (OS driver), usb (optional)
+src/transports/          network (TCP 9100), system (OS driver page), raw (bytes through the OS queue)
 src/lanIp.ts             finds this machine's LAN IPv4
 ui/settings.html         printer settings window (plain HTML, no framework)
 ui/offline.html          "Cannot reach the server" page
@@ -66,7 +69,7 @@ type PrintJob = { role: "receipt" | "kitchen" | "report"; printerId?: string; li
 
 interface EasAlphaDesktop {
   version: string;
-  listPrinters(): Promise<{ id: string; name: string; kind: "network" | "usb" | "system"; width: 58 | 80; role?: "receipt" | "kitchen" }[]>;
+  listPrinters(): Promise<{ id: string; name: string; kind: "network" | "system"; width: 58 | 80; role?: "receipt" | "kitchen" }[]>;
   print(job: PrintJob): Promise<{ ok: boolean; error?: string }>;
   openPrinterSettings(): void;
   printServer(): Promise<{ host: string; port: number; running: boolean }>;
@@ -79,6 +82,8 @@ interface EasAlphaDesktop {
 
 Open EasAlpha > Printers (Ctrl+Shift+P) or call `openPrinterSettings()`. Each printer has a name, kind, paper width (58 mm = 32 characters, 80 mm = 48 characters), an optional role (receipt or kitchen) and a receipt barcode mode.
 
+**0.7.0.** One Windows installer for 32-bit and 64-bit (`win.target` nsis with `x64` and `ia32`; electron-builder joins them into one `EasAlpha POS Setup <version>.exe`, the name the Download page and `latest.yml` already use). The bridge answers only the web app's own page: every `easalpha:*` call must come from the top page of the till's window on the exact origin of `webUrl`, the Printers window's calls only from its own file, and `will-navigate` / `will-redirect` keep the window on that origin (`src/guard.ts`; before, an address that only started like the web app's passed). A crashed screen is opened again (the third crash in a minute asks), a hung one offers Wait or Open it again, the display stays awake while the till is open, and `logs/app.log` records starts, crashes, refused calls and update errors. The menu row is hidden on Windows and Linux until Alt; the window is titled "<business> - EasAlpha POS" (`setBusinessName`). About names the computer, for example "Windows 10 (10.0.19045), 64-bit; this app is the 32-bit one". Not tried on a real Windows PC or Mac yet.
+
 **Reload keeps the page (0.6.2).** EasAlpha › Reload (Ctrl+R) reloads the page that is open, so Orders stays Orders and Home stays Home. Up to 0.6.1 it opened `/setup`, which sent a till to its menu. Only the offline page, or a page outside the web app, starts again from `/setup`. For apps still on 0.6.1 or older, the web app remembers the page in session storage as it unloads, and `/setup` brings the till back to it (`src/lib/till-entry.ts` in easalpha-web). A fresh launch opens the simple till on Home.
 
 **No printer added (0.6.1).** A job sent before any printer is added answers "No printer has been added on this computer yet, so nothing printed. Open the EasAlpha menu, choose Printers and add the receipt printer, then print again." (`NO_PRINTER_ERROR`). The web till shows failed prints for 10 seconds in plain words, with an **Open Printers** button that calls `openPrinterSettings()`; through the print server the same reason reaches the tablet in the JSON reply.
@@ -87,7 +92,7 @@ Open EasAlpha > Printers (Ctrl+Shift+P) or call `openPrinterSettings()`. Each pr
 | --- | --- | --- |
 | Network | IP address and port (default 9100) | Raw ESC/POS over TCP, 5 second timeout. Works with any Ethernet or Wi-Fi thermal printer. Barcodes as `GS k 73`, sized to the paper. |
 | System | An OS printer from the list, and "Send as" | **Receipt commands** (default since 0.6.0, `systemMode: "raw"`): the same ESC/POS bytes as Network/USB go through the OS print queue as a RAW document (Windows: `winspool` `StartDocPrinter` with datatype RAW, through PowerShell and a small C# helper compiled once into the app's data folder; macOS/Linux: `lp -o raw`). The driver passes them on untouched, so the paper is cut and the drawer opens with any driver, Generic / Text Only included. If the driver refuses a RAW job (some Windows "v4" drivers), the job is printed as a driver page instead. **Driver page** (`systemMode: "driver"`): the lines as monospace HTML through Electron's `webContents.print`, on a page exactly as long as the receipt plus 12 mm for the cutter; the cut is then the driver's "cut at end of document" option. Use it only for printers that do not understand ESC/POS. |
-| USB | Vendor ID and product ID (hex) | Raw ESC/POS write through the optional `usb` native module. If the module is not installed the job fails with "USB support not installed". Barcodes as for Network. |
+| (USB, removed in 0.7.0) | | The direct USB kind never printed: its `usb` native module was not a dependency, so it was never in an installer. Install the USB printer in the operating system and add it as System. A printer saved as USB by an older version is kept as a System printer on the default queue, marked `wasUsb` until it is saved again in Printers, which shows "Was a direct USB printer". |
 
 | Receipt barcode | Bytes | When |
 | --- | --- | --- |
@@ -146,7 +151,7 @@ curl -X POST http://192.168.1.10:9977/print -H 'Content-Type: application/json' 
 
 ## Not done yet
 
-- **USB native module.** The `usb` package is loaded lazily and is not a dependency, so the build never depends on a native compile. Until it is bundled, USB printers should be installed as an OS printer and used with kind "System". Adding it: `pnpm add usb` and rebuild for Electron with `electron-builder install-app-deps`.
+- **Direct USB printing** was removed in 0.7.0 (see the printer table). Bringing it back means adding the `usb` native module as a dependency and building it for every system and both Windows architectures.
 - **Urdu on receipts.** Non-ASCII text prints as `?`. The plan is to render Urdu lines as a raster image (`GS v 0`) with a bundled Nastaliq font in a later phase; the `text` line shape does not need to change.
 - **Logo image** at the top of the receipt (also a raster job, same phase as Urdu).
 - **Code signing.** Updates and first-open warnings: the Windows and macOS builds are unsigned until certificates are bought (`CSC_LINK`, `CSC_KEY_PASSWORD` in CI); unsigned macOS builds cannot self-update.

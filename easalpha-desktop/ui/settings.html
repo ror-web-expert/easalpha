@@ -80,14 +80,11 @@
     <label>Kind
       <select name="kind">
         <option value="network">Network (ESC/POS over TCP)</option>
-        <option value="usb">USB (ESC/POS raw)</option>
-        <option value="system">System printer (installed in Windows / the OS)</option>
+        <option value="system">Printer installed on this computer (USB or any other)</option>
       </select>
     </label>
     <label data-kind="network">Host or IP <input name="host" placeholder="192.168.1.50"></label>
     <label data-kind="network">Port <input name="port" type="number" value="9100" min="1" max="65535"></label>
-    <label data-kind="usb">Vendor ID (hex or number) <input name="vendorId" placeholder="04b8"></label>
-    <label data-kind="usb">Product ID (hex or number) <input name="productId" placeholder="0202"></label>
     <label data-kind="system" class="span2">OS printer
       <select name="systemName"><option value="">Default printer</option></select>
     </label>
@@ -98,7 +95,6 @@
       </select>
     </label>
     <p data-kind="system" class="note span2" style="margin-top:-4px">Receipt commands go to the printer as they are, so the paper is cut after every receipt. If the test print comes out as strange characters, choose Driver page; the cut then depends on the driver's "cut at end of document" option.</p>
-    <p class="note span2 hidden" id="usbNote">USB support is not installed in this build. The printer will be saved but printing will report "USB support not installed".</p>
     <label>Paper width
       <select name="width"><option value="80">80 mm (48 characters)</option><option value="58">58 mm (32 characters)</option></select>
     </label>
@@ -123,7 +119,7 @@
 <script>
 (function () {
   var api = window.easalphaSettings;
-  var state = { printers: [], usbAvailable: false };
+  var state = { printers: [] };
   var $ = function (s) { return document.querySelector(s); };
 
   function setMsg(text, ok) {
@@ -132,8 +128,7 @@
 
   function addressOf(p) {
     if (p.kind === "network") return (p.host || "?") + ":" + (p.port || 9100);
-    if (p.kind === "usb") return "USB " + (p.vendorId != null ? Number(p.vendorId).toString(16) : "?") + ":" + (p.productId != null ? Number(p.productId).toString(16) : "?");
-    return (p.systemName || "Default printer") + (p.systemMode === "driver" ? " (driver page)" : " (receipt commands)");
+    return (p.systemName || "Default printer") + (p.systemMode === "driver" ? " (driver page)" : " (receipt commands)") + (p.wasUsb ? ". Was a direct USB printer: press Edit and pick it under OS printer." : "");
   }
 
   function render() {
@@ -185,14 +180,6 @@
     document.querySelectorAll("[data-kind]").forEach(function (el) {
       el.classList.toggle("hidden", el.getAttribute("data-kind") !== kind);
     });
-    $("#usbNote").classList.toggle("hidden", !(kind === "usb" && !state.usbAvailable));
-  }
-
-  function parseId(v) {
-    v = String(v || "").trim(); if (!v) return undefined;
-    if (/^0x/i.test(v)) return parseInt(v, 16);
-    if (/^[0-9]+$/.test(v) && v.length <= 5) return parseInt(v, 10);
-    return parseInt(v, 16);
   }
 
   function openDialog(p) {
@@ -204,8 +191,6 @@
     f.kind.value = p ? p.kind : "network";
     f.host.value = p && p.host ? p.host : "";
     f.port.value = p && p.port ? p.port : 9100;
-    f.vendorId.value = p && p.vendorId != null ? Number(p.vendorId).toString(16) : "";
-    f.productId.value = p && p.productId != null ? Number(p.productId).toString(16) : "";
     f.width.value = p ? String(p.width) : "80";
     f.role.value = p && p.role ? p.role : "";
     f.barcode.value = p && p.barcode ? p.barcode : "code128";
@@ -236,8 +221,6 @@
       barcode: f.barcode.value,
       host: f.host.value.trim(),
       port: Number(f.port.value) || 9100,
-      vendorId: parseId(f.vendorId.value),
-      productId: parseId(f.productId.value),
       systemName: f.systemName.value,
       systemMode: f.systemMode.value
     };
@@ -252,7 +235,6 @@
   };
 
   api.load().then(function (s) {
-    state.usbAvailable = !!s.usbAvailable;
     $("#version").textContent = "EasAlpha POS " + s.version;
     apply(s);
   });

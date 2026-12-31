@@ -1,4 +1,5 @@
-// Exposed to the web POS as window.easalphaDesktop (contextIsolation on).
+// Exposed to the web POS as window.easalphaDesktop (contextIsolation on). The main process answers these calls only
+// for a page of the web app itself (main.ts, fromTill): any other page in the window is refused.
 import { contextBridge, ipcRenderer } from "electron";
 import type { PrintJob, PrintResult, PrinterInfo, PrintServerStatus } from "./types";
 
@@ -19,6 +20,12 @@ const api = {
   openBackupFolder: (): void => {
     void ipcRenderer.invoke("easalpha:openBackupFolder");
   },
+  // The business this till is paired to, for the window's title ("Sky Cafe - EasAlpha POS").
+  setBusinessName: (name: string): void => {
+    void ipcRenderer.invoke("easalpha:setBusinessName", name).catch(() => undefined);
+  },
+  // A shift was just closed: the app asks "Update now?" when a new version is waiting.
+  shiftClosed: (): Promise<boolean> => ipcRenderer.invoke("easalpha:shiftClosed"),
 };
 
 contextBridge.exposeInMainWorld("easalphaDesktop", api);

@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { PrinterConfig, PrintResult, PrintServerStatus, Settings } from "./types";
 
 contextBridge.exposeInMainWorld("easalphaSettings", {
-  load: (): Promise<Settings & { version: string; usbAvailable: boolean }> => ipcRenderer.invoke("settings:load"),
+  load: (): Promise<Settings & { version: string }> => ipcRenderer.invoke("settings:load"),
   save: (next: Partial<Settings>): Promise<Settings> => ipcRenderer.invoke("settings:save", next),
   savePrinter: (printer: Partial<PrinterConfig>): Promise<Settings> => ipcRenderer.invoke("settings:savePrinter", printer),
   removePrinter: (id: string): Promise<Settings> => ipcRenderer.invoke("settings:removePrinter", id),

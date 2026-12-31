@@ -20,7 +20,17 @@ class FakeWindow {
   url = "";
   loads: string[] = [];
   reloads = 0;
-  webContents = { on() {}, setWindowOpenHandler() {}, getURL: () => this.url, setVisualZoomLevelLimits: async () => {}, reload: () => { this.reloads++; } };
+  // What main.ts listens for on the page, and what it answers when the page opens a new window.
+  pageHandlers: Record<string, (...args: unknown[]) => void> = {};
+  openHandler: ((d: { url: string }) => { action: string }) | null = null;
+  title = "";
+  webContents = {
+    on: (event: string, fn: (...args: unknown[]) => void) => { this.pageHandlers[event] = fn; },
+    setWindowOpenHandler: (fn: (d: { url: string }) => { action: string }) => { this.openHandler = fn; },
+    getURL: () => this.url,
+    setVisualZoomLevelLimits: async () => {},
+    reload: () => { this.reloads++; },
+  };
 
   constructor(public options: Record<string, unknown>) {
     // As on macOS: an explicit "fullscreen: false" makes the window unable to go full screen.
@@ -53,6 +63,10 @@ class FakeWindow {
 
   maximize(): void {}
 
+  setTitle(t: string): void {
+    this.title = t;
+  }
+
   loadURL(url: string): Promise<void> {
     this.loads.push(url);
     this.url = url;
@@ -61,6 +75,9 @@ class FakeWindow {
 }
 
 let appMenu: FakeMenu | null = null;
+// The bridge calls main.ts answers, by name, and what it sent to the computer's browser.
+let ipc: Record<string, (e: unknown, ...args: unknown[]) => unknown> = {};
+let opened: string[] = [];
 
 function find(items: Item[], match: (i: Item) => boolean): Item | null {
   for (const i of items) {
@@ -93,6 +110,8 @@ async function launch(saved: Record<string, unknown>): Promise<{ win: FakeWindow
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "easalpha-main-"));
   fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(saved));
   appMenu = null;
+  ipc = {};
+  opened = [];
   FakeWindow.last = null;
   stub("electron", {
     app: {
@@ -113,12 +132,13 @@ async function launch(saved: Record<string, unknown>): Promise<{ win: FakeWindow
       getApplicationMenu: () => appMenu,
     },
     screen: { getPrimaryDisplay: () => ({ workAreaSize: { width: 1366, height: 800 } }) },
-    ipcMain: { handle() {} },
+    ipcMain: { handle(name: string, fn: (e: unknown, ...args: unknown[]) => unknown) { ipc[name] = fn; } },
     dialog: {},
-    shell: {},
+    shell: { openExternal: async (url: string) => { opened.push(url); }, openPath: async () => "" },
+    powerSaveBlocker: { start: () => 1, stop() {} },
   });
   stub("./printServer", { startPrintServer: async () => {}, restartPrintServer: async () => {}, printServerStatus: () => ({ running: false }) });
-  stub("./updater", { startUpdater() {}, stopUpdater() {}, checkForUpdatesInteractive: async () => {}, describeUpdateStatus: () => "" });
+  stub("./updater", { startUpdater() {}, stopUpdater() {}, checkForUpdatesInteractive: async () => {}, describeUpdateStatus: () => "", offerUpdateAtShiftClose: () => false });
   delete require.cache[require.resolve("./main")];
   require("./main");
   await new Promise((resolve) => setImmediate(resolve)); // app.whenReady() has run
@@ -203,5 +223,64 @@ test("Reload keeps the open page; off the web app it starts again from /setup", 
     assert.equal(win.loads.at(-1), "https://pos.example.com/setup");
   }
   assert.equal(win.reloads, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the bridge answers only the web app's own page in the till's window", async () => {
+  const { win, dir } = await launch({ webUrl: "https://pos.example.com", printers: [{ id: "a", name: "Counter", kind: "network", host: "10.0.0.9", width: 80 }] });
+  const from = (url: string, parent: unknown = null, sender: unknown = win.webContents) => ({ sender, senderFrame: { url, parent } });
+  const calls = ["easalpha:listPrinters", "easalpha:print", "easalpha:openPrinterSettings", "easalpha:printServer", "easalpha:backupPut", "easalpha:backupDone", "easalpha:backupPending", "easalpha:backupSaveShift", "easalpha:backupInfo", "easalpha:openBackupFolder", "easalpha:setBusinessName", "easalpha:shiftClosed"];
+  for (const name of calls) assert.equal(typeof ipc[name], "function", name);
+
+  const printers = ipc["easalpha:listPrinters"](from("https://pos.example.com/pos")) as { name: string }[];
+  assert.equal(printers[0].name, "Counter");
+
+  // A look-alike site, the plain-http site, a frame inside a page of the web app, the offline page, another window.
+  const strangers = [
+    from("https://pos.example.com.evil.test/pos"),
+    from("http://pos.example.com/pos"),
+    from("https://pos.example.com/pos", { url: "https://pos.example.com/" }),
+    from("file:///opt/EasAlpha/ui/offline.html?url=x"),
+    from("https://pos.example.com/pos", null, {}),
+    { sender: win.webContents, senderFrame: null },
+  ];
+  for (const name of calls) for (const e of strangers) assert.throws(() => ipc[name](e, {}), /may not use the EasAlpha desktop app/, `${name} from ${JSON.stringify(e.senderFrame)}`);
+
+  // The Printers window's own calls are not for the till's page, whatever its address.
+  for (const name of ["settings:load", "settings:save", "settings:savePrinter", "settings:removePrinter", "settings:testPrint", "settings:systemPrinters", "settings:newId"]) {
+    assert.throws(() => ipc[name](from("https://pos.example.com/pos"), {}), /may not use/, name);
+  }
+  const log = fs.readFileSync(path.join(dir, "logs", "app.log"), "utf8");
+  assert.match(log, /refused easalpha:print from https:\/\/pos\.example\.com\.evil\.test\/pos/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("the till's window never leaves the web app, and its title names the business", async () => {
+  const { win, dir } = await launch({ webUrl: "https://pos.example.com" });
+  assert.equal(win.options.autoHideMenuBar, true, "the menu row is hidden until Alt");
+  assert.equal(win.options.title, "EasAlpha POS");
+
+  const go = (event: string, url: string): boolean => {
+    let stopped = false;
+    win.pageHandlers[event]({ preventDefault: () => { stopped = true; } }, url);
+    return stopped;
+  };
+  for (const event of ["will-navigate", "will-redirect"]) {
+    assert.equal(go(event, "https://pos.example.com/pos/orders"), false, "a page of the web app opens");
+    assert.equal(go(event, "https://pos.example.com.evil.test/pos"), true, "a look-alike site does not");
+    assert.equal(go(event, "file:///etc/passwd"), true);
+  }
+  // The other site was handed to the computer's browser; the file went nowhere.
+  assert.deepEqual(opened, ["https://pos.example.com.evil.test/pos", "https://pos.example.com.evil.test/pos"]);
+  assert.deepEqual(win.openHandler?.({ url: "https://pos.example.com/receipt/1" }), { action: "allow" });
+  assert.deepEqual(win.openHandler?.({ url: "https://pos.example.com.evil.test/x" }), { action: "deny" });
+
+  // The till says whose it is; a page's own title no longer replaces the window's.
+  ipc["easalpha:setBusinessName"]({ sender: win.webContents, senderFrame: { url: "https://pos.example.com/pos", parent: null } }, "Sky Cafe");
+  assert.equal(win.title, "Sky Cafe - EasAlpha POS");
+  let kept = false;
+  for (const fn of win.handlers["page-title-updated"] ?? []) (fn as unknown as (e: { preventDefault(): void }) => void)({ preventDefault: () => { kept = true; } });
+  assert.equal(kept, true);
+  assert.equal(win.title, "Sky Cafe - EasAlpha POS");
   fs.rmSync(dir, { recursive: true, force: true });
 });

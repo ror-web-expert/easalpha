@@ -34,7 +34,10 @@ export function getSettingsPath(): string {
 
 function sanitizePrinter(p: Partial<PrinterConfig>): PrinterConfig | null {
   if (!p || typeof p !== "object") return null;
-  const kind = p.kind === "network" || p.kind === "usb" || p.kind === "system" ? p.kind : "network";
+  // A printer saved as "usb" by a version before 0.7.0 (that option never printed: its driver was not in the installer)
+  // becomes a System printer on the computer's default printer, and Printers says so until someone picks the real one.
+  const wasUsb = (p.kind as string) === "usb" || (p.wasUsb === true && p.kind === "system");
+  const kind = wasUsb ? "system" : p.kind === "network" || p.kind === "system" ? p.kind : "network";
   const width: 58 | 80 = Number(p.width) === 58 ? 58 : 80;
   const role = p.role === "receipt" || p.role === "kitchen" ? p.role : undefined;
   // Written out at the default too, so an owner editing settings.json by hand can see the option exists.
@@ -52,12 +55,10 @@ function sanitizePrinter(p: Partial<PrinterConfig>): PrinterConfig | null {
     out.host = typeof p.host === "string" ? p.host.trim() : "";
     const port = Number(p.port);
     out.port = Number.isInteger(port) && port > 0 && port < 65536 ? port : 9100;
-  } else if (kind === "usb") {
-    if (p.vendorId !== undefined && p.vendorId !== null && String(p.vendorId) !== "") out.vendorId = Number(p.vendorId);
-    if (p.productId !== undefined && p.productId !== null && String(p.productId) !== "") out.productId = Number(p.productId);
-  } else if (kind === "system") {
+  } else {
     out.systemName = typeof p.systemName === "string" ? p.systemName.trim() : "";
     out.systemMode = p.systemMode === "driver" ? "driver" : "raw";
+    if (wasUsb) out.wasUsb = true;
   }
   return out;
 }

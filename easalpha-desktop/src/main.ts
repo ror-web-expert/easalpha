@@ -1,19 +1,28 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, screen, shell, type MenuItemConstructorOptions } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, powerSaveBlocker, screen, shell, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from "electron";
+import os from "node:os";
 import path from "node:path";
 import { backupDir, backupDone, backupInfo, backupPending, backupPut, backupSaveShift, initBackup, prune as pruneBackup } from "./backup";
 import { getSettingsPath, initSettings, loadSettings, newId, saveSettings } from "./settings";
 import { listPrinters, print, testPrint } from "./printers";
 import { printServerStatus, restartPrintServer, startPrintServer } from "./printServer";
 import { listSystemPrinters } from "./transports/system";
-import { usbAvailable } from "./transports/usb";
+import { crashAction, isAppPage, isOwnFile, navigationVerdict, systemLine, windowTitle } from "./guard";
+import { initLog, log, logFile } from "./log";
 import type { PrintJob, PrinterConfig, Settings } from "./types";
-import { checkForUpdatesInteractive, describeUpdateStatus, startUpdater, stopUpdater } from "./updater";
+import { checkForUpdatesInteractive, describeUpdateStatus, offerUpdateAtShiftClose, startUpdater, stopUpdater } from "./updater";
 
 const VERSION: string = app.getVersion();
 const UI_DIR = path.join(__dirname, "..", "ui");
 
 let mainWindow: BrowserWindow | null = null;
 let settingsWindow: BrowserWindow | null = null;
+/** The business this till is paired to, as the till's page told us: shown in the window's title. */
+let businessName = "";
+/** Keeps the screen on while the till's window is open: a counter screen that went dark looked like a dead till. */
+let awake: number | null = null;
+let crashes: number[] = [];
+const OFFLINE_FILE = path.join(UI_DIR, "offline.html");
+const SETTINGS_FILE = path.join(UI_DIR, "settings.html");
 
 // Touch screens: Chromium exposes touch events even when it does not detect the panel at launch (some all-in-one
 // terminals register late), so the till's swipe and tap handling works on every touch POS.
@@ -42,7 +51,7 @@ function appUrl(): string {
 function reloadScreen(win: Pick<BrowserWindow, "loadURL" | "webContents"> | null): void {
   if (!win) return;
   const url = win.webContents.getURL();
-  if (url.startsWith(loadSettings().webUrl + "/")) win.webContents.reload();
+  if (isAppPage(url, loadSettings().webUrl)) win.webContents.reload();
   else void win.loadURL(appUrl());
 }
 
@@ -52,7 +61,7 @@ function setupAgainUrl(): string {
 
 function offlinePageUrl(): string {
   const params = new URLSearchParams({ url: appUrl() });
-  return "file://" + path.join(UI_DIR, "offline.html") + "?" + params.toString();
+  return "file://" + OFFLINE_FILE + "?" + params.toString();
 }
 
 function createMainWindow(): void {
@@ -67,7 +76,10 @@ function createMainWindow(): void {
     minHeight: Math.min(600, work.height),
     // Only a true value is passed: an explicit "fullscreen: false" stops a macOS window from ever going full screen.
     ...(s.kiosk ? { kiosk: true } : s.fullScreen ? { fullscreen: true } : {}),
-    title: "EasAlpha POS",
+    title: windowTitle(businessName),
+    // Windows and Linux: the EasAlpha / View menu takes a row of a small counter screen, so it is hidden until Alt is
+    // pressed. Its shortcuts (Ctrl+R, F11, Ctrl+Shift+P) work either way. macOS keeps its menu in the top bar.
+    autoHideMenuBar: true,
     backgroundColor: "#ffffff",
     icon: path.join(__dirname, "..", "build", "icon.png"),
     webPreferences: {
@@ -96,15 +108,94 @@ function createMainWindow(): void {
     }
   });
 
-  // Keep the till inside the POS; open anything else in the system browser.
+  // Keep the till inside the POS; open any other web site in the computer's browser. The address is compared as a
+  // whole origin: "https://easalpha.com.evil.test" is not "https://easalpha.com" (it passed before 0.7.0).
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith(loadSettings().webUrl)) return { action: "allow" };
-    void shell.openExternal(url);
+    const verdict = navigationVerdict(url, loadSettings().webUrl, OFFLINE_FILE);
+    if (verdict === "stay") return { action: "allow" };
+    if (verdict === "browser") void shell.openExternal(url);
     return { action: "deny" };
   });
+  // The window itself never leaves the web app either, by a link or by a redirect: a page of another site in this
+  // window would sit one call away from the printers and the backup file (the calls are refused too, see fromTill).
+  const keepInside = (e: { preventDefault(): void }, url: string): void => {
+    const verdict = navigationVerdict(url, loadSettings().webUrl, OFFLINE_FILE);
+    if (verdict === "stay") return;
+    e.preventDefault();
+    log("warn", `kept the till's window from opening ${url.slice(0, 200)}`);
+    if (verdict === "browser") void shell.openExternal(url);
+  };
+  mainWindow.webContents.on("will-navigate", keepInside);
+  mainWindow.webContents.on("will-redirect", keepInside);
+
+  // The title stays "<business> - EasAlpha POS" whatever page is open (a page's own title used to replace it).
+  mainWindow.on("page-title-updated", (e) => {
+    e.preventDefault();
+    mainWindow?.setTitle(windowTitle(businessName));
+  });
+
+  // The till's screen crashed or was killed (out of memory, a graphics driver): open it again. Sales already made are
+  // in the till's storage and the backup file. If it keeps crashing, stop and ask.
+  mainWindow.webContents.on("render-process-gone", (_e, details) => {
+    if (details.reason === "clean-exit") return;
+    log("error", `the till's screen stopped (${details.reason}, exit code ${details.exitCode})`);
+    const next = crashAction(crashes, Date.now());
+    crashes = next.times;
+    if (next.action === "reload") {
+      reloadScreen(mainWindow);
+      return;
+    }
+    crashes = [];
+    void dialog
+      .showMessageBox({
+        type: "warning",
+        title: "EasAlpha POS",
+        message: "The till's screen keeps stopping",
+        detail: `It was opened again ${next.times.length - 1} times in a minute and stopped each time. Sales already saved are kept. Open it once more, or close the app and restart the computer. If it goes on, send this file to support:\n${logFile()}`,
+        buttons: ["Open it again", "Close the app"],
+        defaultId: 0,
+        cancelId: 0,
+      })
+      .then((r) => {
+        if (r.response === 1) app.quit();
+        else reloadScreen(mainWindow);
+      });
+  });
+  let askingHang = false;
+  mainWindow.on("unresponsive", () => {
+    log("warn", "the till's screen is not answering");
+    if (askingHang) return;
+    askingHang = true;
+    void dialog
+      .showMessageBox({
+        type: "warning",
+        title: "EasAlpha POS",
+        message: "The till's screen is not answering",
+        detail: "Wait a little, or open the screen again. Sales already saved are kept.",
+        buttons: ["Wait", "Open it again"],
+        defaultId: 0,
+        cancelId: 0,
+      })
+      .then((r) => {
+        askingHang = false;
+        if (r.response === 1) reloadScreen(mainWindow);
+      });
+  });
+
+  try {
+    if (awake === null) awake = powerSaveBlocker.start("prevent-display-sleep");
+  } catch (e) {
+    log("warn", "could not keep the screen awake:", e);
+  }
 
   mainWindow.on("closed", () => {
     mainWindow = null;
+    try {
+      if (awake !== null) powerSaveBlocker.stop(awake);
+    } catch {
+      /* already stopped */
+    }
+    awake = null;
   });
 
   // The Full screen tick follows the window, whether F11, kiosk mode or the macOS green button changed it.
@@ -160,7 +251,7 @@ function openPrinterSettings(): void {
   settingsWindow.on("closed", () => {
     settingsWindow = null;
   });
-  void settingsWindow.loadFile(path.join(UI_DIR, "settings.html"));
+  void settingsWindow.loadFile(SETTINGS_FILE);
 }
 
 function showPrintServerStatus(): void {
@@ -182,7 +273,7 @@ function showAbout(): void {
     type: "info",
     title: "About EasAlpha POS",
     message: `EasAlpha POS ${VERSION}`,
-    detail: `Desktop shell for the EasAlpha web POS.\n\nWeb app: ${loadSettings().webUrl}\nSettings file: ${getSettingsPath()}\nUpdates: ${describeUpdateStatus()}\nElectron ${process.versions.electron}, Chromium ${process.versions.chrome}`,
+    detail: `Desktop shell for the EasAlpha web POS.\n\nThis computer: ${systemLine(process.platform, os.release(), process.arch, process.env)}\nWeb app: ${loadSettings().webUrl}\nSettings file: ${getSettingsPath()}\nLog file: ${logFile()}\nUpdates: ${describeUpdateStatus()}\nElectron ${process.versions.electron}, Chromium ${process.versions.chrome}`,
     buttons: ["OK"],
   });
 }
@@ -248,29 +339,71 @@ function buildMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-function registerIpc(): void {
-  // Contract used by window.easalphaDesktop
-  ipcMain.handle("easalpha:listPrinters", () => listPrinters());
-  ipcMain.handle("easalpha:print", (_e, job: PrintJob) => print(job));
-  ipcMain.handle("easalpha:openPrinterSettings", () => openPrinterSettings());
-  ipcMain.handle("easalpha:printServer", () => printServerStatus());
-  ipcMain.handle("easalpha:backupPut", (_e, rec: unknown) => backupPut(rec));
-  ipcMain.handle("easalpha:backupDone", (_e, ids: unknown) => backupDone(ids));
-  ipcMain.handle("easalpha:backupPending", (_e, businessId: unknown) => backupPending(businessId));
-  ipcMain.handle("easalpha:backupSaveShift", (_e, doc: unknown) => backupSaveShift(doc));
-  ipcMain.handle("easalpha:backupInfo", () => backupInfo());
-  ipcMain.handle("easalpha:openBackupFolder", () => { void shell.openPath(backupDir()); });
+/** The page that made a bridge call: the top page of the till's window, on the web app's own origin. */
+function fromTill(e: IpcMainInvokeEvent): boolean {
+  if (!mainWindow || e.sender !== mainWindow.webContents) return false;
+  const frame = e.senderFrame;
+  // Only the window's top page: a frame of another site inside a page of the web app gets nothing.
+  if (!frame || frame.parent) return false;
+  return isAppPage(frame.url, loadSettings().webUrl);
+}
 
-  // Settings window
-  ipcMain.handle("settings:load", () => ({ ...loadSettings(), version: VERSION, usbAvailable: usbAvailable() }));
-  ipcMain.handle("settings:save", async (_e, next: Partial<Settings>) => {
+function fromSettingsWindow(e: IpcMainInvokeEvent): boolean {
+  return !!settingsWindow && e.sender === settingsWindow.webContents && isOwnFile(e.senderFrame?.url, SETTINGS_FILE);
+}
+
+function refuse(name: string, e: IpcMainInvokeEvent): never {
+  log("warn", `refused ${name} from ${String(e.senderFrame?.url ?? "an unknown page").slice(0, 200)}`);
+  throw new Error("This page may not use the EasAlpha desktop app.");
+}
+
+function registerIpc(): void {
+  // Contract used by window.easalphaDesktop. Every call is answered only for a page of the web app in the till's own
+  // window (fromTill): the bridge is on whatever the window shows, and before 0.7.0 any page that got into the window
+  // could print, open the drawer and read the backup of unsent sales.
+  const till = <A extends unknown[], R>(name: string, fn: (...args: A) => R) =>
+    ipcMain.handle(name, (e, ...args) => {
+      if (!fromTill(e)) return refuse(name, e);
+      return fn(...(args as A));
+    });
+  till("easalpha:listPrinters", () => listPrinters());
+  till("easalpha:print", (job: PrintJob) => print(job));
+  till("easalpha:openPrinterSettings", () => openPrinterSettings());
+  till("easalpha:backupPut", (rec: unknown) => backupPut(rec));
+  till("easalpha:backupDone", (ids: unknown) => backupDone(ids));
+  till("easalpha:backupPending", (businessId: unknown) => backupPending(businessId));
+  till("easalpha:backupSaveShift", (doc: unknown) => backupSaveShift(doc));
+  till("easalpha:backupInfo", () => backupInfo());
+  till("easalpha:openBackupFolder", () => { void shell.openPath(backupDir()); });
+  // The till's own name for the window's title ("Sky Cafe - EasAlpha POS").
+  till("easalpha:setBusinessName", (name: unknown) => {
+    businessName = typeof name === "string" ? name : "";
+    mainWindow?.setTitle(windowTitle(businessName));
+  });
+  // A shift was just closed: the quiet moment to restart into a downloaded update. Asked a few seconds later, after
+  // the till has shown the closed shift and sent its report to the printer.
+  till("easalpha:shiftClosed", () => {
+    setTimeout(() => { try { offerUpdateAtShiftClose(); } catch (e) { log("warn", "update prompt failed:", e); } }, 4000).unref?.();
+    return true;
+  });
+  // Read by the till and by the Printers window.
+  ipcMain.handle("easalpha:printServer", (e) => (fromTill(e) || fromSettingsWindow(e) ? printServerStatus() : refuse("easalpha:printServer", e)));
+
+  // Printers window: answered only for that window's own page.
+  const own = <A extends unknown[], R>(name: string, fn: (...args: A) => R) =>
+    ipcMain.handle(name, (e, ...args) => {
+      if (!fromSettingsWindow(e)) return refuse(name, e);
+      return fn(...(args as A));
+    });
+  own("settings:load", () => ({ ...loadSettings(), version: VERSION }));
+  own("settings:save", async (next: Partial<Settings>) => {
     const before = loadSettings();
     const saved = saveSettings(next);
     if (saved.printServerPort !== before.printServerPort) await restartPrintServer(saved.printServerPort, VERSION, () => loadSettings().printServerToken ?? "");
     if (saved.webUrl !== before.webUrl) void mainWindow?.loadURL(appUrl());
     return saved;
   });
-  ipcMain.handle("settings:savePrinter", (_e, printer: Partial<PrinterConfig>) => {
+  own("settings:savePrinter", (printer: Partial<PrinterConfig>) => {
     const s = loadSettings();
     const id = printer.id || newId();
     const next = { ...printer, id } as PrinterConfig;
@@ -279,23 +412,26 @@ function registerIpc(): void {
     else s.printers[idx] = next;
     return saveSettings({ printers: s.printers });
   });
-  ipcMain.handle("settings:removePrinter", (_e, id: string) => {
+  own("settings:removePrinter", (id: string) => {
     const s = loadSettings();
     return saveSettings({ printers: s.printers.filter((p) => p.id !== id) });
   });
-  ipcMain.handle("settings:testPrint", (_e, id: string) => testPrint(id));
-  ipcMain.handle("settings:systemPrinters", async () => {
+  own("settings:testPrint", (id: string) => testPrint(id));
+  own("settings:systemPrinters", async () => {
     try {
       return await listSystemPrinters();
     } catch {
       return [];
     }
   });
-  ipcMain.handle("settings:newId", () => newId());
+  own("settings:newId", () => newId());
 }
 
 app.whenReady().then(async () => {
+  initLog(app.getPath("userData"));
+  log("info", `EasAlpha POS ${VERSION} started on ${systemLine(process.platform, os.release(), process.arch, process.env)}`);
   initSettings(app.getPath("userData"));
+  for (const p of loadSettings().printers) if (p.wasUsb) log("warn", `printer "${p.name}" was a direct USB printer: it now prints through this computer's default printer until its own is picked in Printers`);
   // The till's unsent sales and closed shifts, copied to this computer's disk and kept a week (backup.ts).
   initBackup(app.getPath("userData"));
   setInterval(() => { try { pruneBackup(); } catch {} }, 6 * 60 * 60 * 1000).unref();
@@ -304,8 +440,14 @@ app.whenReady().then(async () => {
   buildMenu();
   createMainWindow();
   await startPrintServer(loadSettings().printServerPort, VERSION, () => loadSettings().printServerToken ?? "");
-  startUpdater({ updateUrl: loadSettings().updateUrl });
+  startUpdater({ updateUrl: loadSettings().updateUrl, webUrl: () => loadSettings().webUrl });
 });
+
+// Written to the log, so "the till just closed" has an answer. The app goes on as before.
+if (app.isPackaged) {
+  process.on("uncaughtException", (e) => { log("error", "uncaught:", e); });
+  process.on("unhandledRejection", (e) => { log("error", "unhandled:", e); });
+}
 
 app.on("window-all-closed", () => {
   stopUpdater();

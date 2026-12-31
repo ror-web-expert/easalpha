@@ -14,7 +14,9 @@ export type PrintLine =
 
 export type PrintRole = "receipt" | "kitchen" | "report";
 export type PrinterRole = "receipt" | "kitchen";
-export type PrinterKind = "network" | "usb" | "system";
+/** "usb" (a direct write through a native module that was never packed into the installer) was dropped in 0.7.0: a USB
+ *  receipt printer is installed in the operating system and added as a System printer. */
+export type PrinterKind = "network" | "system";
 export type PaperWidth = 58 | 80;
 /** How a { barcode } line reaches the printer: GS k 73 with the "{B" code set prefix (Epson and most makes), the same
  *  without the prefix (clones that print "{B" as part of the number), or the value as a text line (no barcode). */
@@ -44,13 +46,13 @@ export type PrinterConfig = {
   /** network */
   host?: string;
   port?: number;
-  /** usb */
-  vendorId?: number;
-  productId?: number;
   /** system (OS printer queue name) */
   systemName?: string;
   /** system: default "raw". */
   systemMode?: SystemMode;
+  /** Saved as a direct USB printer by a version before 0.7.0: it now prints through the default printer of this
+   *  computer until someone picks its real one in Printers (saving the printer there clears this). */
+  wasUsb?: true;
 };
 
 /** The shape returned to the web POS and the print server. */
