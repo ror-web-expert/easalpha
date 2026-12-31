@@ -127,8 +127,8 @@ export interface AuditLog {
 }
 
 /** GET /super/activity: a store's row, or a super admin's own (then user_name is the super admin). */
-export interface SuperActivityRow extends AuditLog { business: { id: ID; name: string } | null }
-export interface SuperActivityOptions { businesses: { id: ID; name: string }[]; actions: string[]; action_labels: Record<string, string>; days: number }
+export interface SuperActivityRow extends AuditLog { business: { id: ID; name: string } | null; branch_name: string | null; device_name: string | null }
+export interface SuperActivityOptions { sections: { table: string; label: string }[]; businesses: { id: ID; name: string }[]; actions: string[]; action_labels: Record<string, string>; days: number }
 
 export interface AuditEntities { data: string[]; actions: string[]; action_labels?: Record<string, string>; /** "Order items" for order_items (S13) */ entity_labels?: Record<string, string> }
 export interface AuditInsights {

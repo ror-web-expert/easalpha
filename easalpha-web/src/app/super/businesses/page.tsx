@@ -50,7 +50,7 @@ export default function SuperBusinessesPage() {
               <TD right>{b.members}</TD>
               <TD>{b.trial_ends_on ? <>{formatDate(b.trial_ends_on)} <span className="text-xs text-fg-muted">({b.trial_days_left}d)</span></> : <span className="text-fg-muted">-</span>}</TD>
               <TD>{formatDate(b.created_at)}</TD>
-              <TD right>{b.status === "deleted" ? null : <Button size="sm" variant="secondary" aria-label={`Open ${b.name}`} loading={opening === b.id} disabled={!!opening} onClick={(e) => { e.stopPropagation(); void openStore(b); }}>Open store</Button>}</TD>
+              <TD right>{b.status === "deleted" ? null : <Button size="sm" variant="secondary" aria-label={`Sign in to ${b.name} as super admin`} loading={opening === b.id} disabled={!!opening} onClick={(e) => { e.stopPropagation(); void openStore(b); }}>Sign in as super admin</Button>}</TD>
             </TR>
           ))}
         </TBody>

@@ -56,6 +56,14 @@ RSpec.describe "Super admin activity", type: :request do
     expect(json[:businesses].map { |b| b[:id] }).to include(biz.id, other.business.id)
   end
 
+  it "says where it was done, and finds the products a store added" do
+    within(biz) { AuditLog.record(action: "create", table_name: "products", business: biz, after: { name: "Zinger Burger" }, actor: { user_id: owner.user_id, branch_id: Branch.first.id }) }
+    row = activity(business_id: biz.id, table_name: "products", action_name: "create").first
+    expect(row).to include(branch_name: within(biz) { Branch.first.name }, device_name: nil, after: { name: "Zinger Burger" })
+    get "/api/v1/super/activity/options", headers: super_headers
+    expect(json[:sections]).to include(table: "products", label: "Products")
+  end
+
   it "keeps a super admin's own actions out of the store's log and in the super admin log" do
     api_patch "/api/v1/super/businesses/#{biz.id}", { trial_ends_on: "2027-03-01" }, headers: super_headers
     expect(response).to have_http_status(:ok), response.body

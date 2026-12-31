@@ -59,7 +59,7 @@ export default function SuperBusinessPage() {
           </div>
           <p className="mt-0.5 text-sm text-fg-muted"><span className="font-mono">{b.slug}</span> · {b.country} · {b.currency} · {b.time_zone}{b.email ? ` · ${b.email}` : ""}{b.phone ? ` · ${b.phone}` : ""}</p>
         </div>
-        {b.status === "deleted" ? null : <Button loading={opening === b.id} onClick={() => void openStore(b)}><LogIn className="h-4 w-4" /> Open store</Button>}
+        {b.status === "deleted" ? null : <Button loading={opening === b.id} onClick={() => void openStore(b)}><LogIn className="h-4 w-4" /> Sign in as super admin</Button>}
         <a href={`/store/${b.slug}`} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-full border border-border-strong px-4 text-sm font-medium text-primary hover:bg-primary/8">Storefront <ExternalLink className="h-4 w-4" /></a>
       </div>
 
@@ -127,7 +127,7 @@ export default function SuperBusinessPage() {
             <Link href={`/super/activity?business_id=${b.id}`} className="text-sm font-medium text-primary hover:underline">Activity</Link>
           </CardHeader>
           <CardBody className="space-y-4">
-            <p className="text-sm text-fg-secondary">Open store signs you in to this store&apos;s admin for four hours. What you do there shows on the Activity page under Super admin, not in the store&apos;s own Audit Logs. Staff, devices, billing and sign-in details stay closed.</p>
+            <p className="text-sm text-fg-secondary">Sign in as super admin opens this store&apos;s admin for four hours, without asking its owner. What you do there shows on the Activity page under Super admin, not in the store&apos;s own Audit Logs. Staff, devices, billing and sign-in details stay closed.</p>
             {b.support_sessions.length === 0 ? <p className="text-sm text-fg-muted">Nobody has opened this store yet.</p> : (
               <ul className="divide-y rounded-xl border">
                 {b.support_sessions.map((s) => (

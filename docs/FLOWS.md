@@ -1232,11 +1232,14 @@ Settings, Audit Logs lists every create, update and delete made by the store's o
 and after. It shows that store only, and leaves out what an EasAlpha super admin did there (`AuditLog.for_store`).
 
 The owner panel's Activity page (`/super/activity`) shows the last 30 days of every store, with filters for the store,
-action, dates and a search. Its Super admin tab shows what the super admins did: signing in, opening a store, changes
+action, section (Products, Orders and so on), dates and a search. Each row has the date and time, store, location
+(branch and device), who did it, the action performed, the section, the item with its price, and who approved it; the
+IP address is in the detail. The system's own rows beside an order (order events, status events, kitchen tickets) are
+listed only when the Section filter asks for them. Its Super admin tab shows what the super admins did: signing in, opening a store, changes
 inside a store, status, trial and plan changes, payments confirmed and support replies. The rows are kept after 30
 days; the page stops showing them.
 
-A super admin opens any store with Open store (`POST /super/businesses/:id/open`), with no request to its owner, for
+A super admin opens any store with Sign in as super admin in the store list (`POST /super/businesses/:id/open`), with no request to its owner, for
 four hours. The login works through the owner's membership and is marked as support, so staff, devices, billing and
 sign-in details stay closed to it. Help & Support tells the store that the EasAlpha team can open it.
 
