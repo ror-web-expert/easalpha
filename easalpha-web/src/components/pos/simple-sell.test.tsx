@@ -71,5 +71,6 @@ describe("the simple Sell screen", () => {
     view.rerender(<SimpleSell {...p} leftPane="orders" ordersPanel={<p>the orders</p>} />);
     expect(screen.getByText("the orders")).toBeInTheDocument();
     fireEvent.click(screen.getByTitle("Menu (F7)")); expect(p.onLeftPane).toHaveBeenCalledWith("menu");
+    fireEvent.click(screen.getByRole("button", { name: "Tables" })); expect(p.onTable).toHaveBeenCalledTimes(1);
   });
 });

@@ -5,17 +5,17 @@ import { Toaster } from "@/components/ui/toast";
 
 const titles = () => useToastStore.getState().toasts.map((t) => t.title);
 
-describe("toast timing (owner's request, 30 Dec 2026: success 3 seconds, errors 5, with a close button)", () => {
+describe("toast timing (owner's request, 31 Dec 2026: success 2 seconds, errors 4, with a close button)", () => {
   beforeEach(() => { vi.useFakeTimers(); useToastStore.setState({ toasts: [] }); });
   afterEach(() => { vi.useRealTimers(); useToastStore.setState({ toasts: [] }); });
 
-  it("keeps an error 5 seconds, a success 3 and an info 5", () => {
-    expect(toastDuration({ variant: "error" })).toBe(5000);
-    expect(toastDuration({ variant: "success" })).toBe(3000);
+  it("keeps an error 4 seconds, a success 2 and an info 5", () => {
+    expect(toastDuration({ variant: "error" })).toBe(4000);
+    expect(toastDuration({ variant: "success" })).toBe(2000);
     expect(toastDuration({ variant: "info" })).toBe(5000);
     toast.error("Could not print the slip", "No printer has been added on this computer yet.");
     toast.success("Order voided");
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(2000);
     expect(titles()).toEqual(["Could not print the slip"]);
     vi.advanceTimersByTime(1999);
     expect(titles()).toEqual(["Could not print the slip"]);
@@ -30,7 +30,7 @@ describe("toast timing (owner's request, 30 Dec 2026: success 3 seconds, errors 
     vi.advanceTimersByTime(60_000);
     expect(titles()).toEqual(["Could not print"]);
     useToastStore.getState().resume(id);
-    vi.advanceTimersByTime(2999);
+    vi.advanceTimersByTime(1999);
     expect(titles()).toEqual(["Could not print"]);
     vi.advanceTimersByTime(1);
     expect(titles()).toEqual([]);
@@ -54,7 +54,7 @@ describe("Toaster", () => {
     expect(alert.parentElement!.className).toContain("right-4");
     expect(alert).toHaveTextContent("Could not print the slip");
     expect(alert).toHaveTextContent("Press Open Printers, add the receipt printer, then print again.");
-    expect(screen.getByTestId("toast-countdown").style.animationDuration).toBe("5000ms");
+    expect(screen.getByTestId("toast-countdown").style.animationDuration).toBe("4000ms");
     fireEvent.click(screen.getByRole("button", { name: "Open Printers" }));
     expect(fix).toHaveBeenCalledTimes(1);
     expect(useToastStore.getState().toasts).toHaveLength(0);
@@ -79,12 +79,12 @@ describe("Toaster", () => {
       expect(titles()).toEqual(["First error"]);
       act(() => { for (const n of [1, 2, 3, 4]) toast.info(`Info ${n}`); });
       expect(screen.queryByText("First error")).toBeNull();
-      // Held with all 5 seconds left, it runs again once pushed off: with one info closed after 3 seconds it is back, its
-      // bar 3 seconds in, and it goes 2 seconds later.
+      // Held with all 4 seconds left, it runs again once pushed off: with one info closed after 3 seconds it is back, its
+      // bar 3 seconds in, and it goes 1 second later.
       act(() => { vi.advanceTimersByTime(3000); useToastStore.getState().dismiss(useToastStore.getState().toasts.at(-1)!.id); });
       expect(screen.getByRole("alert")).toHaveTextContent("First error");
       expect(within(screen.getByRole("alert")).getByTestId("toast-countdown").style.animationDelay).toBe("-3000ms");
-      act(() => { vi.advanceTimersByTime(2000); });
+      act(() => { vi.advanceTimersByTime(1000); });
       expect(useToastStore.getState().toasts.map((t) => t.id)).not.toContain(first);
     } finally { vi.useRealTimers(); }
   });
@@ -92,9 +92,9 @@ describe("Toaster", () => {
     vi.useFakeTimers();
     try {
       toast.error("Slip failed");
-      act(() => { vi.advanceTimersByTime(4000); });
+      act(() => { vi.advanceTimersByTime(3000); });
       render(<Toaster />);
-      expect(screen.getByTestId("toast-countdown").style.animationDelay).toBe("-4000ms");
+      expect(screen.getByTestId("toast-countdown").style.animationDelay).toBe("-3000ms");
     } finally { vi.useRealTimers(); }
   });
 });

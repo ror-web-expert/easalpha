@@ -15,8 +15,17 @@ export type PushRequest = <T = unknown>(path: string, opts?: RequestOptions) => 
 const ASKED_KEY = "easalpha.push.asked";
 const SW_PATH = "/sw.js";
 
+/** The desktop app has the push calls of a browser but no push service behind them, so subscribing always fails there. */
+export const pushlessApp = (): boolean => typeof window !== "undefined" && !!window.easalphaDesktop;
+
+/** The browser's own words for a missing push service ("Registration failed - push service not available"), said plainly. */
+export function pushError(e: unknown): unknown {
+  const text = e instanceof Error ? e.message : String(e);
+  return /push service/i.test(text) ? new Error("This browser cannot receive alerts in the background. Open EasAlpha in Chrome or Edge to use them. Orders and sounds on this screen work without it.") : e;
+}
+
 export function pushSupported(): boolean {
-  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  if (typeof window === "undefined" || typeof navigator === "undefined" || pushlessApp()) return false;
   return "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 }
 
@@ -107,7 +116,7 @@ export async function enablePush(app: PushApp, request: PushRequest = defaultReq
   let sub = await reg.pushManager.getSubscription();
   if (!sub) {
     const { public_key } = await request<PushPublicKey>("/push/public_key");
-    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(public_key) });
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(public_key) }).catch((e) => { throw pushError(e); });
   }
   await request<PushSubscriptionRow>("/push/subscriptions", { method: "POST", body: subscriptionBody(sub, app) });
   return "subscribed";

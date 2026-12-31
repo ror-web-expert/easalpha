@@ -61,6 +61,18 @@ export function waiterCards(orders: readonly LocalOrder[], takers: readonly { id
   return [...cards.values()].sort((a, b) => b.open - a.open || a.name.localeCompare(b.name));
 }
 
+/** The waiter filter's names: every active order taker, and anyone else on the orders, each with the count of the orders listed. */
+export function waiterCounts(rows: readonly Pick<LocalOrder, "waiter_id" | "waiter_name">[], takers: readonly { id: string; name: string }[]): { id: string; name: string; count: number }[] {
+  const m = new Map(takers.map((t) => [t.id, { id: t.id, name: t.name, count: 0 }]));
+  for (const o of rows) {
+    if (!o.waiter_id) continue;
+    const e = m.get(o.waiter_id) ?? { id: o.waiter_id, name: o.waiter_name ?? "Waiter", count: 0 };
+    e.count++;
+    m.set(o.waiter_id, e);
+  }
+  return [...m.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
 // ---- Order age (A7 of the canteen speed work, 22 Dec 2026) ----
 
 /** How long an order may wait before its age turns amber, then red; Settings, Point of Sale, Order Behavior. */

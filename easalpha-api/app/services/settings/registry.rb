@@ -139,7 +139,7 @@ module Settings
       [ "pos.receipt.language", "point_of_sale", "Receipt Branding", "string", "en", "Receipt language" ],
       [ "pos.receipt.barcode", "point_of_sale", "Receipt Branding", "boolean", true, "Print a barcode of the receipt number, so a scan at the till finds the order for a reprint, refund or reopen" ],
       [ "pos.receipt.policy", "point_of_sale", "Receipt Branding", "string", nil, "Return or exchange policy printed above the footer" ],
-      [ "pos.simple_mode", "point_of_sale", "Display Settings", "boolean", false, "Simple mode: the till shows a compact photo menu with the categories on the left, Favourites first, the running orders in the same place and the cart on the right" ],
+      [ "pos.simple_mode", "point_of_sale", "Display Settings", "boolean", true, "Simple mode: the till shows a compact photo menu with the categories on the left, Favourites first, the running orders in the same place and the cart on the right" ],
       [ "pos.simple_mode.start", "point_of_sale", "Display Settings", "string", "home", "Simple mode start screen after the PIN: home or menu" ],
       [ "pos.simple_mode.columns", "point_of_sale", "Display Settings", "integer", 7, "Simple mode: item tiles in one row (3 to 8). A small screen shows fewer, so a name and a price are never cut" ],
       [ "pos.simple_mode.size", "point_of_sale", "Display Settings", "string", "auto", "Simple mode size: auto (compact with a mouse, larger on a touch screen), compact or touch" ],

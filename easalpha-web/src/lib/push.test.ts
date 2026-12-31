@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { browserLabel, derivePushState, resolveNotificationUrl, urlBase64ToUint8Array } from "./push";
+import { afterEach, describe, expect, it } from "vitest";
+import { browserLabel, derivePushState, pushError, pushSupported, resolveNotificationUrl, urlBase64ToUint8Array } from "./push";
 
 describe("urlBase64ToUint8Array", () => {
   it("decodes base64url without padding into the original bytes", () => {
@@ -15,6 +15,19 @@ describe("urlBase64ToUint8Array", () => {
     const out = urlBase64ToUint8Array("BA");
     expect(out).toBeInstanceOf(Uint8Array);
     expect(out.buffer).toBeInstanceOf(ArrayBuffer);
+  });
+});
+
+describe("a till with no push service (31 Dec 2026)", () => {
+  afterEach(() => { delete window.easalphaDesktop; });
+  it("counts the desktop app as unsupported", () => {
+    window.easalphaDesktop = {} as never;
+    expect(pushSupported()).toBe(false);
+  });
+  it("says a missing push service in plain words and leaves other errors as they are", () => {
+    expect((pushError(new Error("Registration failed - push service not available")) as Error).message).toMatch(/Chrome or Edge/);
+    const other = new Error("The server is away");
+    expect(pushError(other)).toBe(other);
   });
 });
 

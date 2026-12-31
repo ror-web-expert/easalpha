@@ -8,7 +8,7 @@ import { RefreshCw, Search, X } from "lucide-react";
 import type { LocalOrder } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
 import { ORDER_TYPE_LABELS, startingOrderType, TILL_ORDER_TYPES } from "@/lib/pos-rules";
-import { type AgeThresholds, carriedOver, carriedOverLabel, DEFAULT_AGE, isPreparing, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
+import { type AgeThresholds, carriedOver, carriedOverLabel, DEFAULT_AGE, isPreparing, OPEN_STATUSES, orderAge, type OrderView, owesMoney } from "@/lib/order-views";
 import { formatTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { SimplePill, statusBadge, typeBadgeClass, typeLabel } from "./simple-chrome";
@@ -42,6 +42,22 @@ export function orderPlace(o: Pick<LocalOrder, "order_type" | "table_code">): st
   if (o.order_type === "delivery") return "Delivery";
   if (o.order_type === "dine_in") return "No table";
   return "Counter";
+}
+
+/** The Orders panel's filters inside the sell screen (owner's request, 31 Dec 2026): the payment state, and every waiter by name with their count. */
+export function PanelFilters({ view, onView, waiter, onWaiter, waiters, dense }: { view: OrderView; onView: (v: OrderView) => void; waiter: string | null; onWaiter: (id: string | null) => void; waiters: readonly { id: string; name: string; count: number }[]; dense?: boolean }) {
+  const cls = cn("w-full min-w-0 border border-border-strong bg-high px-2 font-semibold text-fg", dense ? "h-[var(--t-btn)] rounded-lg text-xs" : "min-h-11 rounded-xl text-[13px]");
+  return (
+    <div className="grid shrink-0 grid-cols-2 gap-[5px]">
+      <select value={view} onChange={(e) => onView(e.target.value as OrderView)} aria-label="Order state" className={cls}>
+        <option value="open">Open</option><option value="unpaid">Unpaid</option><option value="paid">Paid</option><option value="all">All</option>
+      </select>
+      <select value={waiter ?? ""} onChange={(e) => onWaiter(e.target.value || null)} aria-label="Waiter" className={cls}>
+        <option value="">All waiters</option>
+        {waiters.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.count}</option>)}
+      </select>
+    </div>
+  );
 }
 
 const DENSE_TAB = "flex h-[max(28px,var(--t-step))] items-center justify-between rounded-lg px-2.5 text-xs font-semibold whitespace-nowrap transition";
@@ -121,7 +137,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
         <span className="font-semibold text-fg" data-testid="orders-count">{shown.length} of {bySearch.length} order{bySearch.length === 1 ? "" : "s"}</span>
         <span className={cn("font-bold tabular", unpaid > 0 ? "text-red-700" : "text-fg-muted")} data-testid="orders-unpaid">{formatMoney(unpaid, p.currency)} unpaid</span>
       </div>
-      <div data-testid="order-list-scroll" className={cn("scrollbar-visible flex min-h-0 flex-1 flex-col overflow-y-auto pr-1", d ? "gap-1.5" : "gap-2")}>
+      <div data-testid="order-list-scroll" className={cn("scrollbar-visible flex min-h-0 flex-1 flex-col overflow-y-auto pr-1", d ? "gap-2.5" : "gap-2")}>
         {shown.map((o) => {
           const current = p.selectedId === o.id;
           const open = OPEN_STATUSES.includes(o.status);
@@ -131,7 +147,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
           const owes = !rejected && owesMoney(o);
           const pending = open && !rejected && isPreparing(o);
           return (
-            <div key={o.id} className={cn("flex shrink-0 flex-col gap-1.5 text-left transition", d ? cn("rounded-[10px] border-2 px-2.5 py-1.5", current ? "border-teal-700 bg-teal-50 dark:bg-teal-950" : "border-border bg-page hover:border-border-strong") : cn("rounded-2xl p-2.5", current ? "border-2 border-pos-bar bg-primary-soft" : "border border-border bg-high hover:border-border-strong"))}>
+            <div key={o.id} className={cn("flex shrink-0 flex-col gap-1.5 text-left transition", d ? cn("rounded-[10px] border-2 px-2.5 py-2 shadow-sm", current ? "border-teal-700 bg-teal-50 dark:bg-teal-950" : "border-border-strong bg-page hover:border-fg-muted") : cn("rounded-2xl p-2.5", current ? "border-2 border-pos-bar bg-primary-soft" : "border border-border bg-high hover:border-border-strong"))}>
               <button type="button" aria-current={current || undefined} onClick={() => p.onSelect(o)} className="flex flex-col gap-1 text-left">
                 <span className="flex items-center gap-2">
                   <span data-testid="order-name" className={cn("font-bold leading-tight", d ? "text-[15px]" : "text-lg")}>{orderName(o)}</span>
@@ -153,7 +169,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
                 </span>
               </button>
               {p.onQuickPay && open && owes && !["held", "draft"].includes(o.status) ? (
-                <button type="button" onClick={() => p.onQuickPay!(o)} className={cn("w-full font-bold transition active:scale-[0.99]", d ? "h-[var(--t-step)] rounded-md text-xs" : "min-h-11 rounded-xl text-sm", p.quickPayStyle === "outline" && p.selectedId !== o.id ? "border-2 border-success bg-high text-success-ink hover:bg-success-soft" : "bg-success text-white hover:brightness-110")} data-testid={`quick-pay-${o.id}`}>
+                <button type="button" onClick={() => p.onQuickPay!(o)} className={cn("w-full font-bold transition active:scale-[0.99]", d ? "h-[calc(var(--t-ctl)+2px)] rounded-lg text-[13px]" : "min-h-11 rounded-xl text-sm", p.quickPayStyle === "outline" && p.selectedId !== o.id ? "border-2 border-success bg-high text-success-ink hover:bg-success-soft" : "bg-success text-white hover:brightness-110")} data-testid={`quick-pay-${o.id}`}>
                   Quick Pay · {formatMoney(o.total_minor - o.paid_minor, p.currency)}
                 </button>
               ) : null}

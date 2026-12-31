@@ -87,7 +87,7 @@ The till has two looks. The logic is the same (`easalpha-web/src/app/pos/page.ts
 
 | | Classic till | Simple mode |
 |---|---|---|
-| Switch | A choice: `pos.simple_mode` off | `pos.simple_mode` on, in Settings, Point of Sale, Display Settings. A business that signs up from 31 Dec 2026 starts with it; an older one keeps the classic till until it is switched on |
+| Switch | A choice: `pos.simple_mode` off | `pos.simple_mode` on, in Settings, Point of Sale, Display Settings. On by default for every business; one that switched it off keeps the classic till |
 | After the PIN | Sell screen | Home (`/pos/home`): New Order tile, Active orders, Quick actions with counts for Preparing, Unpaid, Paid and Waiters |
 | Menu | Category tabs and item tiles | Compact photo menu: categories with pictures in a white bar on the left, the order type and the search above the tiles, the cart on the right. Favourites first, every category on one scrolling page. `pos.simple_mode.columns` tiles in a row (7, from 3 to 8; fewer on a small screen) |
 | Size | One size | `pos.simple_mode.size`: automatic (compact with a mouse, larger buttons on a touch screen), compact or touch |
@@ -98,7 +98,10 @@ The till has two looks. The logic is the same (`easalpha-web/src/app/pos/page.ts
 | Paper | Kitchen ticket and receipt | Order slip, add-on slip, payment slip |
 | Tabs | Sell, Orders, QR orders, Delivery, Shift, Campaign, Attention | Opened from Home, each with a Home button |
 
-Both tills have an Orders panel inside the sell screen (F7 switches between Menu and Orders). A cashier can open an
+Both tills have an Orders panel inside the sell screen (F7 switches between Menu and Orders), with filters for the
+state (Open, Unpaid, Paid, All) and the waiter (every order taker by name, with a count). In Simple mode the left bar has Menu, Orders and
+Tables; Tables picks a table for the order, or opens the running order of an occupied one, which is refused while the cart holds
+items not placed yet. A cashier can open an
 order, take payment with Quick Pay and complete it without leaving the page. In Simple mode the order list takes the
 place of the categories and the order opens in the middle; the cart stays. With no order open the middle shows the menu.
 

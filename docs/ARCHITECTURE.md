@@ -449,7 +449,7 @@ The connection takes the same JWT as the API (`?token=` or the header). Channels
 
 In production the messages pass through the table `solid_cable_messages` in the cable database (`config/cable.yml`). A new server gets the table from `db/cable_schema.rb`, an existing one from the migration in `db/cable_migrate`; `bin/start` runs both paths through `db:prepare` and then grants the table to the app role. Every screen that listens also asks again on a timer (the kitchen display and token screen every 5 seconds, the till every 10), so a broken socket shows as slower updates, not as missing ones.
 
-Browser push uses Web Push with VAPID keys (`app/services/push/notifier.rb`, `PushDeliveryJob`, table `push_subscriptions`). The service worker shows the notification.
+Browser push uses Web Push with VAPID keys (`app/services/push/notifier.rb`, `PushDeliveryJob`, table `push_subscriptions`). The service worker shows the notification. The desktop app has no push service, so its Push switch is not shown.
 
 The page a notification opens is worked out when it is read, by `Notification#admin_path`. The feed (`Serializers.notification`, field `link`) and the push (`Push::Notifier.from_notification`) both carry that path. The stored `link` stays as its source wrote it, because the stock alerts find their earlier rows by it, so rows stored earlier open the right page too. `Notification::ADMIN_PAGES` maps the stored links that are no admin page:
 
@@ -566,7 +566,7 @@ Facts:
 - Paper is 58 mm (32 characters) or 80 mm (48 characters).
 - Job roles are `receipt`, `kitchen` and `report`. The desktop picks the printer by id, else by role.
 - Receipt content is formatted in `lib/receipt-format.ts`, kitchen slips in `lib/order-slip.ts`, the Z report in `lib/z-report-rows.ts`. Receipt branding comes from settings (`app/services/receipts/branding.rb`).
-- A failed print shows a toast for 5 seconds in plain words (`toastPrintFailed`).
+- A failed print shows a toast for 4 seconds in plain words (`toastPrintFailed`).
 - Reprints and prints are logged in `receipt_events`.
 - The receipt carries a Code 128 barcode of the order number.
 
@@ -749,7 +749,7 @@ Formats come from one place: `formatMoney` in `lib/money.ts` (for example `Rs 1,
 | `Tabs`, `Menu` | `components/ui/tabs.tsx`, `menu.tsx` | |
 | `Keypad`, PIN pad | `components/ui/pin-pad.tsx` | Used by the till, kitchen gate and approvals. |
 | `Loading`, `Spinner`, `ErrorState`, `EmptyState`, `KeyValue`, `Stat`, `ThemeToggle` | `components/ui/misc.tsx` | |
-| Toasts | `components/ui/toast.tsx`, `store/toast.ts` | Top right, 3 seconds for success and 5 for errors, with a close button, plain words. |
+| Toasts | `components/ui/toast.tsx`, `store/toast.ts` | Top right, 2 seconds for success and 4 for errors, with a close button, plain words. |
 | Manager approval dialog | `components/approval.tsx` | Shows what is being approved and sends `approval_codes`. |
 | Charts | `components/charts/charts.tsx` | `DonutChart`, `TrendChart`, `BarsChart`, `Breakdown`. Never import Recharts in a page. |
 

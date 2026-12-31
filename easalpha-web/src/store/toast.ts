@@ -13,10 +13,10 @@ interface ToastState {
 }
 
 /**
- * How long each kind stays: success 3 seconds, errors 5 (owner's request, 30 Dec 2026). A toast under the pointer
+ * How long each kind stays: success 2 seconds, errors 4 (owner's request, 31 Dec 2026). A toast under the pointer
  * waits, and every toast has its close button.
  */
-export const TOAST_MS = { success: 3000, info: 5000, error: 5000 } as const;
+export const TOAST_MS = { success: 2000, info: 5000, error: 4000 } as const;
 export const toastDuration = (t: Pick<Toast, "variant" | "duration">) => t.duration ?? TOAST_MS[t.variant];
 
 const timers = new Map<number, { handle: ReturnType<typeof setTimeout> | null; due: number; left: number }>();

@@ -66,6 +66,8 @@ function Tile({ name, code, price, imageKey, tint, sizes, currency, showPrice, s
   );
 }
 
+const LEFT_TAB = "flex h-[var(--t-btn)] min-w-0 items-center justify-center gap-1 rounded-lg px-1 text-[11px] font-semibold transition";
+
 export interface SimpleSellProps {
   catalog: Catalog; settings?: BusinessSettings; currency?: string; showPrices: boolean;
   cart: Cart; allowedTypes: OrderType[]; onChangeType: (t: OrderType) => void;
@@ -153,14 +155,19 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
           <div className="flex shrink-0 items-center gap-1.5">
             <BackArrow label="Home" onClick={() => router.push("/pos/home")} />
             <h1 className="min-w-0 flex-1 text-[13px] font-bold leading-tight text-fg xl:text-[15px]">{leftPane === "orders" ? "Orders" : reopened && cart.label ? `Order ${cart.label}` : "New order"}</h1>
-            {onLeftPane ? (
-              <button type="button" onClick={() => onLeftPane(leftPane === "orders" ? "menu" : "orders")} title={leftPane === "orders" ? "Menu (F7)" : "Running orders (F7)"}
-                className="flex h-[var(--t-btn)] shrink-0 items-center gap-1 rounded-lg bg-[#0b1f3a] px-2 text-[11px] font-semibold text-white hover:brightness-125">
-                {leftPane === "orders" ? "Menu" : "Orders"}
-                {leftPane !== "orders" && openCount > 0 ? <span data-testid="orders-badge" className="rounded-full bg-red-700 px-1.5 text-[11px] font-bold">{openCount}</span> : null}
-              </button>
-            ) : null}
           </div>
+          {onLeftPane ? (
+            <div role="group" aria-label="Left bar" className={cn("grid shrink-0 gap-1", leftPane === "orders" ? "grid-cols-3" : "grid-cols-[1fr_1.6fr_1fr]")}>
+              {(["menu", "orders"] as const).map((pane) => (
+                <button key={pane} type="button" aria-pressed={leftPane === pane} onClick={() => { if (leftPane !== pane) onLeftPane(pane); }} title={pane === "menu" ? "Menu (F7)" : "Running orders (F7)"}
+                  className={cn(LEFT_TAB, leftPane === pane ? "bg-[#0b1f3a] text-white" : "border border-border-strong bg-page text-fg hover:bg-muted")}>
+                  {pane === "menu" ? "Menu" : "Orders"}
+                  {pane === "orders" && leftPane !== "orders" && openCount > 0 ? <span data-testid="orders-badge" className="rounded-full bg-red-700 px-1.5 text-[11px] font-bold text-white">{openCount > 99 ? "99+" : openCount}</span> : null}
+                </button>
+              ))}
+              <button type="button" onClick={onTable} title="Tables: pick one, or open a table's running order" className={cn(LEFT_TAB, "border border-border-strong bg-page text-fg hover:bg-muted")}>Tables</button>
+            </div>
+          ) : null}
           {leftPane === "orders" ? ordersPanel : (<>
             <div className="px-1 text-[11px] font-semibold tracking-[0.06em] text-fg-secondary">CATEGORIES</div>
             <div className="scrollbar-visible flex min-h-0 flex-1 flex-col gap-[5px] overflow-y-auto pr-0.5">
@@ -273,7 +280,7 @@ export const SimpleSell = forwardRef<HTMLInputElement, SimpleSellProps & { child
           )}
           <div className="flex gap-1.5">
             <button type="button" onClick={onNotes} className={cn("h-[var(--t-btn)] flex-1 rounded-lg border text-xs font-semibold", cart.notes ? "border-primary bg-primary-soft text-primary-ink" : "border-border bg-high text-fg hover:bg-muted")}>Note</button>
-            {cart.order_type === "dine_in" ? <button type="button" onClick={onTable} className={cn("h-[var(--t-btn)] flex-1 truncate rounded-lg px-1 text-xs font-semibold", cart.table_code ? "bg-blue-100 text-blue-900" : "border border-border bg-high text-fg hover:bg-muted")}>{cart.table_code ? `Table ${cart.table_code}` : "Table"}</button> : null}
+            {cart.order_type === "dine_in" ? <button type="button" onClick={onTable} className={cn("h-[var(--t-btn)] flex-auto truncate rounded-lg px-1.5 text-xs font-semibold", cart.table_code ? "bg-blue-100 text-blue-900" : "border border-border bg-high text-fg hover:bg-muted")}>{cart.table_code ? `Table ${cart.table_code}` : "Table"}</button> : null}
             {onWaiter ? <button type="button" onClick={onWaiter} title="Waiter who took the order (F6)" className={cn("h-[var(--t-btn)] flex-[2] truncate rounded-lg px-2 text-xs font-semibold", cart.waiter_name ? "bg-blue-100 text-primary-ink" : waiterRequired ? "border border-dashed border-danger text-danger" : "border border-border bg-high text-fg hover:bg-muted")}>{cart.waiter_name ? `Waiter: ${cart.waiter_name}` : "Waiter (F6)"}</button> : null}
           </div>
           {cart.order_type === "delivery" && onAddress ? (

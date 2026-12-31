@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { LocalOrder } from "@/lib/db";
-import { filterOrders, OrdersList } from "./orders-list";
+import { waiterCounts } from "@/lib/order-views";
+import { filterOrders, OrdersList, PanelFilters } from "./orders-list";
 
 // The running orders list the Orders page and the New order screen's Orders panel share (B2 to B4 of the canteen
 // speed work, 22 Dec 2026).
@@ -29,6 +30,22 @@ describe("filterOrders", () => {
   it("filters by type, and 'all' keeps everything", () => {
     expect(filterOrders(rows, { type: "takeaway" }).map((o) => o.id)).toEqual(["13"]);
     expect(filterOrders(rows, { type: "all" })).toHaveLength(4);
+  });
+});
+
+describe("PanelFilters", () => {
+  it("lists every waiter with their count and hands back the state and the waiter picked", () => {
+    const onView = vi.fn(); const onWaiter = vi.fn();
+    const waiters = waiterCounts([row({ id: "1", waiter_id: "w1", waiter_name: "Bilal" }), row({ id: "2", waiter_id: "w9", waiter_name: "Left Staff" }), row({ id: "3" })], [{ id: "w1", name: "Bilal" }, { id: "w2", name: "Asad" }]);
+    render(<PanelFilters view="open" onView={onView} waiter={null} onWaiter={onWaiter} waiters={waiters} dense />);
+    expect(within(screen.getByLabelText("Waiter")).getAllByRole("option").map((o) => o.textContent)).toEqual(["All waiters", "Asad · 0", "Bilal · 1", "Left Staff · 1"]);
+    expect(within(screen.getByLabelText("Order state")).getAllByRole("option").map((o) => o.textContent)).toEqual(["Open", "Unpaid", "Paid", "All"]);
+    fireEvent.change(screen.getByLabelText("Order state"), { target: { value: "paid" } });
+    expect(onView).toHaveBeenCalledWith("paid");
+    fireEvent.change(screen.getByLabelText("Waiter"), { target: { value: "w1" } });
+    expect(onWaiter).toHaveBeenCalledWith("w1");
+    fireEvent.change(screen.getByLabelText("Waiter"), { target: { value: "" } });
+    expect(onWaiter).toHaveBeenLastCalledWith(null);
   });
 });
 

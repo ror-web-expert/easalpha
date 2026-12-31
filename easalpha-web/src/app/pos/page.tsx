@@ -13,9 +13,9 @@ import { holdOrder, payOrder, payStep, saveOrder, loadOrderForEdit, completeUnpa
 import type { LocalOrder } from "@/lib/db";
 import { businessDayFor } from "@/lib/business-day";
 import { dealChoicesFromParts } from "@/lib/deal-choices";
-import { ageThresholds } from "@/lib/order-views";
+import { ageThresholds, inView, type OrderView, waiterCounts } from "@/lib/order-views";
 import { useOrdersFeed, useSelectedOrder } from "@/lib/orders-feed";
-import { OrdersList, orderName } from "@/components/pos/orders-list";
+import { OrdersList, orderName, PanelFilters } from "@/components/pos/orders-list";
 import { OrderDetail, readPalette, type Palette } from "@/components/pos/order-detail";
 import { QuickPay, type QuickPayResult } from "@/components/pos/quick-pay";
 import { useOrderActions } from "@/components/pos/use-order-actions";
@@ -126,6 +126,8 @@ function SellScreen() {
   const setLeftPane = useCallback((p: "menu" | "orders") => { setLeftPaneState(p); try { localStorage.setItem(LEFT_PANE_KEY, p); } catch {} }, []);
   const [ordersQ, setOrdersQ] = useState("");
   const [ordersType, setOrdersType] = useState("all");
+  const [ordersView, setOrdersView] = useState<OrderView>("open");
+  const [ordersWaiter, setOrdersWaiter] = useState<string | null>(null);
   const ordersSearchRef = useRef<HTMLInputElement>(null);
   const [quickPay, setQuickPay] = useState<LocalOrder | null>(null);
   /** What the waiter picker interrupted: picking one carries on with it. */
@@ -151,6 +153,10 @@ function SellScreen() {
   const refreshStaff = useStaffStore((s) => s.refresh);
   const waiterRequired = orderTakerRequired(settings, cart.order_type);
   const waiterOptions = useMemo(() => orderTakerOptions(staff, { branchId: catalog?.branch?.id, recent: recentWaiters, me: session?.membership && session.user ? { id: session.membership.id, name: session.user.name, staff_type: staffType, role: session.membership.role?.name } : null }), [staff, recentWaiters, catalog?.branch?.id, session, staffType]);
+  // The Orders panel's filters (owner's request, 31 Dec 2026): Open is the running orders; Unpaid, Paid and All reach the day's others.
+  const panelRows = useMemo(() => (ordersView === "open" ? feed.open : feed.rows.filter((o) => inView(o, ordersView))), [feed.open, feed.rows, ordersView]);
+  const panelWaiters = useMemo(() => waiterCounts(panelRows, waiterOptions), [panelRows, waiterOptions]);
+  const panelOrders = useMemo(() => (ordersWaiter ? panelRows.filter((o) => o.waiter_id === ordersWaiter) : panelRows), [panelRows, ordersWaiter]);
   // SPEC "Take Orders": SALES_WALKIN / SALES_TAKEAWAY / SALES_DELIVERY gate the type switch.
   const allowedTypes = useMemo(() => allowedOrderTypes(perms), [perms]);
   // SPEC reopen flow: which edit controls this user may use on a reopened order.
@@ -318,9 +324,17 @@ function SellScreen() {
   };
   const pickTable = async (t: DiningTable | null) => {
     if (t?.current_order_id && t.current_order_id !== cart.id) {
+      if (cartInUse()) return; // its running order would take the place of items not placed yet
+      setSelOrder(null);
       try { setOrderPin(undefined); loadCart(await loadOrderForEdit(t.current_order_id)); toast.info(`Opened the running order on ${t.code}`); } catch (e) { toast.error("Could not open table order", errorMessage(e)); }
       return;
     }
+    // The left bar's Tables button works on any order type: a table makes it a dine-in, unless its type is fixed.
+    if (t && cart.order_type !== "dine_in") {
+      if (cart.reopened || !allowedTypes.includes("dine_in")) { toast.error("Not a dine-in order", "This order cannot take a table. Start a dine-in order first."); return; }
+      changeType("dine_in");
+    }
+    if (!t && !cart.table_id) return;
     patch({ table_id: t?.id ?? null, table_code: t?.code ?? null });
   };
 
@@ -848,9 +862,11 @@ function SellScreen() {
   );
   // The running orders list (B2, B3) and the order detail (D), shared with the Orders screen.
   const ordersPanel = (
-    <OrdersList ref={ordersSearchRef} rows={feed.open} unpaidMinor={feed.unpaidMinor} selectedId={selOrder?.id} onSelect={setSelOrder} onQuickPay={openQuickPay}
+    <OrdersList ref={ordersSearchRef} rows={panelOrders} selectedId={selOrder?.id} onSelect={setSelOrder} onQuickPay={openQuickPay}
       onRefresh={() => void feed.refresh()} refreshing={feed.refreshing} offline={syncStatus === "offline"} day={today} thresholds={thresholds} now={now} currency={currency}
-      type={ordersType} onType={setOrdersType} q={ordersQ} onQ={setOrdersQ} onEnter={(first) => { if (first) setSelOrder(first); }} compact dense={simple} label="Orders panel" quickPayStyle={palette === "arfa" ? "solid" : "outline"} className="min-h-0 flex-1" emptyText="No running orders" />
+      type={ordersType} onType={setOrdersType} q={ordersQ} onQ={setOrdersQ} onEnter={(first) => { if (first) setSelOrder(first); }} compact dense={simple} label="Orders panel" quickPayStyle={palette === "arfa" ? "solid" : "outline"} className="min-h-0 flex-1"
+      emptyText={ordersWaiter ? "No orders of this waiter here" : ordersView === "open" ? "No running orders" : ordersView === "unpaid" ? "No unpaid orders" : ordersView === "paid" ? "No paid orders" : "No orders today"}
+      extraFilters={<PanelFilters dense={simple} view={ordersView} onView={(v) => { setOrdersView(v); setSelOrder(null); }} waiter={ordersWaiter} onWaiter={(id) => { setOrdersWaiter(id); setSelOrder(null); }} waiters={panelWaiters} />} />
   );
   const detailPane = selOrder ? (
     <OrderDetail order={selOrder} actions={orderActions} onBack={() => setSelOrder(null)} onAddItems={(o) => void addItemsTo(o)} onTakePayment={openQuickPay} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} palette={palette} dense={simple} />
