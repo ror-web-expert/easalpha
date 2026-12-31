@@ -92,7 +92,7 @@ There are no native mobile apps. The rider app, the waiter tablet and the custom
 | Charts | Recharts 3, wrapped | `easalpha-web/src/components/charts` |
 | Browser PDFs | jsPDF 4 and jspdf-autotable 5 | `easalpha-web/src/lib/pdf.ts` |
 | Icons | lucide-react | |
-| Desktop | Electron 33, electron-builder 25, electron-updater 6.6 | `easalpha-desktop/package.json` (app version 0.6.2) |
+| Desktop | Electron 33, electron-builder 25, electron-updater 6.6 | `easalpha-desktop/package.json` (app version 0.7.0) |
 | WhatsApp gateway | Node 20+, Express 4, Baileys 7 (release candidate) | `easalpha-whatsapp/package.json` |
 | Package managers | pnpm 10 (web, desktop), npm (WhatsApp), Bundler (API) | |
 
@@ -578,18 +578,24 @@ Facts:
 
 | File | Role |
 |---|---|
-| `src/main.ts` | Main process: window, menu, IPC, startup. Opens `<webUrl>/setup`, which forwards a set-up machine to its screen. |
-| `src/preload.ts` | Exposes `window.easalphaDesktop` (`version`, `listPrinters`, `print`, `openPrinterSettings`, `printServer`) with context isolation on. |
+| `src/main.ts` | Main process: window, menu, IPC, startup. Opens `<webUrl>/setup`, which forwards a set-up machine to its screen. Keeps the window inside the web app, opens the screen again when it crashes or hangs, keeps the display awake while the till is open, and titles the window "<business> - EasAlpha POS". The menu row is hidden on Windows and Linux until Alt is pressed. |
+| `src/guard.ts` | Pure rules: which page is the web app (the whole origin, never the start of the address), where a link may go, the window title, the "This computer" line of About, what to do after a crash. |
+| `src/preload.ts` | Exposes `window.easalphaDesktop` (`version`, `listPrinters`, `print`, `openPrinterSettings`, `printServer`, the `backup*` calls, `setBusinessName`, `shiftClosed`) with context isolation on. |
 | `src/escpos.ts` | Pure ESC/POS encoder from `PrintLine[]` to bytes. |
 | `src/printers.ts` | Printer choice, dispatch, test print. |
-| `src/transports/` | `network` (raw TCP, port 9100), `system` (raw bytes through the OS print queue), `usb` (optional native module). |
+| `src/transports/` | `network` (raw TCP, port 9100), `system` and `raw` (a driver page, or raw bytes, through the OS print queue). The direct USB transport was removed in 0.7.0: its native module was never in the installer, so it never printed. A USB printer is installed in the operating system and added as a printer of this computer. |
 | `src/printServer.ts` | HTTP print server on the LAN for tablets. `/health` is open. `/printers` and `/print` need the install's token as a Bearer header. |
-| `src/updater.ts` | Self-update with electron-updater: checks after start and every 4 hours, downloads in the background, installs on quit with a Restart now or Later prompt. |
+| `src/updater.ts`, `src/updateCheck.ts` | Updates. Checks after start and every 4 hours. Windows and the AppImage download in the background and install on quit; the cashier is asked once when the download is ready and again when a shift is closed ("Update now?"). macOS and the `.deb` cannot install an update themselves: they read the feed's version and say "A new version is ready", with a button to the Download page, at start, at shift close and from the menu. |
+| `src/log.ts` | `logs/app.log` in the user-data folder (512 KB, one older file kept): start, crashes, refused bridge calls, update and print-fallback events. About shows its path. |
 | `src/settings.ts` | `settings.json` in the Electron user-data folder: `webUrl`, printers, `kiosk`, `fullScreen`, `updateUrl`. |
 | `src/backup.ts` | The till's backup files in `backup/` of the user-data folder: unsent records, closed shifts, 7 days kept (section 11). Menu: EasAlpha, Backup folder. |
 | `ui/settings.html`, `ui/offline.html` | The printer settings window and the "Cannot reach the server" page. |
 
-Builds: `pnpm dist:win` (NSIS, x64), `pnpm dist:linux` (AppImage and deb), `pnpm dist:mac` (dmg and zip). The `desktop` workflow builds on every change to the folder and publishes installers on a `v*` tag. The Download page serves the files from `deploy/downloads/`. Windows NSIS and Linux AppImage update themselves. The deb and unsigned macOS builds do not.
+Builds: `pnpm dist:win` (NSIS, one installer holding the x64 and the ia32 app, which installs the one the computer needs), `pnpm dist:linux` (AppImage and deb, x64), `pnpm dist:mac` (dmg and zip, Intel and Apple Silicon). The `desktop` workflow builds on every change to the folder and publishes installers on a `v*` tag. The Download page serves the files from `deploy/downloads/`. Windows NSIS and Linux AppImage update themselves. The deb and unsigned macOS builds do not; they tell the cashier to download the new version.
+
+**Who may use the bridge (0.7.0).** The preload puts `window.easalphaDesktop` on whatever page the window shows, so the main process checks every call: it must come from the top page of the till's window, and that page's origin must equal the configured `webUrl` (`https://easalpha.com`, or the address a developer or a self-hosted shop set; an `http` setting also accepts the same host over `https`). Any other page is refused and the refusal is logged. The Printers window's calls are answered only for its own file. `will-navigate` and `will-redirect` keep the window on that origin: another web site opens in the computer's browser, a file or script address goes nowhere. Before 0.7.0 the checks compared the start of the address, so `https://easalpha.com.evil.test` passed.
+
+The web side of the two new calls is `easalpha-web/src/lib/desktop-shell.ts`: it tells the app the paired business's name, and `closeShift` calls `tellDesktopShiftClosed()` after the shift backup, online and offline. A browser till or an older app has neither call.
 
 Electron stays over Tauri because the printing path and the updater are built and proven on a client's machine.
 
@@ -901,4 +907,4 @@ Older documents described these as planned. They are not in the code today.
 | Billing lifecycle on a schedule | Not switched on. `BillingLifecycleJob` is in no schedule and runs only from the super panel (section 14). |
 | Outbound Foodpanda API, QuickBooks, Xero, card terminal link | Not built. |
 | Fingerprint device SDK | Not built. The canteen kiosk matches the id a reader types, as a keyboard would, against hashed ids (`components/canteen/fingerprint.ts`). |
-| Desktop auto start with Windows, tray icon, print job log | Planned for desktop 0.7.0. |
+| Desktop auto start with Windows, tray icon, print job log | Not built. Desktop 0.7.0 added an app log (`logs/app.log`), not a log of print jobs. |

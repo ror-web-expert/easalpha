@@ -77,7 +77,8 @@ module Reports
       all = Order.where(branch_id: branch.id, business_day: from..to)
       # The orders sold, as the Sales report counts them (Reports::Revenue): staff meals are no sale.
       paid = Revenue.sold(all)
-      prep = paid.where.not(placed_at: nil).where.not(ready_at: nil).pluck(:placed_at, :ready_at).map { |a, b| (b - a) / 60 }
+      # An order the kitchen timer made ready was timed by nobody (Kitchen::Timer).
+      prep = paid.where("kitchen_auto IS DISTINCT FROM 'ready'").where.not(placed_at: nil).where.not(ready_at: nil).pluck(:placed_at, :ready_at).map { |a, b| (b - a) / 60 }
       complete = paid.where.not(placed_at: nil).where.not(closed_at: nil).pluck(:placed_at, :closed_at).map { |a, b| (b - a) / 60 }
       deliveries = Delivery.joins(:order).where(orders: { branch_id: branch.id, business_day: from..to }, status: "delivered").where.not(assigned_at: nil).where.not(delivered_at: nil).pluck(:assigned_at, :delivered_at).map { |a, b| (b - a) / 60 }
       # placed_at is stored in UTC; count by the hour in the branch's own zone

@@ -20,7 +20,7 @@ h.methods.push(
   { id: "m-khata", code: "khata", name: "Khata", kind: "khata", payment_account_id: null, active: true, works_offline: true, needs_reference: false, sort_order: 6 },
 );
 vi.mock("@/store/catalog", () => {
-  const state = { paymentMethods: h.methods, shift: { id: "s1" }, catalog: { business: { currency: "PKR", settings: {} }, products: [], categories: [], deals: [] } };
+  const state = { paymentMethods: h.methods, shift: { id: "s1" }, catalog: { business: { currency: "PKR", settings: {} }, products: [{ id: "p-z", discount_value: "10", discount_type: "percent" }], categories: [], deals: [] } };
   return { useCatalogStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }) };
 });
 vi.mock("@/store/device", () => {
@@ -68,6 +68,15 @@ describe("QuickPay", () => {
     const amounts = screen.getByTestId("quick-pay-amounts");
     expect(amounts).toHaveTextContent("Exact");
     for (const t of ["1,440", "1,450", "1,500", "2,000"]) expect(amounts).toHaveTextContent(t);
+  });
+
+  // 31 Dec 2026: an order read back from the server has no product discounts on its lines, and Quick Pay asked for the
+  // price before the discount.
+  it("asks for the discounted amount of an order whose product has a discount", () => {
+    const line = { key: "z", id: "i-z", product_id: "p-z", name: "Zinger", quantity: 1, unit_price_minor: 45000, modifiers: [], tax_rate: 16, tax_inclusive: false, status: "sent", sent: true };
+    const discounted = { ...order, lines: [line], order_discounts: [], discount_minor: 4500, total_minor: 47000 } as unknown as LocalOrder;
+    render(<QuickPay order={discounted} onClose={() => {}} onDone={() => {}} />);
+    expect(screen.getByTestId("quick-pay-due")).toHaveTextContent("Rs 470"); // 450 less 10%, plus 16%, to the rupee
   });
 
   it("shows the change live as a quick amount is picked", async () => {

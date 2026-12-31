@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bike, ChefHat, CircleCheck, HandCoins, ListOrdered, Megaphone, MonitorPlay, QrCode, ShoppingCart, Users, Wallet } from "lucide-react";
+import { Bike, Calculator as CalculatorIcon, ChartNoAxesColumn, ChefHat, CircleCheck, HandCoins, ListOrdered, Megaphone, MonitorPlay, QrCode, ShoppingCart, Users, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { type LocalOrder } from "@/lib/db";
 import { listLocalOrders, refreshOrdersFromServer } from "@/lib/pos-actions";
@@ -12,8 +12,10 @@ import { settingBool } from "@/lib/pos-rules";
 import { useDeviceStore, usePosCan } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { formatMoney } from "@/lib/money";
+import { RIDER_PERMS } from "@/components/admin/riders-helpers";
 import { cn } from "@/lib/utils";
-import { SimpleHomeHeader, SimplePill, statusBadge, typeBadgeClass, typeLabel } from "@/components/pos/simple-chrome";
+import { DailySales, Calculator } from "@/components/pos/home-tools";
+import { SimplePill, TillBottomBar, TillEmpty, TillTopBar, statusBadge, typeBadgeClass, typeLabel } from "@/components/pos/simple-chrome";
 
 // Simple mode Home (docs/FLOWS.md/01-home.html): after the PIN the cashier lands here. One big New Order
 // tile (F1), the day's active orders as a table, and the quick actions. Off-switch or classic mode: /pos.
@@ -22,6 +24,9 @@ import { SimpleHomeHeader, SimplePill, statusBadge, typeBadgeClass, typeLabel } 
 // lead with the order states a cashier checks all day (Preparing, Unpaid, Paid, by waiter), each with its count.
 // Reports and More (the admin panel) left the till; Expenses became "Shift & cash", the till's only way to its shift
 // (pay-outs, cash count, closing).
+//
+// 31 Dec 2026, the approved design: the navy bars, one compact screen that needs no scrolling on a 768 px laptop, and two
+// tools, the cashier's Daily sales (print, WhatsApp) and a calculator.
 
 const OPEN = OPEN_STATUSES;
 
@@ -47,11 +52,16 @@ function orderCell(o: LocalOrder): { title: string; context: string } {
   return { title, context: parts.join(" · ") || fallback };
 }
 
-// Fixed row heights (header 36px, rows 64px) so the table's window holds exactly five orders: 36 + 5 × 64 = 356px.
+// Fixed row heights (header 32px, rows 48px) so the table's window holds exactly five orders: 32 + 5 × 48 = 272px.
 // The header stays put while the rows scroll under it.
-const TH = "sticky top-0 z-[1] h-9 bg-high px-2 py-2 text-left text-xs font-semibold text-fg-muted border-b border-border";
-const TD = "px-2 py-2 border-b border-border/60";
+const TH = "sticky top-0 z-[1] h-8 bg-high px-2 py-1.5 text-left text-[11px] font-semibold text-fg-muted border-b border-border";
+const TD = "px-2 py-1 border-b border-border/60";
 const VISIBLE_ROWS = 5;
+
+const TOOL = "flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-[10px] border border-border bg-high px-2 py-2.5 text-center transition hover:border-teal-700";
+function ToolFace({ icon: Icon, tint, label }: { icon: LucideIcon; tint: string; label: string }) {
+  return <><span className={cn("grid h-9 w-9 place-items-center rounded-lg", tint)}><Icon className="h-5 w-5" /></span><span className="text-xs font-semibold text-fg">{label}</span></>;
+}
 
 export default function PosHomePage() {
   const router = useRouter();
@@ -66,6 +76,7 @@ export default function PosHomePage() {
   // A7 (22 Dec 2026): each order's age, coloured by the thresholds in Settings, ticking every half minute.
   const thresholds = useMemo(() => ageThresholds(settings as Record<string, unknown> | undefined), [settings]);
   const [now, setNow] = useState(() => Date.now());
+  const [tool, setTool] = useState<"sales" | "calc" | null>(null);
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
 
   // The till's own copy first, so the list and counts never read empty while the server is asked (a slow link can
@@ -96,26 +107,27 @@ export default function PosHomePage() {
   }, [router]);
 
   return (
-    <div className="flex h-dvh flex-col overflow-y-auto bg-page">
-      <SimpleHomeHeader />
-      <main className="mx-auto flex w-full max-w-[1400px] flex-col gap-7 p-6">
-        <section className="flex flex-wrap items-stretch gap-6">
-          {/* The one clear way to start: the big navy tile with the orange cart. */}
+    <div className="flex h-dvh flex-col bg-page text-[13px]">
+      <TillTopBar />
+      <main className="scrollbar-visible min-h-0 flex-1 overflow-y-auto">
+        <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-3.5 px-4 py-3.5">
+        <section className="flex items-stretch gap-3.5">
+          {/* The one clear way to start: the navy tile with the orange cart. */}
           <button data-testid="new-order-tile" onClick={() => router.push("/pos")}
-            className="flex min-h-[290px] max-w-[400px] flex-[1_1_300px] flex-col justify-center gap-3.5 rounded-3xl bg-pos-bar p-8 text-left text-white shadow-lg transition hover:brightness-110 active:scale-[0.99]">
-            <span className="grid h-[72px] w-[72px] place-items-center rounded-[20px] bg-cta"><ShoppingCart className="h-9 w-9" /></span>
-            <span className="text-[34px] font-bold leading-[1.1]">New Order</span>
-            <span className="text-[15px] leading-snug text-white/75">Dine-in, takeaway or delivery</span>
-            <span className="self-start rounded-lg bg-white/15 px-3 py-1 text-[13px] font-semibold">Press F1</span>
+            className="flex min-h-[260px] w-[210px] shrink-0 flex-col justify-center gap-2.5 rounded-xl bg-pos-bar p-5 text-left text-white transition hover:brightness-110 active:scale-[0.99] xl:w-[260px]">
+            <span className="grid h-12 w-12 place-items-center rounded-xl bg-cta"><ShoppingCart className="h-6 w-6" /></span>
+            <span className="text-2xl font-bold leading-tight">New Order</span>
+            <span className="text-[13px] leading-snug text-white/85">Dine-in, takeaway or delivery</span>
+            <span className="self-start rounded-md bg-white/16 px-2.5 py-1 text-xs font-semibold">Press F1</span>
           </button>
-          <section aria-label="Active orders" className="min-w-0 flex-[999_1_560px] rounded-3xl border border-border bg-high px-6 py-5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="text-xl font-bold text-fg">Active orders</h2>
-              <SimplePill className="bg-orange-100 px-3 text-sm text-orange-800">{orders.length}</SimplePill>
-              <Link href="/pos/orders" className="ml-auto py-3 text-sm font-semibold text-fg underline underline-offset-4 hover:text-cta">View all orders</Link>
+          <section aria-label="Active orders" className="flex min-w-0 flex-1 flex-col rounded-xl border border-border bg-high px-4 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 className="text-[15px] font-bold text-fg">Active orders</h2>
+              <SimplePill className="bg-orange-100 px-2 py-0.5 text-xs text-orange-800">{orders.length}</SimplePill>
+              <Link href="/pos/orders" className="ml-auto py-1 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-300">View all orders</Link>
             </div>
             {orders.length ? (
-              <div data-testid="active-orders-scroll" className={cn("scrollbar-visible mt-1 overflow-auto", orders.length > VISIBLE_ROWS && "max-h-[357px] pr-1")}>
+              <div data-testid="active-orders-scroll" className={cn("scrollbar-visible mt-1 overflow-auto", orders.length > VISIBLE_ROWS && "max-h-[273px] pr-1")}>
                 <table className="w-full table-fixed border-separate border-spacing-0">
                   <thead><tr>
                     <th className={cn(TH, "w-[11%]")}>Token</th><th className={cn(TH, "w-[14%]")}>Type</th><th className={cn(TH, "w-[32%]")}>Order</th>
@@ -128,47 +140,47 @@ export default function PosHomePage() {
                       const age = orderAge(o, thresholds, now);
                       const carried = carriedOver(o, day);
                       return (
-                        <tr key={o.id} className="h-16 cursor-pointer hover:bg-page" onClick={() => router.push(`/pos/orders?focus=${o.id}`)}>
-                          <td className={cn(TD, "text-base font-bold tabular text-fg")}>{o.label}</td>
-                          <td className={TD}><SimplePill className={typeBadgeClass(o.order_type)}>{typeLabel(o.order_type)}</SimplePill></td>
-                          <td className={cn(TD, "text-sm")}><div className="truncate font-semibold text-fg">{cell.title}{carried ? <SimplePill className="ml-2 bg-red-100 px-2 py-0.5 text-xs text-red-800">{carriedOverLabel(o, day)}</SimplePill> : null}</div><div className="truncate text-[13px] text-fg-muted">{cell.context}</div></td>
+                        <tr key={o.id} className="h-12 cursor-pointer hover:bg-page" onClick={() => router.push(`/pos/orders?focus=${o.id}`)}>
+                          <td className={cn(TD, "text-[15px] font-bold tabular text-fg")}>{o.label}</td>
+                          <td className={TD}><SimplePill className={cn("px-2 py-0.5 text-xs", typeBadgeClass(o.order_type))}>{typeLabel(o.order_type)}</SimplePill></td>
+                          <td className={cn(TD, "text-[13px] leading-tight")}><div className="truncate font-semibold text-fg">{cell.title}{carried ? <SimplePill className="ml-2 bg-red-100 px-2 py-0.5 text-xs text-red-800">{carriedOverLabel(o, day)}</SimplePill> : null}</div><div className="truncate text-[11px] text-fg-secondary">{cell.context}</div></td>
                           <td className={cn(TD, "whitespace-nowrap text-sm", age.className)} data-age={age.tone}>{age.label}{age.minutes >= 1 ? " ago" : ""}</td>
-                          <td className={cn(TD, "whitespace-nowrap text-right text-[15px] font-bold tabular text-fg")}>{formatMoney(o.total_minor, currency)}</td>
-                          <td className={cn(TD, "whitespace-nowrap")}><SimplePill className={cn(st.className, "max-w-full truncate")}>{st.label}</SimplePill></td>
+                          <td className={cn(TD, "whitespace-nowrap text-right text-sm font-bold tabular text-fg")}>{formatMoney(o.total_minor, currency)}</td>
+                          <td className={cn(TD, "whitespace-nowrap")}><SimplePill className={cn(st.className, "max-w-full truncate px-2 py-0.5 text-xs")}>{st.label}</SimplePill></td>
                         </tr>
                       );
                     })}
                   </tbody>
                 </table>
               </div>
-            ) : <p className="py-10 text-center text-fg-muted">No active orders. Press New Order to start one.</p>}
+            ) : <TillEmpty icon={ListOrdered} title="No active orders" hint="Press New Order, or F1, to start one." />}
           </section>
         </section>
-        <section aria-label="Quick actions" className="flex flex-col gap-3.5">
-          <h2 className="text-center text-xl font-bold text-fg">Quick actions</h2>
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <section aria-label="Quick actions" className="flex flex-col gap-2.5">
+          <h2 className="text-[15px] font-bold text-fg">Quick actions</h2>
+          <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
             {STATES.map((s) => (
-              <Link key={s.label} href={s.href} data-testid={s.testid} className="flex min-h-[92px] items-center gap-3.5 rounded-[18px] border border-border bg-high px-4 py-3.5 transition hover:-translate-y-0.5 hover:border-primary/40">
-                <span className={cn("grid h-14 w-14 shrink-0 place-items-center rounded-2xl", s.tint)}><s.icon className="h-7 w-7" /></span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-base font-bold text-fg">{s.label}</span>
-                  <span className="block truncate text-[13px] text-fg-muted">{s.sub}</span>
+              <Link key={s.label} href={s.href} data-testid={s.testid} className="flex min-h-16 items-center gap-2.5 rounded-[10px] border border-border bg-high px-3 py-2 transition hover:border-teal-700">
+                <span className={cn("grid h-9 w-9 shrink-0 place-items-center rounded-lg", s.tint)}><s.icon className="h-5 w-5" /></span>
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="block text-[13px] font-bold text-fg">{s.label}</span>
+                  <span className="block truncate text-[11px] text-fg-secondary">{s.sub}</span>
                 </span>
-                <span className="text-[30px] font-bold leading-none tabular text-fg">{s.count}</span>
+                <span className="text-2xl font-bold leading-none tabular text-fg">{s.count}</span>
               </Link>
             ))}
           </div>
-          <div className="flex flex-wrap gap-4">
-            {ACTIONS.filter((a) => !a.perms || can(...a.perms)).map((a) => (
-              <Link key={a.label} href={a.href} className="flex flex-[1_1_130px] flex-col items-center gap-2.5 rounded-[18px] border border-border bg-high px-2.5 py-7 text-center transition hover:-translate-y-0.5 hover:border-primary/40">
-                <span className={cn("grid h-14 w-14 place-items-center rounded-2xl", a.tint)}><a.icon className="h-7 w-7" /></span>
-                <span className="text-sm font-semibold text-fg">{a.label}</span>
-              </Link>
-            ))}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(112px,1fr))] gap-2.5">
+            {ACTIONS.filter((a) => !a.perms || can(...a.perms)).map((a) => <Link key={a.label} href={a.href} className={TOOL}><ToolFace icon={a.icon} tint={a.tint} label={a.label} /></Link>)}
+            {can(...RIDER_PERMS.myTill) ? <button type="button" onClick={() => setTool("sales")} className={TOOL}><ToolFace icon={ChartNoAxesColumn} tint="bg-green-100 text-green-800" label="Daily sales" /></button> : null}
+            <button type="button" onClick={() => setTool("calc")} className={TOOL}><ToolFace icon={CalculatorIcon} tint="bg-sky-100 text-sky-800" label="Calculator" /></button>
           </div>
         </section>
-        <p className="text-center text-[13px] text-fg-muted">F1 New order · F2 Search · F3 Customer · F8 Pay</p>
+        </div>
       </main>
+      <TillBottomBar keys={[["F1", "New order"]]} right={<span>{orders.length} open · {formatMoney(due, currency)} unpaid</span>} />
+      <DailySales open={tool === "sales"} onClose={() => setTool(null)} />
+      <Calculator open={tool === "calc"} onClose={() => setTool(null)} />
     </div>
   );
 }

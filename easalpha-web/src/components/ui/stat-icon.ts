@@ -18,6 +18,8 @@ const RULES: [RegExp, LucideIcon, StatTone][] = [
   [/^cashier limit$/i, Hash, "neutral"],
   [/^monthly price$/i, Hash, "neutral"],
   [/^result count$/i, Hash, "neutral"],
+  [/^held in advance$/i, PiggyBank, "info"],
+  [/^net receivable$/i, Scale, "primary"],
   [/^expiry$/i, CalendarX, "warning"],
   [/^active rules$/i, ListChecks, "success"],
   [/^with limits$/i, Gauge, "warning"],

@@ -293,7 +293,7 @@ describe("the simple till's states, opened from Home", () => {
     row("e", "#5", "voided", 0, 500),
   ];
   /** The labels of the order cards in the list on the left. */
-  const listed = () => [...screen.getByRole("navigation", { name: "Order list" }).querySelectorAll("button span.text-lg")].map((s) => s.textContent);
+  const listed = () => [...screen.getByRole("navigation", { name: "Order list" }).querySelectorAll("[data-testid=order-name]")].map((s) => s.textContent);
   const open = (query: string) => {
     h.settings = { "pos.simple_mode": true };
     h.params = new URLSearchParams(query);
@@ -334,7 +334,7 @@ describe("the Token button and what saves sent with no slip (review of 22 Dec 20
     h.params = new URLSearchParams("focus=o-7");
     h.listLocal = async () => [order];
     render(<OrdersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Token" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Print token" }));
     await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
     const text = vi.mocked(printJob).mock.calls[0][0].lines.map((l) => (l as { text?: string }).text).join("\n");
     expect(text).toBe("1  Naan\n2  Fries"); // the latest round, and the fries the kitchen has no paper for
@@ -353,7 +353,7 @@ describe("the Token button and what saves sent with no slip (review of 22 Dec 20
     h.params = new URLSearchParams("focus=o-8");
     h.listLocal = async () => [{ ...order, id: "o-8", label: "#8", lines: [large] } as unknown as LocalOrder];
     render(<OrdersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Token" })); // its only line: no add-on round by time
+    fireEvent.click(await screen.findByRole("button", { name: "Print token" })); // its only line: no add-on round by time
     await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
     const text = vi.mocked(printJob).mock.calls[0][0].lines.map((l) => (l as { text?: string }).text).join("\n");
     expect(text).toBe("1  Pizza (Large)\nInstead of: 1 Pizza (Small)");
@@ -369,7 +369,7 @@ describe("the Token button and what saves sent with no slip (review of 22 Dec 20
     h.params = new URLSearchParams("focus=o-7");
     h.listLocal = async () => [order];
     render(<OrdersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Token" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Print token" }));
     await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
     expect(unprintedFor("o-7")).not.toBeNull();
   });
@@ -409,7 +409,7 @@ describe("an order's lines, age and day on the simple screen (A3, A4, A7 of the 
     h.router = { replace: () => {}, push };
     h.fetchFull = async () => null;
     open([tablet("t3")]);
-    const pay = await screen.findByRole("button", { name: /Take payment/ });
+    const pay = await screen.findByRole("button", { name: /^Pay Rs/ });
     fireEvent.click(pay);
     fireEvent.click(pay);
     expect(await screen.findAllByTestId("quick-pay")).toHaveLength(1);
@@ -422,7 +422,7 @@ describe("an order's lines, age and day on the simple screen (A3, A4, A7 of the 
   it("tags an order still open from an earlier day as carried over and colours its age red", async () => {
     open([tablet("old", { business_day: "2026-01-01", created_at: "2026-01-01T10:00:00Z" }), tablet("fresh")]);
     const list = await screen.findByRole("navigation", { name: "Order list" });
-    await waitFor(() => expect(within(list).getAllByText("Carried over from 1 Jan 2026")).toHaveLength(1));
+    await waitFor(() => expect(within(list).getAllByText("From 1 Jan 2026")).toHaveLength(1));
     const ages = within(list).getAllByText(/min|just now| d /).filter((el) => el.hasAttribute("data-age"));
     expect(ages.map((el) => el.getAttribute("data-age"))).toEqual(["red", "normal"]);
   });

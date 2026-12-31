@@ -591,7 +591,7 @@ export function BillDocument({ bill, className }: { bill: CustomerBill; classNam
           ))}
         </dl>
         <div className="mt-3 flex items-end justify-between gap-3 rounded-xl bg-primary-soft px-4 py-3 text-primary-ink">
-          <span className="text-sm font-semibold">{closing < 0 ? "In advance" : "Amount due"}</span>
+          <span className="text-sm font-semibold">{closing < 0 ? "In advance" : bill.balance_now_minor !== undefined && bill.balance_now_minor !== closing ? "Closing balance" : "Amount due"}</span>
           <span className="text-2xl font-bold tabular">{m(Math.abs(closing))}</span>
         </div>
       </section>

@@ -12,7 +12,7 @@ import type { PaymentInput, PaymentMethod, Receipt } from "@/lib/types";
 import { ApiError, errorMessage } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
 import { smartCashAmounts } from "@/lib/bill";
-import { lineAmount, lineExtras } from "@/lib/pricing";
+import { attachDiscounts, lineAmount, lineExtras } from "@/lib/pricing";
 import { defaultPaymentMethod, payableTotals, roundsCash, settingBool } from "@/lib/pos-rules";
 import { moduleOn } from "@/lib/modules";
 import { accountSummary } from "@/lib/pos-customers";
@@ -110,7 +110,14 @@ export function QuickPay({ order: given, onClose, onDone, onMoreOptions }: Props
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order?.id]);
 
-  const cart = useMemo(() => (order ? regularPricing(localToCart(order)) : null), [order]);
+  // An order read back from the server has no product discounts on its lines: they are put back as the sell screen does
+  // on opening it. Without them Quick Pay asked for the price before the discount (found on 31 Dec 2026). A row without
+  // its list of order discounts carries the whole discount on the order, where a line's own would count twice.
+  const cart = useMemo(() => {
+    if (!order) return null;
+    const c = localToCart(order);
+    return regularPricing(order.order_discounts ? { ...c, lines: attachDiscounts(c.lines, catalog) } : c);
+  }, [order, catalog]);
   const isCash = method?.kind === "cash";
   // With no lines on the till the cart prices nothing: the row's total is what is owed.
   const totals = useMemo(() => (cart && cart.lines.length ? payableTotals(cart, { settings, cash: roundsCash([method?.code], allMethods) }) : null), [cart, settings, method, allMethods]);

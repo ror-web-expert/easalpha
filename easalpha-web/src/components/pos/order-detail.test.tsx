@@ -98,3 +98,28 @@ describe("the seven buttons", () => {
     expect(screen.queryByText(/not cached/)).toBeNull();
   });
 });
+
+// The approved compact look of the simple till (31 Dec 2026): the same actions and rules, in one row with Pay first.
+describe("the compact detail", () => {
+  it("offers Pay with the amount, Add items, both prints, the type, Reopen, Complete and Cancel", () => {
+    const { onTakePayment, onAddItems, a } = draw(base, actions(), { dense: true });
+    expect(names()).toEqual(["Pay Rs 1,430 F10", "Add items", "Print bill", "Print token", "Make delivery", "Reopen", "Complete", "Cancel"]);
+    fireEvent.click(screen.getByTestId("btn-take-payment")); expect(onTakePayment).toHaveBeenCalledWith(base, false);
+    fireEvent.click(screen.getByTestId("btn-add-items")); expect(onAddItems).toHaveBeenCalledWith(base);
+    fireEvent.click(screen.getByTestId("btn-cancel")); expect(a.cancel).toHaveBeenCalledWith(base);
+    fireEvent.click(screen.getByRole("button", { name: "Make delivery" })); expect(a.switchType).toHaveBeenCalledWith(base, "delivery");
+    expect(screen.getByTestId("btn-reopen")).toBeDisabled();
+  });
+  it("on a completed order leaves only the prints and Reopen", () => {
+    const done = { ...base, status: "closed", payment_status: "paid", paid_minor: 143000 } as unknown as LocalOrder;
+    draw(done, actions(), { dense: true });
+    for (const id of ["btn-take-payment", "btn-add-items", "btn-cancel", "btn-complete"]) expect(screen.getByTestId(id)).toBeDisabled();
+    expect(screen.getByTestId("btn-reopen")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Print bill" })).toBeEnabled();
+  });
+  it("shows what is still to pay and each line's quantity, price and amount", () => {
+    draw({ ...base, paid_minor: 43000 } as unknown as LocalOrder, actions(), { dense: true });
+    expect(screen.getByRole("region", { name: "Payment summary" })).toHaveTextContent("Still to payRs 1,000");
+    expect(screen.getByText("Chicken karahi").closest("tr")).toHaveTextContent("2 ×Chicken karahiRs 590Rs 1,180");
+  });
+});

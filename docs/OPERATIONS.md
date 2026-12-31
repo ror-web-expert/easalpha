@@ -131,7 +131,7 @@ cd easalpha-api && bin/dev          # API on 3001 plus the job worker
 
 `bin/dev` uses foreman with `Procfile.dev` when foreman is installed. Otherwise it starts `bin/jobs` in the
 background and the API in the foreground. To run them apart: `bin/rails s -p 3001` and `bin/jobs`.
-Recurring jobs are listed in `easalpha-api/config/recurring.yml`.
+Recurring jobs are listed in `easalpha-api/config/recurring.yml`. `KitchenTimerJob` runs every minute (`FLOWS.md` 3.1).
 
 **Web app.**
 
@@ -742,6 +742,7 @@ docker compose exec -e SLUG=<business slug> api bin/rails finance:backfill_rider
 | `orders:repair_order_times` | orders stamped with the time of the order before them (till bug fixed 29 Dec 2026). Sets the time the server received the order. Only orders rung up online at a till, with a stamp more than ten minutes early. The business day, day number, reports and books are not changed; orders that sit on the day before their real time are listed and not moved |
 | `finance:rebook_late_sales` | orders paid on a later business day before the 30 Dec 2026 fix, whose income was booked on the day of the payment. Two vouchers per payment move it to the order's day through Unpaid Orders (1110). Locked days are listed and left |
 | `orders:repair_offline_times` | orders taken offline before the 30 Dec 2026 fix, which carry the time they were sent. Sets the time they were punched and paid on the till. The business day, number and books are not changed |
+| `customers:share_split_orders` | spend, order count and points of people who shared a split bill before 31 Dec 2026, all of which went to the order's own customer. Balances, books and stock are not touched |
 | `customers:backfill_old_names` | customers renamed before old names were kept (30 Dec 2026). Reads the audit log; fills only customers with no old name yet |
 
 On a database created after those dates the dry runs print nothing.
@@ -1201,11 +1202,16 @@ Next.js lists `public/` files only when it starts. A file copied by hand answers
 ### 11.4 How installed apps update themselves
 
 - The app checks its feed 20 seconds after start and every 4 hours, downloads in the background and installs
-  when the app is closed. A prompt offers "Restart now". "Check for updates" is in the EasAlpha menu.
+  when the app is closed. A prompt offers "Restart now" once when the download is ready. From 0.7.0 the app asks
+  again when a shift is closed ("Update now?"), the quiet moment to restart. "Check for updates" is in the
+  EasAlpha menu.
 - The feed is baked in at build time. CI sets it to `<PUBLIC_URL>/downloads` (so
   `https://easalpha.com/downloads`). `updateUrl` in the till's `settings.json` overrides it.
 - Works for the Windows installer and the Linux AppImage. The `.deb` is updated by hand. macOS needs a signed
-  build.
+  build. From 0.7.0 a Mac and a `.deb` install no longer try and fail: the app reads the feed's version and says
+  "A new version is ready", with a button that opens the Download page, when it starts, when a shift is closed
+  and from "Check for updates". A person downloads the file and installs it over the old one; printers and
+  settings stay.
 - The web app, kitchen screens and phones update on reload, because they load from the server.
 
 ### 11.5 Unsigned builds
@@ -1215,9 +1221,21 @@ Open the first time. When certificates are bought, add them as CI secrets `CSC_L
 
 ### 11.6 Install on a till
 
-- Linux: `sudo apt install ./easalpha-desktop_*.deb`, or run the AppImage.
-- Windows: run the `.exe`.
-- macOS: open the `.dmg` and drag to Applications.
+- Linux: `sudo apt install ./easalpha-desktop_*.deb`, or make the AppImage executable (`chmod +x`) and run it
+  (Ubuntu 22.04 and later also need `sudo apt install libfuse2`). 64-bit Intel or AMD only.
+- Windows: run the `.exe`. From 0.7.0 it is one installer for 32-bit and 64-bit Windows 10 and for Windows 11:
+  it holds both apps and installs the one the computer needs, so the file is about twice the size of 0.6.2's.
+  Windows 7 and 8 are not supported. SmartScreen: "More info", then "Run anyway".
+- macOS: open the `.dmg` for the Mac's chip (Apple Silicon or Intel) and drag to Applications. First open:
+  right-click, Open; or System Settings, Privacy & Security, Open Anyway.
+
+EasAlpha, About names the computer ("Windows 10 (10.0.19045), 64-bit; this app is the 32-bit one"), the settings
+file and the log file. Ask a client for `logs/app.log` from the app's data folder when a till closed by itself,
+would not print or would not update: it records each start, a crashed or hung screen (which the app opens again
+by itself; the third crash in a minute asks instead), refused bridge calls and update errors.
+
+On Windows and Linux the EasAlpha / View menu row is hidden to give the till the space; **Alt** shows it, and
+the shortcuts below work either way. The app keeps the display awake while the till's window is open.
 
 The app opens `https://easalpha.com/setup` by default. A self-hosted shop changes the address once in
 EasAlpha, Printers (Ctrl+Shift+P).
@@ -1259,7 +1277,7 @@ Open EasAlpha, Printers (Ctrl+Shift+P) and add each printer:
 |---|---|---|
 | Network | IP address and port (default 9100) | any Ethernet or Wi-Fi thermal printer. The best choice |
 | System | an OS printer from the list, and "Send as" | the printer only has a driver. "Receipt commands" (the default) sends raw ESC/POS through the print queue, so cut and drawer work with any driver. "Driver page" is only for printers that do not understand ESC/POS |
-| USB | vendor ID and product ID (hex) | only when the optional `usb` module is bundled. Otherwise install the printer in the OS and use System |
+| (USB, removed in 0.7.0) | | The direct USB kind never printed, because its driver was not in the installer. Install a USB printer in the operating system and add it as System. A printer saved as USB by an older version is kept, prints through the computer's default printer, and Printers says "Was a direct USB printer": press Edit and pick it under OS printer |
 
 Each printer also has a paper width (58 mm or 80 mm), a role (receipt or kitchen) and a receipt barcode mode:
 

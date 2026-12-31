@@ -156,21 +156,21 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
             <span className="rounded-lg bg-white/15 px-2.5 py-1.5">Arrows Move</span>
             <span className="rounded-lg bg-white/15 px-2.5 py-1.5">Enter Select</span>
           </div>} />
-        <div className="flex min-h-0 flex-1 flex-wrap items-start gap-4 overflow-y-auto p-5">
-          <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-5 rounded-[20px] border border-border bg-high p-6">
+        <div className="flex min-h-0 flex-1 flex-wrap items-start gap-4 overflow-y-auto p-4">
+          <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-3.5 rounded-xl border border-border bg-high p-4">
             {product?.variants?.length ? (
               <section className="flex flex-col gap-3">
                 <div className="flex items-center gap-2.5">
-                  <h2 className="text-lg font-bold">Size</h2>
+                  <h2 className="text-[15px] font-bold">Size</h2>
                   <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-800">Required</span>
                 </div>
                 <div className="flex flex-wrap gap-3">
                   {product.variants.map((v) => (
                     <button key={v.id} type="button" aria-pressed={variant?.id === v.id} onClick={() => pickVariant(v)}
-                      className={cn("flex min-h-[92px] max-w-[280px] flex-[1_1_180px] flex-col justify-center gap-1 rounded-2xl border-2 px-4 py-3.5 text-left transition",
+                      className={cn("flex min-h-[64px] max-w-[280px] flex-[1_1_180px] flex-col justify-center gap-1 rounded-[10px] border-2 px-4 py-3.5 text-left transition",
                         variant?.id === v.id ? "border-cta bg-orange-100/70" : "border-border bg-high hover:border-cta/50")}>
-                      <span className="text-lg font-bold">{v.name}</span>
-                      <span className="text-[15px] font-semibold text-orange-800 tabular">{formatMoney(priceFor(product, orderType, v, catalog.branch?.id), currency)}</span>
+                      <span className="text-[15px] font-bold">{v.name}</span>
+                      <span className="text-[13px] font-semibold text-orange-800 tabular">{formatMoney(priceFor(product, orderType, v, catalog.branch?.id), currency)}</span>
                     </button>
                   ))}
                 </div>
@@ -179,7 +179,7 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
             {groups.map((g) => (
               <section key={g.id} className="flex flex-col gap-3">
                 <div className="flex items-baseline gap-2.5">
-                  <h2 className="text-lg font-bold">{g.name}</h2>
+                  <h2 className="text-[15px] font-bold">{g.name}</h2>
                   <span className="text-[13px] text-fg-muted">{g.required ? "Required" : "Optional"}{g.max_select ? `, up to ${g.max_select}` : ""}</span>
                 </div>
                 <div className="flex flex-wrap gap-2.5">
@@ -187,7 +187,7 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
                     const tint = EXTRA_TINTS[tinted++ % EXTRA_TINTS.length];
                     return (
                       <button key={m.id} type="button" aria-pressed={!!picked[m.id]} onClick={() => toggle(g.id, m.id)}
-                        className={cn("min-h-12 rounded-[14px] border px-4 text-sm font-semibold transition", picked[m.id] ? "border-2 border-pos-bar " + tint : "border-border " + tint, !picked[m.id] && "opacity-80 hover:opacity-100")}>
+                        className={cn("min-h-[var(--t-ctl)] rounded-[10px] border px-4 text-sm font-semibold transition", picked[m.id] ? "border-2 border-pos-bar " + tint : "border-border " + tint, !picked[m.id] && "opacity-80 hover:opacity-100")}>
                         {m.name}{m.price_minor ? ` +${formatMoney(m.price_minor, currency)}` : ""}
                       </button>
                     );
@@ -198,7 +198,7 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
             {dealGroups.map((g) => (
               <section key={g.name} className="flex flex-col gap-3" data-testid="deal-choice-group">
                 <div className="flex items-center gap-2.5">
-                  <h2 className="text-lg font-bold">{g.name}</h2>
+                  <h2 className="text-[15px] font-bold">{g.name}</h2>
                   <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-800">Choose one</span>
                 </div>
                 <div className="flex flex-wrap gap-3">
@@ -206,7 +206,7 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
                     const on = choices.some((c) => c.group === g.name && sameOption(c, o));
                     return (
                       <button key={`${o.product_id}-${o.variant_id ?? ""}`} type="button" aria-pressed={on} onClick={() => setChoices((c) => chooseDealOption(c, g, o))}
-                        className={cn("flex min-h-[64px] max-w-[280px] flex-[1_1_180px] items-center rounded-2xl border-2 px-4 py-3 text-left text-lg font-bold transition",
+                        className={cn("flex min-h-[52px] max-w-[280px] flex-[1_1_180px] items-center rounded-[10px] border-2 px-4 py-3 text-left text-[15px] font-bold transition",
                           on ? "border-cta bg-orange-100/70" : "border-border bg-high hover:border-cta/50")}>
                         {o.quantity > 1 ? `${o.quantity}× ` : ""}{o.name}
                       </button>
@@ -219,29 +219,29 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
             <section className="flex flex-col gap-2">
               <label htmlFor="kitchen-note" className="text-sm font-semibold">Note for the kitchen</label>
               <input id="kitchen-note" type="text" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Extra spicy, no onions"
-                className="min-h-12 w-full rounded-xl border border-border-strong bg-high px-3.5 text-[15px] outline-none focus:border-pos-bar" />
+                className="min-h-[var(--t-ctl)] w-full rounded-xl border border-border-strong bg-high px-3.5 text-[15px] outline-none focus:border-pos-bar" />
             </section>
-            <div className="flex flex-wrap items-center gap-3.5 rounded-2xl bg-page px-4 py-4">
+            <div className="flex flex-wrap items-center gap-3.5 rounded-[10px] bg-page px-4 py-4">
               <div className="flex items-center gap-2">
-                <button type="button" aria-label="One less" onClick={() => setQty((q) => Math.max(1, q - 1))} className="grid h-12 w-12 place-items-center rounded-xl border border-border-strong bg-high text-xl"><Minus className="h-5 w-5" /></button>
-                <span className="min-w-8 text-center text-lg font-bold tabular">{qty}</span>
-                <button type="button" aria-label="One more" onClick={() => setQty((q) => q + 1)} className="grid h-12 w-12 place-items-center rounded-xl bg-pos-bar text-white"><Plus className="h-5 w-5" /></button>
+                <button type="button" aria-label="One less" onClick={() => setQty((q) => Math.max(1, q - 1))} className="grid h-9 w-9 place-items-center rounded-xl border border-border-strong bg-high text-xl"><Minus className="h-5 w-5" /></button>
+                <span className="min-w-8 text-center text-[15px] font-bold tabular">{qty}</span>
+                <button type="button" aria-label="One more" onClick={() => setQty((q) => q + 1)} className="grid h-9 w-9 place-items-center rounded-xl bg-pos-bar text-white"><Plus className="h-5 w-5" /></button>
               </div>
               <div className="ml-auto text-right">
                 <div className="text-[13px] text-fg-muted">Total price</div>
-                <div className="text-[26px] font-bold tabular">{formatMoney((unit + modsTotal) * qty, currency)}</div>
+                <div className="text-xl font-bold tabular">{formatMoney((unit + modsTotal) * qty, currency)}</div>
               </div>
             </div>
             <button type="button" onClick={add} disabled={blocked}
-              className="min-h-14 rounded-2xl bg-cta text-[17px] font-bold text-white transition hover:brightness-110 disabled:opacity-50">
+              className="min-h-[var(--t-pay)] rounded-[10px] bg-cta text-sm font-bold text-white transition hover:brightness-110 disabled:opacity-50">
               {editing ? "Update" : "Add to order"} · {formatMoney((unit + modsTotal) * qty, currency)}
             </button>
             {invalid ? <p className="text-center text-sm text-danger">{invalid.name}: pick {Math.max(1, invalid.min_select)} to continue.</p> : null}
             {!invalid && missing ? <p className="text-center text-sm text-danger">{missing.name}: choose one to continue.</p> : null}
           </main>
-          <aside aria-label="Cart" className="flex max-w-[380px] flex-[1_1_300px] flex-col gap-3 rounded-[20px] border border-border bg-high p-4">
+          <aside aria-label="Cart" className="flex max-w-[380px] flex-[1_1_300px] flex-col gap-3 rounded-xl border border-border bg-high p-4">
             <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold">{ORDER_TYPE_LABELS[(cart?.order_type ?? orderType) as keyof typeof ORDER_TYPE_LABELS] ?? "Walk-in"} order</h2>
+              <h2 className="text-[15px] font-bold">{ORDER_TYPE_LABELS[(cart?.order_type ?? orderType) as keyof typeof ORDER_TYPE_LABELS] ?? "Walk-in"} order</h2>
               <span className="ml-auto rounded-full bg-blue-100 px-2.5 py-0.5 text-[13px] font-bold text-primary-ink">{cartItems} item{cartItems === 1 ? "" : "s"}</span>
             </div>
             {cartLines.length ? (
@@ -251,13 +251,13 @@ export function ModifierSheet({ product, deal, catalog, orderType, onClose, onAd
                 ))}
               </ul>
             ) : (
-              <div className="flex min-h-[220px] flex-col items-center justify-center gap-2.5 rounded-2xl border border-dashed border-border-strong p-4 text-center text-fg-muted">
-                <span className="grid h-14 w-14 place-items-center rounded-2xl bg-orange-100 text-orange-800"><ShoppingCart className="h-7 w-7" /></span>
-                <span className="text-[15px] font-semibold text-fg">Cart is empty</span>
+              <div className="flex min-h-[220px] flex-col items-center justify-center gap-2.5 rounded-[10px] border border-dashed border-border-strong p-4 text-center text-fg-muted">
+                <span className="grid h-11 w-11 place-items-center rounded-[10px] bg-orange-100 text-orange-800"><ShoppingCart className="h-7 w-7" /></span>
+                <span className="text-[13px] font-semibold text-fg">Cart is empty</span>
                 <span className="text-[13px]">{sizeRequired ? "Pick a size, then add the item" : "Add the item to start the order"}</span>
               </div>
             )}
-            <div className="flex items-baseline justify-between border-t border-border/80 pt-3"><span className="text-[17px] font-bold">Total</span><span className="text-[26px] font-bold tabular">{formatMoney(cartTotal, currency)}</span></div>
+            <div className="flex items-baseline justify-between border-t border-border/80 pt-3"><span className="text-sm font-bold">Total</span><span className="text-xl font-bold tabular">{formatMoney(cartTotal, currency)}</span></div>
           </aside>
         </div>
       </div>

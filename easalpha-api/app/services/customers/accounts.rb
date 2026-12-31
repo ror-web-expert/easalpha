@@ -17,7 +17,7 @@ module Customers
       on = effective_on.present? ? Date.parse(effective_on.to_s) : today
       raise Api::Errors::BadRequest.new("adjustment.date", "The date cannot be in the future") if on > today
       # The statement day and the voucher day (today) are both closed to new money once locked. An old balance from the
-      # paper register is not money taken on its day (its voucher is dated today), so only today's lock applies to it.
+      # paper register is not money taken on its day (on a closed day its voucher is dated today), so only today's lock applies to it.
       days = kind.to_s == "opening" ? [ today ] : [ on, today ].uniq
       days.each { |d| raise Api::Errors::Conflict.new("day.locked", "#{d.strftime('%-d %b %Y')} is closed. A manager must reopen that day first, or pick another date.") if DayClose.locked?(branch.id, d) }
       if kind.to_s == "opening" && (existing = open_opening(customer).first)
@@ -92,8 +92,18 @@ module Customers
       amount = adj.amount_minor.abs
       counter = adj.kind == "opening" ? "3010" : (adj.amount_minor.positive? ? "4100" : "4900")
       lines = adj.amount_minor.positive? ? [ { account: "1100", debit_minor: amount }, { account: counter, credit_minor: amount } ] : [ { account: counter, debit_minor: amount }, { account: "1100", credit_minor: amount } ]
-      Finance::Journal.post!(business_day: adj.business_day, lines: lines, ref: adj, branch_id: adj.branch_id,
-                             description: "#{adj.kind == 'opening' ? 'Old balance' : 'Account adjustment'} #{adj.customer.name}: #{adj.reason}")
+      day, note = book_day(adj)
+      Finance::Journal.post!(business_day: day, lines: lines, ref: adj, branch_id: adj.branch_id,
+                             description: "#{adj.kind == 'opening' ? 'Old balance' : 'Account adjustment'} #{adj.customer.name}: #{adj.reason}#{note}")
+    end
+
+    # An old balance goes into the books on the day it is an old balance of, as it stands on the statement (khata audit
+    # of 30 Dec 2026, finding 07: dated today, receivables on the days between did not agree with the khatas). When that
+    # day is closed the books are not opened again for it: the voucher is dated today and says which day it is for.
+    def book_day(adj)
+      return [ adj.business_day, nil ] if adj.kind != "opening" || adj.effective_on.nil? || adj.effective_on >= adj.business_day
+      return [ adj.effective_on, nil ] unless DayClose.locked?(adj.branch_id, adj.effective_on)
+      [ adj.business_day, " (balance of #{adj.effective_on.strftime('%-d %b %Y')}, a closed day, so entered today)" ]
     end
   end
 end

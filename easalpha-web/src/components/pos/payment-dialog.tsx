@@ -541,14 +541,14 @@ function SimplePayPage(p: SimplePayPageProps) {
     <div ref={page} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className="fixed inset-0 z-50 flex flex-col bg-page outline-none">
       <SimpleHeader titleId={titleId} back={p.onClose} backLabel="Back to order" title={p.cart.reopened ? "Complete payment · reopened order" : "Complete payment"} subtitle={`${count} item${count === 1 ? "" : "s"} · ${formatMoney(p.total, p.currency)}`}
         right={<SimplePill className={cn("px-4 py-2 text-sm", typeBadgeClass(p.cart.order_type))}>{typeLabel(p.cart.order_type)}</SimplePill>} />
-      <div className="flex min-h-0 flex-1 flex-wrap items-start gap-4 overflow-y-auto p-5">
+      <div className="flex min-h-0 flex-1 flex-wrap items-start gap-4 overflow-y-auto p-4">
         <main className="flex min-w-0 flex-[999_1_560px] flex-col gap-3.5">
           {p.discount ? <SimplePayRow icon={<Tag className="h-5 w-5" />} tint="bg-rose-100 text-rose-800" title="Discount" summary={p.discount.summary} open={openRow === "discount"} onToggle={() => toggleRow("discount")}>{p.discount.panel}</SimplePayRow> : null}
           {p.service ? <SimplePayRow icon={<Percent className="h-5 w-5" />} tint="bg-blue-100 text-blue-800" title="Service charge" summary={p.service.summary} open={openRow === "service"} onToggle={() => toggleRow("service")}>{p.service.panel}</SimplePayRow> : null}
           {p.deliveryRow ? <SimplePayRow icon={<Percent className="h-5 w-5" />} tint="bg-teal-100 text-teal-800" title="Delivery charge" summary={p.deliveryRow.summary} open={openRow === "delivery"} onToggle={() => toggleRow("delivery")}>{p.deliveryRow.panel}</SimplePayRow> : null}
           {p.tip ? <SimplePayRow icon={<Banknote className="h-5 w-5" />} tint="bg-green-100 text-green-800" title="Tip" summary={p.tip.value ? formatMoney(p.tip.value, p.currency) : "None"} open={openRow === "tip"} onToggle={() => toggleRow("tip")}>{p.tip.panel}</SimplePayRow> : null}
-          <section className="flex flex-col gap-3.5 rounded-[18px] border border-border bg-high p-4.5">
-            <h2 className="text-lg font-bold">Payment method</h2>
+          <section className="flex flex-col gap-3.5 rounded-xl border border-border bg-high p-3.5">
+            <h2 className="text-[15px] font-bold">Payment method</h2>
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" data-testid="payment-methods">
               {p.active.map((m, i) => {
                 const { icon, tint } = methodTileIcon(m, i);
@@ -556,8 +556,8 @@ function SimplePayPage(p: SimplePayPageProps) {
                 const sel = p.draft.method?.id === m.id;
                 return (
                   <button key={m.id} type="button" aria-pressed={sel} disabled={off} onClick={() => p.pick(m)}
-                    className={cn("flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-2xl border-2 p-2 transition disabled:opacity-40", sel ? "border-cta bg-orange-100/60" : "border-border bg-high hover:border-cta/50")}>
-                    <span className={cn("grid h-12 w-12 place-items-center rounded-[14px]", tint)}>{icon}</span>
+                    className={cn("flex min-h-[76px] flex-col items-center justify-center gap-2 rounded-[10px] border-2 p-2 transition disabled:opacity-40", sel ? "border-cta bg-orange-100/60" : "border-border bg-high hover:border-cta/50")}>
+                    <span className={cn("grid h-9 w-9 place-items-center rounded-[10px]", tint)}>{icon}</span>
                     <span className="text-sm font-semibold">{m.name}</span>
                     {off ? <span className="text-xs text-fg-muted">needs internet</span> : null}
                   </button>
@@ -565,8 +565,8 @@ function SimplePayPage(p: SimplePayPageProps) {
               })}
               {p.onUnpaid ? (
                 <button type="button" onClick={() => { p.onClose(); p.onUnpaid?.(); }} disabled={p.busy} title="Place the order with nothing paid; take the money later from Orders"
-                  className="flex min-h-[104px] flex-col items-center justify-center gap-2 rounded-2xl border-2 border-border bg-high p-2 transition hover:border-cta/50 disabled:opacity-40">
-                  <span className="grid h-12 w-12 place-items-center rounded-[14px] bg-amber-100 text-amber-800"><Clock3 className="h-6 w-6" /></span>
+                  className="flex min-h-[76px] flex-col items-center justify-center gap-2 rounded-[10px] border-2 border-border bg-high p-2 transition hover:border-cta/50 disabled:opacity-40">
+                  <span className="grid h-9 w-9 place-items-center rounded-[10px] bg-amber-100 text-amber-800"><Clock3 className="h-6 w-6" /></span>
                   <span className="text-sm font-semibold">{p.unpaidLabel ?? "Unpaid"}, pay later</span>
                 </button>
               ) : null}
@@ -576,10 +576,10 @@ function SimplePayPage(p: SimplePayPageProps) {
             {p.linked}
             {p.methodBox}
             {p.split ? (
-              <div className={cn("rounded-[18px] border transition", openRow === "split" ? "border-violet-300 bg-violet-50/60" : "border-border bg-page")}>
-                <button type="button" aria-expanded={openRow === "split"} onClick={() => toggleRow("split")} className="flex min-h-16 w-full items-center gap-3 rounded-[18px] px-4 text-left hover:bg-violet-50/80">
+              <div className={cn("rounded-xl border transition", openRow === "split" ? "border-violet-300 bg-violet-50/60" : "border-border bg-page")}>
+                <button type="button" aria-expanded={openRow === "split"} onClick={() => toggleRow("split")} className="flex min-h-12 w-full items-center gap-3 rounded-xl px-4 text-left hover:bg-violet-50/80">
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-violet-100 text-violet-800"><Users className="h-5 w-5" /></span>
-                  <span className="flex min-w-0 flex-col"><span className="text-base font-bold">Split payment</span><span className="text-xs text-fg-secondary">Several people, one bill: each pays their part their own way.</span></span>
+                  <span className="flex min-w-0 flex-col"><span className="text-sm font-bold">Split payment</span><span className="text-xs text-fg-secondary">Several people, one bill: each pays their part their own way.</span></span>
                   <span className={cn("ml-auto flex min-h-10 shrink-0 items-center gap-1 rounded-xl px-4 text-sm font-semibold", openRow === "split" ? "bg-violet-700 text-white" : "border border-violet-300 bg-high text-violet-800")}>{openRow === "split" ? "Close" : "Split"}<ChevronDown className={cn("h-4 w-4 transition", openRow === "split" && "rotate-180")} /></span>
                 </button>
                 {openRow === "split" ? <div className="px-4 pb-4">{p.split}</div> : null}
@@ -587,8 +587,8 @@ function SimplePayPage(p: SimplePayPageProps) {
             ) : null}
           </section>
         </main>
-        <aside aria-label="Order summary" className="flex max-w-[420px] flex-[1_1_360px] flex-col gap-3.5 rounded-[20px] border border-border bg-high p-4.5">
-          <h2 className="text-lg font-bold">Order summary</h2>
+        <aside aria-label="Order summary" className="flex max-w-[420px] flex-[1_1_360px] flex-col gap-3.5 rounded-xl border border-border bg-high p-3.5">
+          <h2 className="text-[15px] font-bold">Order summary</h2>
           <table className="w-full">
             <thead><tr>
               <th className="w-1/2 border-b border-border px-1 py-1.5 text-left text-xs font-semibold text-fg-muted">Item</th>
@@ -598,9 +598,9 @@ function SimplePayPage(p: SimplePayPageProps) {
             <tbody>
               {items.map((l) => (
                 <tr key={l.key}>
-                  <td className="border-b border-border/60 px-1 py-2.5 text-[15px] font-semibold">{l.name}{lineExtras(l).length ? <span className="block text-xs font-normal text-fg-secondary">{lineExtras(l).map((m) => m.name).join(", ")}</span> : null}</td>
+                  <td className="border-b border-border/60 px-1 py-2.5 text-[13px] font-semibold">{l.name}{lineExtras(l).length ? <span className="block text-xs font-normal text-fg-secondary">{lineExtras(l).map((m) => m.name).join(", ")}</span> : null}</td>
                   <td className="border-b border-border/60 px-1 py-2.5 text-center text-[15px] tabular">{l.quantity}</td>
-                  <td className="border-b border-border/60 px-1 py-2.5 text-right text-[15px] font-semibold tabular">{formatMoney(lineAmount(l), p.currency)}</td>
+                  <td className="border-b border-border/60 px-1 py-2.5 text-right text-[13px] font-semibold tabular">{formatMoney(lineAmount(l), p.currency)}</td>
                 </tr>
               ))}
             </tbody>
@@ -611,16 +611,16 @@ function SimplePayPage(p: SimplePayPageProps) {
             ))}
             {p.paidBefore ? <div className="flex justify-between"><span>Already paid</span><span className="tabular">-{formatMoney(p.paidBefore, p.currency)}</span></div> : null}
           </div>
-          <div className="flex items-baseline justify-between"><span className="text-lg font-bold">{p.paidBefore ? "Due" : "Total"}</span><span className="whitespace-nowrap text-[22px] font-bold tabular">{formatMoney(p.due, p.currency)}</span></div>
+          <div className="flex items-baseline justify-between"><span className="text-[15px] font-bold">{p.paidBefore ? "Due" : "Total"}</span><span className="whitespace-nowrap text-xl font-bold tabular">{formatMoney(p.due, p.currency)}</span></div>
           {p.settled ? <p className={cn("text-sm", p.overpaidMinor ? "text-warning-ink" : "text-fg-secondary")}>{p.overpaidMinor ? `${formatMoney(p.overpaidMinor, p.currency)} was paid above the new total. Refund it first (Orders, Refund overpaid), then complete the order.` : "Paid in full. Complete the order to close it."}</p> : null}
-          {p.change > 0 ? <div className="rounded-[14px] bg-success-soft p-3 text-success-ink"><div className="text-sm font-medium">Change</div><div className="text-3xl font-bold tabular">{formatMoney(p.change, p.currency)}</div></div> : null}
+          {p.change > 0 ? <div className="rounded-[10px] bg-success-soft p-3 text-success-ink"><div className="text-sm font-medium">Change</div><div className="text-3xl font-bold tabular">{formatMoney(p.change, p.currency)}</div></div> : null}
           {p.splits}
-          <div className="flex flex-col gap-1.5 rounded-[14px] bg-page px-3.5 py-3 text-sm">
+          <div className="flex flex-col gap-1.5 rounded-[10px] bg-page px-3.5 py-3 text-sm">
             <div className="flex justify-between"><span className="text-fg-muted">Customer</span><span className="font-semibold">{p.cart.customer?.name || p.cart.guest_name || "Walk-in customer"}</span></div>
             {p.cart.waiter_name ? <div className="flex justify-between"><span className="text-fg-muted">Waiter</span><span className="font-semibold">{p.cart.waiter_name}</span></div> : null}
             {p.cart.table_code ? <div className="flex justify-between"><span className="text-fg-muted">Table</span><span className="font-semibold">{p.cart.table_code}</span></div> : null}
           </div>
-          <Button size="xl" className="min-h-[58px] w-full rounded-2xl text-[17px]" onClick={p.payAll} loading={p.busy} disabled={!p.canPay}>{p.payLabel}</Button>
+          <Button size="xl" className="h-[var(--t-pay)] min-h-0 w-full rounded-[10px] text-sm" onClick={p.payAll} loading={p.busy} disabled={!p.canPay}>{p.payLabel}</Button>
         </aside>
       </div>
     </div>

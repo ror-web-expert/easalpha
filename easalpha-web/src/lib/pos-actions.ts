@@ -12,6 +12,7 @@ import { kitchenLines, sentBySave } from "@/lib/order-slip";
 import { noteUnprinted, unprintedFor } from "@/lib/held-slips";
 import { uuid } from "@/lib/utils";
 import { backupSettled, saveShiftBackup } from "@/lib/till-backup";
+import { tellDesktopShiftClosed } from "@/lib/desktop-shell";
 import { useCartStore, type Cart } from "@/store/cart";
 import { useCatalogStore } from "@/store/catalog";
 import { useDeviceStore } from "@/store/device";
@@ -191,7 +192,7 @@ export function serverToLocal(o: Order, prev?: LocalOrder | null): LocalOrder {
     guest_name: o.guest_name, covers: o.covers, customer_id: o.customer_id, customer_name: o.customer_name ?? prev?.customer_name ?? null, customer_phone: o.customer_phone ?? prev?.customer_phone ?? null, notes: o.notes,
     is_staff_meal: o.is_staff_meal, staff_meal_reason: (full ? o.staff_meal_reason : o.is_staff_meal ? prev?.staff_meal_reason : null) ?? null, lines, subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor,
     tax_minor: o.tax_minor, rounding_minor: o.rounding_minor, cash_rounding_minor: o.cash_rounding_minor ?? o.rounding_minor, tip_minor: o.tip_minor, total_minor: o.total_minor, paid_minor: o.paid_minor, settled_refunds_minor: o.settled_refunds_minor ?? (full ? 0 : prev?.settled_refunds_minor ?? 0), payments: prev?.payments ?? [], payment_method_summary: o.payment_method_summary ?? prev?.payment_method_summary ?? null, receipt_number: o.receipt_number,
-    ready_at: o.ready_at ?? null, void_reason: o.void_reason, membership_id: o.taken_by_membership_id, cashier_name: o.cashier_name ?? prev?.cashier_name ?? null, business_day: o.business_day, client_created_at: o.client_created_at ?? o.created_at,
+    ready_at: o.ready_at ?? null, kitchen_auto: o.kitchen_auto ?? null, kitchen_late_at: o.kitchen_late_at ?? null, void_reason: o.void_reason, membership_id: o.taken_by_membership_id, cashier_name: o.cashier_name ?? prev?.cashier_name ?? null, business_day: o.business_day, client_created_at: o.client_created_at ?? o.created_at,
     // The waiter as the server has it; an older server (no key) leaves the till's own.
     waiter_id: "waiter_membership_id" in o ? o.waiter_membership_id ?? null : prev?.waiter_id ?? null, waiter_name: "waiter_membership_id" in o ? o.waiter_name ?? null : prev?.waiter_name ?? null,
     created_at: o.created_at, updated_at: o.updated_at, local_only: false, open: OPEN_STATUSES.includes(o.status) ? 1 : 0,
@@ -1020,6 +1021,7 @@ export async function closeShift(shift: Shift, counted_cash_minor: number, count
       const z = await api<ZReport>(`/shifts/${shift.id}/z_report`, { auth: "pos" }).catch(() => null);
       // The shift's orders, saved on the computer too (desktop app): kept a week, whatever happens to the till's storage.
       await saveShiftBackup(closed, { counted_cash_minor, count_detail, note, offline: false, z });
+      tellDesktopShiftClosed();
       useCatalogStore.getState().setShift(null);
       return { shift: closed, z, offline: false };
     } catch (e) { if (!isNetwork(e)) throw e; }
@@ -1028,6 +1030,8 @@ export async function closeShift(shift: Shift, counted_cash_minor: number, count
   // queue keeps one record per id), and the server never heard of the shift. The server finds it by shift_id.
   await enqueue({ type: "shift_close", id: uuid(), membership_id: membershipId ?? undefined, payload: { shift_id: shift.id, counted_cash_minor, count_detail, note } });
   await saveShiftBackup(shift, { counted_cash_minor, count_detail, note, offline: true, z: null });
+  // The desktop app asks "Update now?" when a new version is waiting: a closed shift is the quiet moment for it.
+  tellDesktopShiftClosed();
   useCatalogStore.getState().setShift(null);
   return { shift: { ...shift, status: "closed", closed_at: new Date().toISOString(), counted_cash_minor }, z: null, offline: true };
 }

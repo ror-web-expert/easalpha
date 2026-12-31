@@ -46,29 +46,31 @@ module Orders
       Realtime.order_changed(order)
     end
 
-    def start!(order, actor: nil, device: nil)
+    # reason: why, when nobody pressed it (Kitchen::Timer).
+    def start!(order, actor: nil, device: nil, reason: nil)
       return order unless order.status == "placed"
-      change!(order, "preparing", actor: actor, device: device)
+      change!(order, "preparing", actor: actor, device: device, reason: reason)
       Realtime.order_changed(order)
       order
     end
 
     # The kitchen's Start: the lines sent are being made. An order paid at once stays "paid", so its lines carry the
     # stage, and the kitchen board reads it from them (30 Dec 2026).
-    def start_cooking!(order, actor: nil, device: nil)
+    def start_cooking!(order, actor: nil, device: nil, reason: nil)
       started = order.items.where(status: "sent").update_all(status: "preparing", updated_at: Time.current).positive?
-      return start!(order, actor: actor, device: device) if order.status == "placed"
+      order.update_columns(kitchen_started_at: Time.current) if started
+      return start!(order, actor: actor, device: device, reason: reason) if order.status == "placed"
       Realtime.kitchen_changed(order.branch_id, order.business_id) if started
       order
     end
 
-    def ready!(order, actor: nil, device: nil)
+    def ready!(order, actor: nil, device: nil, reason: nil)
       return kitchen_done!(order) if order.status.in?(Order::AFTER_KITCHEN_STATUSES)
       raise Api::Errors::Conflict.new("order.status", "Order is #{order.status}") unless order.status.in?(%w[placed preparing])
       Order.transaction do
         order.items.where(status: %w[sent preparing]).update_all(status: "ready", bumped_at: Time.current)
         order.ready_at = Time.current
-        change!(order, "ready", actor: actor, device: device)
+        change!(order, "ready", actor: actor, device: device, reason: reason)
       end
       Realtime.order_changed(order)
       Realtime.token_ready(order)
@@ -317,10 +319,7 @@ module Orders
     # sale completed that way was never reported to the tax authority, and a later refund took off a spend that had
     # never been added (29 Dec 2026 review, orders-payments-server-5).
     def first_paid!(order)
-      if order.customer_id
-        now = Time.current
-        Customer.where(id: order.customer_id).update_all([ "orders_count = orders_count + 1, net_spent_minor = net_spent_minor + ?, last_order_at = ?, updated_at = ?", order.total_minor, now, now ])
-      end
+      PayerShares.count!(order)
       Loyalty.earn!(order)
       Tax::Invoicer.enqueue_for(order)
     end

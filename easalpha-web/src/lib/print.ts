@@ -2,8 +2,9 @@
 // Printers live on the desktop POS. The desktop app exposes window.easalphaDesktop; a browser or tablet till prints through the
 // desktop's print server (its IP is the "pos.print_server.ip" setting); with neither, the same lines go to the browser's print
 // dialog as fixed-width text in a private frame (printInBrowser). The browser cannot cut the paper or open the drawer.
+import { dayRows } from "./till-tools";
 import QRCode from "qrcode";
-import type { BusinessSettings, Receipt, ZReport } from "@/lib/types";
+import type { MyTill, BusinessSettings, Receipt, ZReport } from "@/lib/types";
 import { toast } from "@/store/toast";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime, formatTime } from "@/lib/dates";
@@ -45,6 +46,9 @@ export interface EasAlphaDesktop {
   backupSaveShift?(doc: unknown): Promise<{ ok: boolean; file?: string; error?: string }>;
   backupInfo?(): Promise<{ dir: string; files: number; pending: number; keepDays: number; bytes: number }>;
   openBackupFolder?(): void;
+  // The window's title and the "Update now?" question after a shift (lib/desktop-shell.ts). Desktop app 0.7.0 and later.
+  setBusinessName?(name: string): void;
+  shiftClosed?(): Promise<boolean>;
 }
 
 declare global {
@@ -404,6 +408,17 @@ export function paymentReceiptLines(p: AccountPaymentReceipt, opts: { settings?:
 }
 
 // ---- Z report ----
+/** The Daily Sales slip of the simple till's Home: the popup's own rows (lib/till-tools). */
+export function dayLines(t: MyTill, who: { business?: string; cashier?: string }, opts: { currency?: string; settings?: BusinessSettings | null } = {}): PrintLine[] {
+  const width = paperWidth(receiptSettings(opts.settings).paper);
+  return [
+    ...(who.business ? wrap(who.business, width).map((x) => center(x, { bold: true })) : []), center("DAILY SALES", { bold: true, size: 2 }), center(formatDate(t.business_day)),
+    ...(who.cashier ? row("Cashier", who.cashier, width) : []), { divider: true },
+    ...dayRows(t, opts.currency).flatMap((r) => row(r.label, r.value, width, r.label === "Collected" || r.label === "In my drawer")),
+    { feed: 3 }, { cut: true },
+  ];
+}
+
 export function zReportLines(z: ZReport, opts: { currency?: string; settings?: BusinessSettings | null; width?: number } = {}): PrintLine[] {
   const width = opts.width ?? paperWidth(receiptSettings(opts.settings).paper);
   const m = (v: number | null | undefined) => formatMoney(v, opts.currency);

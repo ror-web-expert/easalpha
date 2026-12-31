@@ -157,7 +157,7 @@ module Payments
         order.save!
         # The customer's spend counted the order when it was first paid in full (paid_at); a part payment going back on an
         # order never completed was never counted.
-        Customer.where(id: order.customer_id).update_all([ "net_spent_minor = net_spent_minor - ?", amount_minor ]) if order.customer_id && order.paid_at
+        Orders::PayerShares.refund!(order, amount_minor, credited_id: credited&.id) if order.paid_at
         refund.stock_action = stock_action || "none"
         AuditLog.record(action: "refund", record: order, after: { amount_minor: amount_minor, method: method.code, reason: reason, full: full, stock_action: refund.stock_action, **(credited ? { customer_id: credited.id, customer: credited.name } : {}) }, approved_by: approver&.user)
       end

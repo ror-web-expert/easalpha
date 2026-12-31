@@ -1,4 +1,8 @@
 production:
+  kitchen_timer:
+    class: KitchenTimerJob
+    queue: default
+    schedule: every minute
   ai_insights:
     class: AiInsightsJob
     queue: default
@@ -56,6 +60,10 @@ production:
     queue: default
     schedule: every 15 minutes
 development:
+  kitchen_timer:
+    class: KitchenTimerJob
+    queue: default
+    schedule: every minute
   stock_safety_net:
     class: StockSafetyNetJob
     queue: default

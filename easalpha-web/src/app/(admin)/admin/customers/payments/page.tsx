@@ -8,19 +8,17 @@ import { api, errorMessage } from "@/lib/api";
 import type { Customer, CustomerPaymentsPage, Page, PaymentMethod } from "@/lib/types";
 import type { PeoplePaymentRow, PeoplePaymentsTotals } from "@/lib/types-people";
 import { formatMoney } from "@/lib/money";
-import { overpayWarning } from "@/lib/khata-overpay";
 import { daysAgo, formatDate, formatDateTime, isoDay } from "@/lib/dates";
 import { usePagedList, useDebounced } from "@/lib/hooks";
 import { downloadCsv } from "@/lib/csv";
 import { exportTablePdf, rangeLabel } from "@/lib/pdf";
 import { fetchAllPages, truncatedNote } from "@/lib/paging";
 import { toast } from "@/store/toast";
-import { Cards, DateRangePicker, FilterBar, LoadMore, PageHeader, SearchInput, useBusinessToday } from "@/components/admin/page";
-import { useList, useSave } from "@/components/admin/crud";
+import { Cards, DateRangePicker, FilterBar, LoadMore, PageHeader, SearchInput } from "@/components/admin/page";
+import { useList } from "@/components/admin/crud";
 import { CustomerPicker } from "@/components/admin/customers-picker";
-import { collectionMethods, defaultCollectionMethod, isFutureDay, recordPaymentBody } from "@/components/admin/customer-accounts-helpers";
-import { useCan } from "@/store/auth";
-import { Badge, Button, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, MoneyInput, Select, SummaryCard, Table, TBody, TD, TH, THead, TR, Tabs } from "@/components/ui";
+import { RecordPaymentDialog, type PayDirection } from "@/components/admin/record-payment-dialog";
+import { Badge, Button, EmptyRow, Loading, Select, SummaryCard, Table, TBody, TD, TH, THead, TR, Tabs } from "@/components/ui";
 
 // ARFAPOS Customer Payments (24 Dec 2026): cards Total Collected | Payments | Customers Paid; tabs Received from customers,
 // Paid to customers; Date | Payment method | Search; Export CSV | Pay to Customer | Record Payment; the table DATE | PAYMENT # |
@@ -28,8 +26,6 @@ import { Badge, Button, ConfirmDialog, Dialog, EmptyRow, Field, Input, Loading, 
 // SPEC Customer Payments: every khata payment across customers, filtered by date, method and direction, with a
 // Record payment action that posts to the customer's account (POST /customers/:id/payments).
 
-/** received_on blank means today: the picker shows the branch's business day, and only an earlier day is sent (K6). */
-interface PayForm { customer: Customer | null; amount_minor: number; method_code: string; reference: string; direction: "received" | "paid"; received_on: string }
 const columns = [
   { header: "Date", key: "at" }, { header: "Payment #", key: "number" }, { header: "Customer", key: "customer" }, { header: "Method", key: "method" }, { header: "Reference", key: "reference" },
   { header: "Collected by", key: "collector" }, { header: "Amount", key: "amount", align: "right" as const }, { header: "Business day", key: "day" }, { header: "Khata No.", key: "khata" }, { header: "Direction", key: "direction" },
@@ -50,16 +46,7 @@ function PaymentsScreen() {
   const methods = useList<PaymentMethod>("payment_methods", "/payment_methods");
   const list = usePagedList<PeoplePaymentRow>(["customer_payments"], "/customer_payments", { from: range.from, to: range.to, method_code: method, direction, q: dq, customer_id: customer?.id });
   const totals = (list.data?.pages[0] as PaymentsAnswer | undefined)?.totals;
-  const [pay, setPay] = useState<PayForm | null>(null);
-  const save = useSave<ReturnType<typeof recordPaymentBody>>(["customer_payments", "customers", "ledger", "ledger_summary"], () => `/customers/${pay?.customer?.id}/payments`, { onSuccess: () => setPay(null), success: "Payment recorded" });
-  // Dating money to an earlier day needs khata.adjust (the API checks it too); others record today's.
-  const canDate = useCan()("khata.adjust");
-  const today = useBusinessToday();
-  const [askOver, setAskOver] = useState(false);
-  const over = pay?.direction === "received" ? overpayWarning(pay.amount_minor, pay?.customer?.balance_minor) : null;
-  const futureDay = !!pay && canDate && isFutureDay(pay.received_on, today);
-  // The canteen's internal methods (company subsidy, salary deduction) are never offered: the API refuses them here.
-  useEffect(() => { if (pay && !pay.method_code && methods.data?.length) setPay({ ...pay, method_code: defaultCollectionMethod(methods.data) }); }, [methods.data, pay]);
+  const [pay, setPay] = useState<PayDirection | null>(null);
   const methodName = (code: string | null) => methods.data?.find((m) => m.code === code)?.name ?? code ?? "-";
   const toRow = (p: PeoplePaymentRow) => ({ number: p.number, at: formatDateTime(p.received_at), day: formatDate(p.business_day), customer: p.customer_name, khata: p.khata_no ?? "", direction: p.direction === "paid" ? "Paid out" : "Received", method: methodName(p.method_code), reference: p.reference ?? "", collector: p.collected_by_name ?? "", amount: p.direction === "paid" ? `-${formatMoney(p.amount_minor)}` : formatMoney(p.amount_minor) });
   const rows = list.rows.map(toRow);
@@ -82,8 +69,8 @@ function PaymentsScreen() {
     <>
       <PageHeader icon={Coins} title="Customer Payments" description="Khata payments received and paid out across every customer. Recording one here posts it to the customer's ledger." actions={<>
         <Button variant="secondary" disabled={!rows.length} loading={exporting === "csv"} onClick={() => exportAll("csv")}><Download className="h-4 w-4" /> Export CSV</Button>
-        <Button variant="secondary" onClick={() => setPay({ customer, amount_minor: 0, method_code: "", reference: "", direction: "paid", received_on: "" })}><HandCoins className="h-4 w-4" /> Pay to Customer</Button>
-        <Button onClick={() => setPay({ customer, amount_minor: 0, method_code: "", reference: "", direction: "received", received_on: "" })}><HandCoins className="h-4 w-4" /> Record Payment</Button>
+        <Button variant="secondary" onClick={() => setPay("paid")}><HandCoins className="h-4 w-4" /> Pay to Customer</Button>
+        <Button onClick={() => setPay("received")}><HandCoins className="h-4 w-4" /> Record Payment</Button>
         <Button variant="secondary" disabled={!rows.length} loading={exporting === "pdf"} onClick={() => exportAll("pdf")}><FileText className="h-4 w-4" /> PDF</Button>
       </>} />
       <Cards>
@@ -119,25 +106,7 @@ function PaymentsScreen() {
         </Table>
       )}
       <LoadMore cursor={list.nextCursor} onLoad={() => list.fetchNextPage()} loading={list.isFetchingNextPage} />
-      <ConfirmDialog open={askOver && !!over} onClose={() => setAskOver(false)} onConfirm={() => { setAskOver(false); if (pay) save.mutate(recordPaymentBody(pay, { canDate, today })); }} destructive title={over?.title ?? ""} description={over?.text} confirmLabel="Record it anyway" />
-      <Dialog open={!!pay} onClose={() => setPay(null)} title="Record payment" description={pay?.customer ? `${pay.customer.name}: balance ${formatMoney(pay.customer.balance_minor)}` : "Pick the customer first"} size="sm"
-        footer={<><Button variant="secondary" onClick={() => setPay(null)}>Cancel</Button><Button loading={save.isPending} disabled={!pay?.customer || !pay || pay.amount_minor <= 0 || !pay.method_code || futureDay} onClick={() => { if (!pay) return; if (over) setAskOver(true); else save.mutate(recordPaymentBody(pay, { canDate, today })); }}>Record {pay?.direction === "paid" ? "payout" : "payment"}</Button></>}>
-        {pay ? (
-          <div className="space-y-3">
-            <Field label="Customer"><CustomerPicker value={pay.customer} onChange={(c) => setPay({ ...pay, customer: c, amount_minor: c && c.balance_minor > 0 && !pay.amount_minor ? c.balance_minor : pay.amount_minor })} autoFocus={!pay.customer} /></Field>
-            <Field label="Direction"><Select value={pay.direction} onChange={(e) => setPay({ ...pay, direction: e.target.value as "received" | "paid" })}><option value="received">Received from customer</option><option value="paid">Paid out to customer</option></Select></Field>
-            <Field label="Amount"><MoneyInput value={pay.amount_minor} onChange={(v) => setPay({ ...pay, amount_minor: v })} /></Field>
-            {over ? <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm font-semibold text-danger-ink">{over.text}</p> : null}
-            <Field label="Method"><Select value={pay.method_code} onChange={(e) => setPay({ ...pay, method_code: e.target.value })}>{collectionMethods(methods.data).map((m) => <option key={m.code} value={m.code}>{m.name}</option>)}</Select></Field>
-            <Field label="Reference"><Input value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} placeholder="Transaction id, cheque no" /></Field>
-            {canDate ? (
-              <Field label="Received on" hint="The day the money came, when it is not today: a bank transfer seen later." error={futureDay ? "The date cannot be in the future" : undefined}>
-                <Input type="date" value={pay.received_on || today} max={today} onChange={(e) => setPay({ ...pay, received_on: e.target.value })} />
-              </Field>
-            ) : null}
-          </div>
-        ) : null}
-      </Dialog>
+      <RecordPaymentDialog open={!!pay} onClose={() => setPay(null)} pick customer={customer} direction={pay ?? "received"} methods={methods.data} />
     </>
   );
 }

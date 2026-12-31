@@ -28,7 +28,6 @@ export default function PublicBillPage() {
   useEffect(() => { if (bill) document.title = `Bill ${bill.number} · ${bill.business.name}`; }, [bill]);
   const invalid = q.error instanceof ApiError && q.error.status === 404;
   const pdfHref = bill ? `${API_ORIGIN}${bill.pdf_url ?? `/api/v1/public/bills/${encodeURIComponent(token)}/pdf`}?download=1` : "";
-  const now = bill?.balance_now_minor;
   const cur = bill?.business.currency || "PKR";
   return (
     <main className="min-h-screen bg-page px-4 py-6 sm:py-10">
@@ -51,11 +50,6 @@ export default function PublicBillPage() {
         ) : (
           <>
             <BillDocument bill={bill} className="rounded-2xl border px-4 py-5 shadow-[var(--elev-1)] sm:px-6 sm:py-6" />
-            {now !== undefined && now !== bill.closing_balance_minor ? (
-              <p className="mt-3 rounded-xl border bg-card px-4 py-3 text-sm text-fg-secondary">
-                Your balance today is <span className="font-semibold text-fg tabular">{now < 0 ? `${formatMoney(-now, cur)} in advance` : formatMoney(now, cur)}</span>, after purchases and payments since this bill.
-              </p>
-            ) : null}
             <a href={pdfHref} download className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-cta px-6 text-base font-semibold text-cta-fg hover:bg-cta-hover hover:shadow-[var(--elev-1)]">
               <Download className="h-5 w-5" /> Download PDF
             </a>

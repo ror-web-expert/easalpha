@@ -270,12 +270,17 @@ export function amountDue(closingMinor: number): number { return Math.max(0, clo
 /** The sentence at the end of a bill. */
 /** footer: the business's own closing line under it; when that already thanks the customer (the default is "Thank you"),
  *  this one does not, or the bill says it twice (QA of 6 Nov 2026, P8). */
-export function closingMessage(b: { closing_balance_minor: number; due_on: string | null }, currency?: string, footer?: string | null): string {
-  const c = b.closing_balance_minor;
+/** What to pay is today's balance (khata audit of 30 Dec 2026, finding 06): an old bill keeps its closing balance, but
+ *  one that has been paid since no longer asks for it. The PDF says the same (Customers::BillPdf.pay_message). */
+export function closingMessage(b: { closing_balance_minor: number; due_on: string | null; balance_now_minor?: number }, currency?: string, footer?: string | null): string {
+  const c = b.balance_now_minor ?? b.closing_balance_minor;
+  const changed = c !== b.closing_balance_minor;
   if (c > 0) {
     const due = parse(b.due_on ?? "");
-    return due ? `Please pay ${formatMoney(c, currency)} by ${format(due, "d MMM yyyy")}.` : `Please pay ${formatMoney(c, currency)}.`;
+    const since = changed ? `Your balance today is ${formatMoney(c, currency)}, after purchases and payments since this bill. ` : "";
+    return since + (due ? `Please pay ${formatMoney(c, currency)} by ${format(due, "d MMM yyyy")}.` : `Please pay ${formatMoney(c, currency)}.`);
   }
+  if (c === 0 && changed) return "Nothing to pay today. This bill has been settled.";
   if (c < 0) return `You have ${formatMoney(-c, currency)} in advance. Nothing to pay.`;
   return /thank/i.test(footer ?? "") ? "Nothing to pay." : "Nothing to pay. Thank you.";
 }

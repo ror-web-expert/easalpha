@@ -194,6 +194,21 @@ body {
 /* Backdrop for brand logos and favicons so transparent PNGs show their real edges (BrandImage). */
 .brand-checkered { background-color: #fff; background-image: linear-gradient(45deg, #e6ebf2 25%, transparent 25%, transparent 75%, #e6ebf2 75%), linear-gradient(45deg, #e6ebf2 25%, transparent 25%, transparent 75%, #e6ebf2 75%); background-size: 12px 12px; background-position: 0 0, 6px 6px; }
 .till { font-size: 16px; }
+/* The simple till's one size set (31 Dec 2026): compact with a mouse, finger-sized on a touch screen. Settings, Point of
+   Sale, "Simple mode size" can fix either (pos-root writes data-till-size on the page). Every simple screen sizes its
+   controls from these four, so none has sizes of its own. */
+:root { --t-btn: 32px; --t-ctl: 38px; --t-step: 28px; --t-pay: 42px; }
+@media (pointer: coarse) { :root:not([data-till-size="compact"]) { --t-btn: 44px; --t-ctl: 44px; --t-step: 44px; --t-pay: 52px; } }
+:root[data-till-size="touch"] { --t-btn: 44px; --t-ctl: 44px; --t-step: 44px; --t-pay: 52px; }
+/* The simple till's other screens and every window it opens (shared with the classic till, which keeps its sizes) take
+   the same set. The PIN pad keeps its large keys: it is pressed with a finger or in a hurry. */
+:root[data-till-look="simple"] :is(.till-compact, [role="dialog"]) button[data-variant] { height: var(--t-ctl); min-height: 0; padding-inline: 14px; border-radius: 9px; font-size: 13px; }
+:root[data-till-look="simple"] .till-compact { font-size: 13px; }
+:root[data-till-look="simple"] .till-compact :is(input, select, [role="tab"]) { min-height: 0; height: var(--t-ctl); font-size: 13px; }
+:root[data-till-look="simple"] .till-compact input:is([type="checkbox"], [type="radio"]) { height: auto; }
+:root[data-till-look="simple"] [data-testid="quick-pay"] .mt-auto > .min-h-14 { min-height: max(46px, var(--t-pay)); }
+:root[data-till-look="simple"] [data-testid="quick-pay-methods"] button { padding-block: 6px; }
+:root[data-till-look="simple"] [data-testid="quick-pay"] .rounded-2xl { border-radius: 10px; }
 /* Touch screens (tills, kitchen displays): the page never slides, bounces or reloads under a finger, a quick second tap
    is two taps rather than a zoom, and a long press does not select text or open the callout. Lists inside still
    scroll, and their scroll does not chain to the page. Inputs keep normal selection. */

@@ -5,7 +5,7 @@ import { Apple, Check, ChevronDown, Clock, Download, Monitor, Smartphone, Termin
 import { CARD } from "@/components/site/sections";
 import { trackAttrs } from "@/lib/analytics";
 import {
-  AFTER_INSTALL, builtDate, detectOs, installers, installerUrl, MOBILE_GUIDES, PLATFORM_GUIDES,
+  AFTER_INSTALL, builtDate, chipFirst, detectOs, guideFor, installers, installerUrl, macChip, MOBILE_GUIDES, PLATFORM_GUIDES,
   type Installer, type Os,
 } from "@/components/site/download-helpers";
 
@@ -13,7 +13,7 @@ const ICON: Record<Os, React.ComponentType<{ className?: string }>> = { windows:
 const BTN_PRIMARY = "inline-flex h-11 items-center gap-2 rounded-full bg-cta-grad px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-cta-grad-hover";
 const BTN_SECONDARY = "inline-flex h-11 items-center gap-2 rounded-full border border-[#0B1F3A]/20 px-5 text-sm font-semibold text-[#0B1F3A] transition hover:bg-[#F4F7FB]";
 
-type Guide = { os: Os; key: string; title: string; needs: string; install: string[]; issues: { title: string; fix: string }[]; installerIds?: string[] };
+type Guide = { os: Os; key: string; title: string; needs: string; fits?: string; install: string[]; issues: { title: string; fix: string }[]; installerIds?: string[] };
 
 /** Tiles across the top, one per system, with this machine's tile selected on load; one panel underneath with the
  *  download, three steps and the usual fixes for whichever tile is selected. Phones and tablets get the same below. */
@@ -21,12 +21,15 @@ export function DownloadList({ baseUrl, version, list: given, builtAt }: { baseU
   const [os, setOs] = useState<Os>("other");
   const [desktop, setDesktop] = useState<Os>("windows");
   const [phone, setPhone] = useState<Os>("android");
+  // A Mac's chip, where the browser tells it: that file's button comes first.
+  const [chip, setChip] = useState<"arm64" | "x64" | null>(null);
   useEffect(() => {
-    const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
+    const nav = navigator as Navigator & { userAgentData?: { platform?: string; getHighEntropyValues?: (hints: string[]) => Promise<{ architecture?: string }> } };
     const detected = detectOs(navigator.userAgent, nav.userAgentData?.platform);
     setOs(detected);
     if (detected === "windows" || detected === "mac" || detected === "linux") setDesktop(detected);
     if (detected === "ios" || detected === "android") setPhone(detected);
+    if (detected === "mac") void nav.userAgentData?.getHighEntropyValues?.(["architecture"]).then((v) => setChip(macChip(v.architecture))).catch(() => undefined);
   }, []);
   const list = given ?? installers(version);
   const built = builtDate(builtAt);
@@ -36,9 +39,9 @@ export function DownloadList({ baseUrl, version, list: given, builtAt }: { baseU
     <div className="space-y-14">
       <section>
         <h2 className="text-2xl font-bold text-[#0B1F3A]">Desktop app for the counter</h2>
-        <p className="mt-1 text-sm text-slate-600">Version {version}{built ? `, ${built}` : ""}. One installer per computer; every build updates itself.{mobile ? " You are on a phone: the section below is for you." : ""}</p>
-        <Picker guides={PLATFORM_GUIDES} selected={desktop} onSelect={setDesktop} detected={os} list={list} cols="sm:grid-cols-3" />
-        <Panel guide={PLATFORM_GUIDES.find((g) => g.os === desktop) ?? PLATFORM_GUIDES[0]} list={list} baseUrl={baseUrl} version={version} />
+        <p className="mt-1 text-sm text-slate-600">Version {version}{built ? `, ${built}` : ""}. One installer per computer. Windows and the Linux AppImage update themselves; on a Mac and with the .deb the app tells you when a new version is out.{mobile ? " You are on a phone: the section below is for you." : ""}</p>
+        <Picker guides={PLATFORM_GUIDES.map((g) => guideFor(g, version))} selected={desktop} onSelect={setDesktop} detected={os} list={list} cols="sm:grid-cols-3" />
+        <Panel guide={PLATFORM_GUIDES.find((g) => g.os === desktop) ?? PLATFORM_GUIDES[0]} list={list} baseUrl={baseUrl} version={version} chip={chip} />
       </section>
 
       <section>
@@ -90,9 +93,10 @@ function Picker({ guides, selected, onSelect, detected, list, cols }: { guides: 
   );
 }
 
-function Panel({ guide, list, baseUrl, version }: { guide: Guide; list: Installer[]; baseUrl: string; version: string }) {
+function Panel({ guide: anyVersion, list, baseUrl, version, chip = null }: { guide: Guide; list: Installer[]; baseUrl: string; version: string; chip?: "arm64" | "x64" | null }) {
+  const guide = guideFor(anyVersion, version);
   const I = ICON[guide.os];
-  const files = filesFor(guide, list);
+  const files = chipFirst(filesFor(guide, list), chip);
   const ready = files.filter((i) => i.available !== false);
   const pending = files.filter((i) => i.available === false);
   const isPhone = guide.os === "ios" || guide.os === "android";
@@ -104,6 +108,7 @@ function Panel({ guide, list, baseUrl, version }: { guide: Guide; list: Installe
           <div>
             <h3 className="text-xl font-bold text-[#0B1F3A]">{isPhone ? `EasAlpha on ${guide.title}` : `EasAlpha POS ${version} for ${guide.title}`}</h3>
             <p className="mt-1 text-sm text-slate-600">{guide.needs}</p>
+            {guide.fits ? <p className="mt-1 max-w-xl text-sm font-medium text-[#0B1F3A]">{guide.fits}</p> : null}
           </div>
         </div>
         <div className="flex flex-wrap gap-2">

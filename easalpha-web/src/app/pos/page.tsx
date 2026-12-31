@@ -850,10 +850,10 @@ function SellScreen() {
   const ordersPanel = (
     <OrdersList ref={ordersSearchRef} rows={feed.open} unpaidMinor={feed.unpaidMinor} selectedId={selOrder?.id} onSelect={setSelOrder} onQuickPay={openQuickPay}
       onRefresh={() => void feed.refresh()} refreshing={feed.refreshing} offline={syncStatus === "offline"} day={today} thresholds={thresholds} now={now} currency={currency}
-      type={ordersType} onType={setOrdersType} q={ordersQ} onQ={setOrdersQ} onEnter={(first) => { if (first) setSelOrder(first); }} compact label="Orders panel" quickPayStyle={palette === "arfa" ? "solid" : "outline"} className="min-h-0 flex-1" emptyText="No running orders" />
+      type={ordersType} onType={setOrdersType} q={ordersQ} onQ={setOrdersQ} onEnter={(first) => { if (first) setSelOrder(first); }} compact dense={simple} label="Orders panel" quickPayStyle={palette === "arfa" ? "solid" : "outline"} className="min-h-0 flex-1" emptyText="No running orders" />
   );
   const detailPane = selOrder ? (
-    <OrderDetail order={selOrder} actions={orderActions} onBack={() => setSelOrder(null)} onAddItems={(o) => void addItemsTo(o)} onTakePayment={openQuickPay} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} palette={palette} />
+    <OrderDetail order={selOrder} actions={orderActions} onBack={() => setSelOrder(null)} onAddItems={(o) => void addItemsTo(o)} onTakePayment={openQuickPay} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} palette={palette} dense={simple} />
   ) : null;
   // Simple mode (docs/FLOWS.md/02..05): the New-order page with the big photo menu, and over it the
   // choose-size page, the payment page and the ORDER CONFIRMED page - full screens, never popups.
@@ -871,7 +871,7 @@ function SellScreen() {
           onTable={() => setTableOpen(true)} onAddress={deliveryAddress.show}
           onPay={() => void (reopened ? openPay() : placeOrder())} onHold={hold} busy={busy} covered={!!product || !!deal || payOpen || !!confirmed}
           onPayNow={() => void payNow()} onClear={newOrderWithUndo} onKeys={() => setKeysOpen(true)}
-          leftPane={leftPane} onLeftPane={(p) => { setLeftPane(p); if (p === "menu") setSelOrder(null); }} openCount={feed.openCount} ordersPanel={ordersPanel} middle={detailPane}>
+          leftPane={leftPane} onLeftPane={(p) => { setLeftPane(p); if (p === "menu") setSelOrder(null); }} openCount={feed.openCount} unpaidMinor={feed.unpaidMinor} ordersPanel={ordersPanel} middle={detailPane}>
           {overlays}
         </SimpleSell>
         {confirmed ? <SimpleConfirmed info={confirmed} onNew={() => setConfirmed(null)} /> : null}

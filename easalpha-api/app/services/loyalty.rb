@@ -12,16 +12,18 @@ module Loyalty
   def enabled?(business = Current.business) = ActiveModel::Type::Boolean.new.cast(settings(business)["loyalty_enabled"])
 
   def earn!(order)
-    return unless enabled?(order.business) && order.customer_id && !order.is_staff_meal
-    customer = Customer.find_by(id: order.customer_id)
-    return if customer.nil? || customer.is_walk_in
+    return unless enabled?(order.business) && !order.is_staff_meal
     return if LoyaltyTransaction.where(order_id: order.id, kind: "earn").exists?
     rupees_per_point = settings(order.business)["loyalty_rupees_per_point"].to_i.clamp(1, 1_000_000)
     # Per rupee spent (docs/FLOWS.md 11). The total is already net of the points discount: taking that off here again
     # took the redeemed amount off twice, so an order part paid in points earned half its points or none (29 Dec 2026 review).
-    points = order.total_minor / 100 / rupees_per_point
-    return if points <= 0
-    post!(customer, points: points, kind: "earn", order: order, note: "Order #{order.label}")
+    # Each person on a split bill earns on the part they paid (khata audit of 30 Dec 2026, finding 09).
+    Orders::PayerShares.for(order).each do |customer_id, minor|
+      points = minor / 100 / rupees_per_point
+      customer = points.positive? && Customer.find_by(id: customer_id)
+      next if !customer || customer.is_walk_in
+      post!(customer, points: points, kind: "earn", order: order, note: "Order #{order.label}")
+    end
   end
 
   def redeem!(order, points:, actor:)

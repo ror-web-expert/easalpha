@@ -14,6 +14,9 @@ module Customers
       st.merge(
         number: number(customer.khata_no, from, to),
         period_label: period_label,
+        # What the account stands at now. An old bill keeps its closing balance, but what it asks for is today's debt
+        # (khata audit of 30 Dec 2026, finding 06: a paid November bill still said "Please pay").
+        balance_now_minor: customer.balance_minor,
         bill_date: issued_on || [ to, Date.current ].max,
         due_on: due_on,
         filename: filename(customer.khata_no, from, to),

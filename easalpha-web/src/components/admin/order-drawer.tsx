@@ -93,7 +93,9 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
   const sent = o && !["draft", "held"].includes(o.status);
   // A settled order's payment, or an open order's excess (the server completes it only once that is back).
   const refundable = o ? refundOffer(o) : null;
-  const accounts = receipt.data?.khata?.accounts ?? [];
+  // What each account still carries of the order, not its first share (khata audit of 30 Dec 2026, finding 11).
+  const accounts = o?.refund_accounts ?? [];
+  const creditLeft = accounts.find((a) => a.customer_id === creditTo)?.amount_minor;
   const isKhata = (code: string) => methods.data?.data.find((m) => m.code === code)?.kind === "khata";
   const isCash = (code: string) => (methods.data?.data.find((m) => m.code === code)?.kind ?? code) === "cash";
   const canReopen = o && o.spec_status === "completed" && can("REOPEN_ORDER", "orders.refund");
@@ -231,8 +233,8 @@ export function OrderDrawer({ id, onClose }: { id: string | null; onClose: () =>
             </Field>
           ) : null}
           {isKhata(method) && accounts.length > 1 ? (
-            <Field label="Credit to" hint="This bill was split on several accounts: whose account does the refund go back to?">
-              <Select value={creditTo} onChange={(e) => setCreditTo(e.target.value)}>
+            <Field label="Credit to" hint="This bill was split on several accounts: whose account does the refund go back to? Each shows what is left of its share." error={creditLeft !== undefined && amount > creditLeft ? `Only ${formatMoney(creditLeft, currency)} of this order is left on that account` : undefined}>
+              <Select value={creditTo} onChange={(e) => { setCreditTo(e.target.value); const left = accounts.find((a) => a.customer_id === e.target.value)?.amount_minor; if (left !== undefined && amount > left) setAmount(left); }}>
                 <option value="">Choose…</option>
                 {accounts.map((a) => <option key={a.customer_id} value={a.customer_id}>{a.name}{a.khata_no ? ` (Khata ${a.khata_no})` : ""} · {formatMoney(a.amount_minor, currency)} on account</option>)}
               </Select>

@@ -87,9 +87,11 @@ The till has two looks. The logic is the same (`easalpha-web/src/app/pos/page.ts
 
 | | Classic till | Simple mode |
 |---|---|---|
-| Switch | Default | `pos.simple_mode` in Settings, Point of Sale, Display Settings |
+| Switch | A choice: `pos.simple_mode` off | `pos.simple_mode` on, in Settings, Point of Sale, Display Settings. A business that signs up from 31 Dec 2026 starts with it; an older one keeps the classic till until it is switched on |
 | After the PIN | Sell screen | Home (`/pos/home`): New Order tile, Active orders, Quick actions with counts for Preparing, Unpaid, Paid and Waiters |
-| Menu | Category tabs and item tiles | Photo menu, Favourites first, every category on one scrolling page |
+| Menu | Category tabs and item tiles | Compact photo menu: categories with pictures in a white bar on the left, the order type and the search above the tiles, the cart on the right. Favourites first, every category on one scrolling page. `pos.simple_mode.columns` tiles in a row (7, from 3 to 8; fewer on a small screen) |
+| Size | One size | `pos.simple_mode.size`: automatic (compact with a mouse, larger buttons on a touch screen), compact or touch |
+| Bars | The admin colours | A navy to teal bar on top (business, branch, till, clock, cashier, connection, printer, lock) and one below (the keys, the shift, today's sales, unpaid orders) |
 | Sizes and extras | A sheet over the menu | A full page |
 | Payment | A dialog (F8) | **Pay** (F10) places the order and opens the Quick Pay window. Discounts, tips and split bills are on the full page, under More options |
 | After payment | Receipt dialog | Order confirmed page with the token number |
@@ -97,7 +99,8 @@ The till has two looks. The logic is the same (`easalpha-web/src/app/pos/page.ts
 | Tabs | Sell, Orders, QR orders, Delivery, Shift, Campaign, Attention | Opened from Home, each with a Home button |
 
 Both tills have an Orders panel inside the sell screen (F7 switches between Menu and Orders). A cashier can open an
-order, take payment with Quick Pay and complete it without leaving the page.
+order, take payment with Quick Pay and complete it without leaving the page. In Simple mode the order list takes the
+place of the categories and the order opens in the middle; the cart stays. With no order open the middle shows the menu.
 
 Keyboard: F1 new order, F2 search, F3 customer, F4 hold, F5 send to kitchen (classic only), F6 waiter, F7 Orders
 panel, F8 Place Order (classic: pay), F9 print bill, F10 Pay (classic: exact cash), `?` lists the keys.
@@ -445,6 +448,18 @@ Other rules:
   This also holds for a pre-order that is already paid in full, as long as the kitchen still has lines of it to
   make. A finished or voided pre-order is not announced, and neither is one that was due more than twelve hours ago.
 - Canteen meals never appear. They are served from the day's plan.
+- An order nobody touches does not stay for ever (Settings, Point of Sale, KDS Timer; 0 switches a step off):
+
+  | After | What happens |
+  |---|---|
+  | 10 minutes in Placed (`pos.kds.reminder_minutes`) | The board beeps, again after each such wait, and the till is told once |
+  | 60 minutes in Placed (`pos.kds.auto_prepare_minutes`) | It moves to Preparing by itself, with a beep |
+  | 60 minutes in Preparing (`pos.kds.auto_ready_minutes`) | It moves to Ready by itself, with a beep |
+
+  The server does the moving every minute, so it works with the kitchen screen closed, and the order's history says
+  "moved automatically". It applies only where a kitchen screen is in use: a kitchen that cooks from printed slips
+  never presses Start. An order the timer made ready is left out of the average
+  preparation time, since its time says nothing about the cook.
 - Settings, Point of Sale, KDS Alerts: a sound on a new order (on unless switched off), which also
   sounds on the till and the board when an order is ready, minutes after which a pending card turns red, and a
   sound when it turns red.
@@ -882,7 +897,7 @@ What stays per order and what is per person:
 | Per order | Per person |
 |---|---|
 | Stock, kitchen tickets, revenue, tax, commissions | The khata charge, the ledger entry, the WhatsApp message |
-| Customer spend, order count and loyalty points (all go to the host) | The name on each receipt line |
+| | The name on each receipt line. Spend, the visit and loyalty points: each payer gets those of their own share |
 
 A refund of a share goes back to that person's account, up to what their share put there (the rules for choosing
 the account are in section 2.10). The overdue check and the credit hold count such a refund for the person whose
@@ -891,7 +906,10 @@ account it went to, so a sharer is not held or reminded for a bill the refund se
 ### 7.5 Payments from customers
 
 1. The cashier (Receive payment on the till) or an admin user (Customers, Customer Payments) records money received
-   from a customer: amount, method, reference. It needs `khata.collect`.
+   from a customer: amount, method, reference. It needs `khata.collect`. Money by bank, card, wallet or QR must name
+   its reference. A reference that is already on another receipt is refused with that receipt's number, customer and
+   day; when it is other money, someone with `khata.adjust` or a manager's PIN allows it. A payment taken offline is
+   not checked, since the money is already in.
 2. The system lowers the balance, posts the money to the method's account and writes a journal voucher.
 3. The customer gets a WhatsApp balance message when auto-send is on.
 
@@ -917,11 +935,19 @@ Monthly bills can go out automatically on a chosen day of the month for the prev
 (`khata.monthly_bills.*`). A missed day is caught up later in the month, never twice for one period. Bills go out only
 while WhatsApp can send. An overdue reminder goes out only if the owner sets `khata.overdue.remind_after_days`.
 
+A bill keeps the closing balance of its period, but what it asks for is what the account stands at today: a bill that
+was paid since says nothing is due.
+
+An old balance goes into the books on the day it is a balance of, as on the statement. When that day is closed its
+voucher is dated today and names the day. The customers page shows the debt, the money held in advance, and the net,
+which is the figure that agrees with receivables in the books.
+
 A nightly job rebuilds every stored balance from the ledger.
 
 Rules for aging (the customer ledger, Customer AR Aging and the aging block of Financial Reports):
 
-- Payments and refunds settle the oldest debt first.
+- Payments settle the oldest debt first. A refund comes off its own order first, and only what is left of it (the
+  order was already paid) settles the oldest debt.
 - For today, aging reads today's balances. For a past "as of" day it reads the ledger as it stood on that day: the
   customers who owed then, and only the entries dated up to that day, so each total equals that customer's ledger
   closing on that day. "Past" is judged by the branch's business day, not the server's date.
@@ -1405,7 +1431,9 @@ Rules:
   settled (section 2.6).
 - Adding or taking points by hand (the customer's page) needs the approval `discounts.above_limit`: a manager's PIN
   for a cashier, nothing more for a manager.
-- Loyalty, spend and order counts follow the order's own customer, not each payer of a split bill.
+- Loyalty, spend and order counts follow who paid: on a split bill each named payer gets those of their share, and what
+  no named customer paid stays with the order's own customer. Orders split before 31 Dec 2026 are shared out by
+  `customers:share_split_orders` (`OPERATIONS.md` 8.4).
 - A customer who never ordered gets no regular discount. Online orders get none.
 - A regular discount tier or a loyalty redemption option that is switched off stays on its settings page as
   Inactive and can be switched on again. While it is off the till neither offers nor applies it. Delete archives it

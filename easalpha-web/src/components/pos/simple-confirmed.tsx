@@ -90,20 +90,20 @@ export function SimpleConfirmed({ info, onNew }: { info: ConfirmedInfo; onNew: (
       <header className="flex flex-wrap items-center gap-3 bg-pos-bar px-6 py-3 text-white">
         <Image src="/brand/logo-mark.svg" alt="EasAlpha" width={40} height={40} priority unoptimized className="h-10 w-10 rounded-xl" />
         <div>
-          <div className="text-[17px] font-bold leading-tight">{business?.name ?? "EasAlpha"}</div>
+          <div className="text-sm font-bold leading-tight">{business?.name ?? "EasAlpha"}</div>
           <div className="text-[13px] text-white/70">{[device?.name, "EasAlpha"].filter(Boolean).join(" · ")}</div>
         </div>
         {slipFailed ? <SimplePill className="ml-auto bg-rose-100 px-3.5 py-2 text-rose-800">Order slip not printed</SimplePill>
           : slipSent ? <SimplePill className="ml-auto bg-teal-100 px-3.5 py-2 text-teal-800">Order slip sent to the printer</SimplePill> : null}
       </header>
-      <main className="flex flex-1 items-center justify-center overflow-y-auto p-6">
-        <div className="flex w-full max-w-[460px] flex-col items-center gap-4 rounded-3xl border border-border bg-high p-7">
+      <main className="flex flex-1 items-center justify-center overflow-y-auto p-4">
+        <div className="flex w-full max-w-[460px] flex-col items-center gap-4 rounded-xl border border-border bg-high p-7">
           <span className="grid h-[68px] w-[68px] place-items-center rounded-full bg-success-soft text-success-ink"><Check className="h-9 w-9" strokeWidth={2.4} /></span>
           <div className="text-center">
-            <h1 id={titleId} className="text-[26px] font-bold">Order confirmed</h1>
+            <h1 id={titleId} className="text-xl font-bold">Order confirmed</h1>
             <p className="mt-1.5 text-[15px] text-fg-secondary">{info.offline ? "Saved on this till; it syncs when the connection returns." : slipFailed ? "The order is placed, but its slip did not print. Fix the printer, then press Print slip again." : slipSent ? "The order is placed and the slip is printing." : "The order is placed."}</p>
           </div>
-          <div className="w-full rounded-[18px] bg-pos-bar p-4 text-center text-white">
+          <div className="w-full rounded-xl bg-pos-bar p-4 text-center text-white">
             <div className="text-xs font-bold tracking-[0.08em] text-white/70">TOKEN NUMBER</div>
             <div className="text-[60px] font-bold leading-[1.1] tabular" data-testid="confirmed-token">{info.label ?? "—"}</div>
           </div>

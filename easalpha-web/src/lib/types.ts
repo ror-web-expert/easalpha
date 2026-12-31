@@ -271,7 +271,12 @@ export interface OrderSummary {
   settled_refunds_minor?: number;
   /** A line still sent or being made: still on the kitchen's display, even once paid (absent before 22 Dec 2026). */
   cooking?: boolean;
-  placed_at: string | null; ready_at: string | null; served_at: string | null; paid_at: string | null; closed_at: string | null; voided_at: string | null;
+  placed_at: string | null;
+  /** The kitchen timer (31 Dec 2026): when cooking began, what moved by itself, when the till was told it is late. */
+  kitchen_started_at?: string | null; kitchen_auto?: "started" | "ready" | null; kitchen_late_at?: string | null;
+  /** A full order split on several accounts: what each account still carries of it, for a refund. */
+  refund_accounts?: { customer_id: ID; name: string; khata_no?: string | number | null; amount_minor: number }[];
+  ready_at: string | null; served_at: string | null; paid_at: string | null; closed_at: string | null; voided_at: string | null;
   void_reason: string | null; notes: string | null; payment_method_summary: string | null; receipt_number: string | null;
   taken_by_membership_id: ID | null; device_id: ID | null; client_created_at: string | null; created_at: string; updated_at: string;
   /** The waiter (SPEC Order Taker) the till picked on the order, with the name (since 8 Dec 2026; absent from older servers). */
@@ -1301,7 +1306,7 @@ export interface AiStockForecastRow {
 }
 export interface AiStockForecastPayload { lookback_days: number; forecast_days: number; total_cost_minor: number; rows: AiStockForecastRow[]; summary: { items: number; critical: number; soon: number; est_cost_minor: number } }
 export interface AiInsight<P> { id: ID; kind: string; from_date: string | null; to_date: string | null; engine: string; generated_at: string; payload: P }
-export interface CustomerLedgerSummary { total_outstanding_minor: number; customers_with_due: number; credit_customers: number; total_customers: number; collected_this_month_minor: number }
+export interface CustomerLedgerSummary { total_outstanding_minor: number; customers_with_due: number; credit_customers: number; total_customers: number; collected_this_month_minor: number; total_advances_minor?: number; net_receivable_minor?: number; customers_in_advance?: number }
 
 // ---- Customers: ledger, payments, insights and account screens (SPEC "Customers, credit, loyalty and feedback") ----
 export type CustomerStatus = "active" | "pending_approval" | "deactivated";

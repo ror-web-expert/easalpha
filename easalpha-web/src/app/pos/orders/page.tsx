@@ -1,7 +1,7 @@
 "use client";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { RefreshCw } from "lucide-react";
+import { ListOrdered, RefreshCw } from "lucide-react";
 import { type LocalOrder } from "@/lib/db";
 import { fetchFullOrder, findLocalOrder, listLocalOrders, resumeOrder, serverToLocal, storeServerOrder } from "@/lib/pos-actions";
 import { isReceiptNumber, isTillSerial } from "@/lib/receipt-format";
@@ -23,7 +23,7 @@ import { formatTime } from "@/lib/dates";
 import { cn, titleCase } from "@/lib/utils";
 import { hasPrinter, paymentSlipLines, printJob, receiptLines, toastPrintFailed } from "@/lib/print";
 import { PosShell } from "@/components/pos/shell";
-import { SimpleHeader } from "@/components/pos/simple-chrome";
+import { BackArrow, TillBottomBar, TillEmpty, TillTopBar } from "@/components/pos/simple-chrome";
 import { settingBool } from "@/lib/pos-rules";
 import { ReceiptDialog } from "@/components/pos/receipt-dialog";
 import { filterOrders, OrdersList, orderName } from "@/components/pos/orders-list";
@@ -178,12 +178,12 @@ function OrdersScreen() {
   // F8 pays the selected order; Escape clears the selection on the simple screen when no popup is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "F8") { e.preventDefault(); if (sel && OPEN.includes(sel.status) && sel.paid_minor < sel.total_minor && !quickPay) setQuickPay(sel); }
+      if (e.key === "F8" || (simple && e.key === "F10")) { e.preventDefault(); if (sel && OPEN.includes(sel.status) && sel.paid_minor < sel.total_minor && !quickPay) setQuickPay(sel); }
       if (e.key === "F1") { e.preventDefault(); router.push("/pos"); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sel, quickPay, router]);
+  }, [sel, quickPay, router, simple]);
 
   const dialogs = (
     <>
@@ -193,39 +193,46 @@ function OrdersScreen() {
     </>
   );
   const detail = (o: LocalOrder, onBack?: () => void) => (
-    <OrderDetail order={o} actions={actions} onBack={onBack} onAddItems={(x) => void openInSell(x)} onTakePayment={(x) => takePayment(x)} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} />
+    <OrderDetail order={o} actions={actions} onBack={onBack} onAddItems={(x) => void openInSell(x)} onTakePayment={(x) => takePayment(x)} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} dense={simple} />
   );
-  const filterBtn = "min-h-11 rounded-[10px] border border-border-strong bg-high px-2.5 text-[13px] font-semibold text-fg";
+  const filterBtn = "h-[var(--t-btn)] min-w-0 rounded-lg border border-border-strong bg-high px-2 text-xs font-semibold text-fg";
 
   if (simple) {
     return (
-      <div className="flex h-dvh flex-col bg-page text-fg">
-        <SimpleHeader back="/pos/home" backLabel="Home" title="Orders" subtitle={`${day === today ? "Today" : day} · ${openCount} open order${openCount === 1 ? "" : "s"}`}
-          right={<button type="button" onClick={() => router.push("/pos")} className="flex min-h-11 items-center rounded-xl bg-cta px-4.5 text-sm font-bold text-white hover:brightness-110">New order <span className="ml-1.5 text-xs opacity-80">F1</span></button>} />
-        <div className="flex min-h-0 flex-1 flex-wrap items-start gap-4 overflow-y-auto p-4 lg:flex-nowrap lg:items-stretch lg:overflow-hidden">
-          <OrdersList ref={searchRef} rows={byState} selectedId={sel?.id} onSelect={setSel} onQuickPay={takePayment} onRefresh={() => void refresh()} refreshing={refreshing} offline={status === "offline"}
+      <div className="flex h-dvh flex-col bg-page text-[13px] text-fg">
+        <TillTopBar />
+        <div className="flex min-h-0 flex-1 items-stretch">
+          <aside className="flex w-[260px] shrink-0 flex-col gap-2 border-r border-border bg-high px-2.5 pb-1.5 pt-3 xl:w-[300px]">
+            <div className="flex shrink-0 items-center gap-1.5">
+              <BackArrow label="Home" onClick={() => router.push("/pos/home")} />
+              <div className="min-w-0 flex-1 leading-tight"><h1 className="truncate text-[15px] font-bold">Orders</h1><div className="truncate text-[11px] text-fg-secondary">{day === today ? "Today" : day} · {openCount} open</div></div>
+              <button type="button" onClick={() => router.push("/pos")} className="h-[var(--t-btn)] shrink-0 rounded-lg bg-cta px-2.5 text-[11px] font-semibold text-white hover:brightness-110">New order F1</button>
+            </div>
+          <OrdersList dense ref={searchRef} rows={byState} selectedId={sel?.id} onSelect={setSel} onQuickPay={takePayment} onRefresh={() => void refresh()} refreshing={refreshing} offline={status === "offline"}
             day={today} thresholds={thresholds} now={now} currency={currency} type={typeF} onType={setTypeF} q={q} onQ={setQ} onEnter={(first) => { if (first) setSel(first); }}
-            emptyText={EMPTY_VIEW[tab]} className="w-full max-w-[380px] flex-[1_1_320px] lg:min-h-0"
+            emptyText={EMPTY_VIEW[tab]} className="flex-1"
             extraFilters={
-              <div className="flex flex-wrap gap-1.5">
-                <input type="date" value={day} max={today} onChange={(e) => { setDay(e.target.value || today); setSel(null); }} aria-label="Day" className={cn(filterBtn, "flex-[1_1_120px]")} />
-                <select value={tab} onChange={(e) => { setTab(e.target.value as OrderView); setSel(null); }} aria-label="Order state" className={cn(filterBtn, "flex-[1_1_90px]")}>
+              <div className="grid grid-cols-2 gap-[5px]">
+                <input type="date" value={day} max={today} onChange={(e) => { setDay(e.target.value || today); setSel(null); }} aria-label="Day" className={filterBtn} />
+                <select value={tab} onChange={(e) => { setTab(e.target.value as OrderView); setSel(null); }} aria-label="Order state" className={filterBtn}>
                   <option value="open">Open</option><option value="preparing">Preparing</option><option value="unpaid">Unpaid</option><option value="paid">Paid</option><option value="all">All</option>
                 </select>
-                <select value={cashierF} onChange={(e) => setCashierF(e.target.value)} aria-label="Cashier" className={cn(filterBtn, "flex-[1_1_90px]")}>
+                <select value={cashierF} onChange={(e) => setCashierF(e.target.value)} aria-label="Cashier" className={filterBtn}>
                   <option value="all">All cashiers</option>
                   {cashiers.map((c) => <option key={c} value={c}>{c}</option>)}
                 </select>
-                <select value={waiter ?? ""} onChange={(e) => setWaiter(e.target.value || null)} aria-label="Waiter" className={cn(filterBtn, "flex-[1_1_90px]")}>
+                <select value={waiter ?? ""} onChange={(e) => setWaiter(e.target.value || null)} aria-label="Waiter" className={filterBtn}>
                   <option value="">All waiters</option>
                   {waiters.map((w) => <option key={w.id} value={w.id}>{w.name} · {w.count}</option>)}
                 </select>
               </div>
             } />
-          <main className="scrollbar-visible flex min-w-0 flex-[999_1_560px] flex-col gap-4 rounded-[20px] border border-border bg-high p-4 lg:min-h-0 lg:overflow-y-auto">
-            {!sel ? <div className="py-24 text-center text-fg-muted">Pick an order on the left.</div> : detail(sel)}
+          </aside>
+          <main className="scrollbar-visible flex min-w-0 flex-1 flex-col overflow-y-auto px-3.5 py-3">
+            {!sel ? <TillEmpty icon={ListOrdered} title={rows.length ? "Pick an order on the left" : "No orders yet"} hint="Its items, payment and history open here." /> : detail(sel)}
           </main>
         </div>
+        <TillBottomBar keys={[["F1", "New order"], ["F8", "Pay the order"], ["Enter", "First match"]]} right={<span className="hidden md:inline">{openCount} open · {formatMoney(feed.unpaidMinor, currency)} unpaid</span>} />
         {dialogs}
       </div>
     );

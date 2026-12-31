@@ -30,7 +30,7 @@ export interface ReceiveResult {
  * record is queued and the saved balance takes the amount off at once. `paymentId` is fixed for one press of Receive:
  * the server answers a repeat with the payment it already has, so a retry never takes the money twice.
  */
-export async function receiveCustomerPayment(customer: AccountCustomer, input: ReceiveInput, approver_pin?: string, paymentId: string = uuid()): Promise<ReceiveResult> {
+export async function receiveCustomerPayment(customer: AccountCustomer, input: ReceiveInput, approver_pin?: string, paymentId: string = uuid(), sameReference = false): Promise<ReceiveResult> {
   const membershipId = useDeviceStore.getState().session?.membership?.id ?? null;
   const cached = useCustomerStore.getState().byId.get(customer.id);
   const before = cached?.balance_minor ?? customer.balance_minor ?? null;
@@ -38,7 +38,7 @@ export async function receiveCustomerPayment(customer: AccountCustomer, input: R
   const sent = { ...input, reference };
   if (isOnline()) {
     try {
-      const res = await api<{ payment: CustomerPayment; customer: Customer }>(`/customers/${customer.id}/payments`, { method: "POST", auth: "pos", body: { payment_id: paymentId, amount_minor: input.amount_minor, method_code: input.method_code, reference, approver_pin } });
+      const res = await api<{ payment: CustomerPayment; customer: Customer }>(`/customers/${customer.id}/payments`, { method: "POST", auth: "pos", body: { payment_id: paymentId, amount_minor: input.amount_minor, method_code: input.method_code, reference, approver_pin, ...(sameReference ? { same_reference: true } : {}) } });
       // The server's copy of the customer carries the new balance: the saved list and the recent list take it.
       await useCustomerStore.getState().apply([res.customer]);
       rememberRecentCustomer(res.customer);

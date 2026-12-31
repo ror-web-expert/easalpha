@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 import type { LocalOrder } from "@/lib/db";
 import type { Cart } from "@/store/cart";
 import type { OrderType, Receipt } from "@/lib/types";
-import { ApiError, errorMessage } from "@/lib/api";
+import { api, ApiError, errorMessage } from "@/lib/api";
 import { buildLocalReceipt, completeOrder, fetchReceipt, localToCart, refundOrder, reopenOrder, saveOrder, voidOrder } from "@/lib/pos-actions";
 import { repriceLines, lineExtras } from "@/lib/pricing";
 import { OPEN_STATUSES } from "@/lib/order-views";
@@ -40,7 +40,8 @@ const firstSentAt = (o: LocalOrder) => activeLines(o).map((l) => l.sent_at).filt
 export const isAddon = (o: LocalOrder, l: LocalOrder["lines"][number]) => { const f = firstSentAt(o); return !!(f && l.sent_at && new Date(l.sent_at).getTime() - new Date(f).getTime() > 60_000); };
 
 /** The people whose accounts a bill was split on, each with what went on their account. */
-function khataPayers(o: LocalOrder | null): { id: string; name: string; amount_minor: number }[] {
+type Payer = { id: string; name: string; amount_minor: number };
+function khataPayers(o: LocalOrder | null): Payer[] {
   if (!o) return [];
   const khata = new Set((useCatalogStore.getState().paymentMethods ?? []).filter((m) => m.kind === "khata").map((m) => m.code).concat("khata"));
   const out = new Map<string, { id: string; name: string; amount_minor: number }>();
@@ -80,6 +81,7 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
   const stations = useCatalogStore((s) => s.catalog?.stations);
   const currency = useCatalogStore((s) => s.catalog?.business.currency);
   const allMethods = useCatalogStore((s) => s.paymentMethods);
+  const [accounts, setAccounts] = useState<{ order: string; list: Payer[] } | null>(null);
   const methods = useMemo(() => allMethods.filter((m) => !m.internal), [allMethods]);
   const { run, dialog: pinDialog } = useApproval();
   const [busy, setBusy] = useState<OrderAction | null>(null);
@@ -210,6 +212,12 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
   const openRefund = useCallback((o: LocalOrder) => {
     const offer = refundFor(o);
     if (!offer) return;
+    // What each account still carries comes from the server (finding 11 of the audit of 30 Dec 2026: the form offered the
+    // first shares again after one had gone back); until it answers, the shares the till knows are shown.
+    setAccounts(null);
+    void api<{ refund_accounts?: { customer_id: string; name: string; amount_minor: number }[] }>(`/orders/${o.id}`, { auth: "pos" }).then((full) => {
+      if (full.refund_accounts) setAccounts({ order: o.id, list: full.refund_accounts.map((a) => ({ id: a.customer_id, name: a.name, amount_minor: a.amount_minor })) });
+    }).catch(() => {});
     setRefund({ o, id: uuid(), amount: offer.amount_minor, method: defaultRefundMethod(o.payment_method_summary, methods, o.payments), reason: "" });
   }, [refundFor, methods]);
   const doRefund = useCallback(async () => {
@@ -229,12 +237,13 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
   }, [refund, guard, run, methods, currency, opts, refundFor]);
 
   const refundable = refund ? refundFor(refund.o) : null;
-  const payers = khataPayers(refund?.o ?? null);
+  const payers = refund && accounts?.order === refund.o.id ? accounts.list : khataPayers(refund?.o ?? null);
+  const payerLeft = payers.find((p) => p.id === refund?.customer_id)?.amount_minor;
   const dialogs: ReactNode = (
     <>
       <ReasonDialog open={!!voiding} onClose={() => setVoiding(null)} onConfirm={(reason) => void doVoid(reason)} title={`Cancel ${voiding ? orderName(voiding) : ""}`} description="Reason is required. A manager PIN is asked for if your role cannot cancel orders." confirmLabel="Cancel order" loading={busy === "cancel"} presets={VOID_REASONS} />
       <Dialog open={!!refund} onClose={() => setRefund(null)} title={`Refund ${refund ? orderName(refund.o) : ""}`} description={refundable?.excess ? "What was paid above the new total goes back first; then Complete closes the order. A manager PIN is asked for if your role cannot refund." : "A manager PIN is asked for if your role cannot refund. Logged with both names."} size="sm"
-        footer={<><Button variant="secondary" onClick={() => setRefund(null)}>Cancel</Button><Button variant="destructive" loading={busy === "refund"} disabled={!refund?.reason.trim() || !refund?.amount} onClick={() => void doRefund()}>Refund {formatMoney(refund?.amount, currency)}</Button></>}>
+        footer={<><Button variant="secondary" onClick={() => setRefund(null)}>Cancel</Button><Button variant="destructive" loading={busy === "refund"} disabled={!refund?.reason.trim() || !refund?.amount || (payerLeft !== undefined && methods.find((m) => m.code === refund.method)?.kind === "khata" && refund.amount > payerLeft)} onClick={() => void doRefund()}>Refund {formatMoney(refund?.amount, currency)}</Button></>}>
         {refund ? <div className="space-y-3">
           <Field label="Amount"><MoneyInput value={refund.amount} onChange={(v) => setRefund({ ...refund, amount: Math.min(v, refundable?.amount_minor ?? v) })} className="h-12 text-lg" /></Field>
           <Field label="Method">
@@ -242,9 +251,9 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
           </Field>
           {methods.find((m) => m.code === refund.method)?.kind === "khata" && payers.length > 1 ? (
             <Field label="Whose account">
-              <Select value={refund.customer_id ?? ""} onChange={(e) => setRefund({ ...refund, customer_id: e.target.value || undefined })} className="h-12">
+              <Select value={refund.customer_id ?? ""} onChange={(e) => { const left = payers.find((p) => p.id === e.target.value)?.amount_minor; setRefund({ ...refund, customer_id: e.target.value || undefined, amount: left === undefined ? refund.amount : Math.min(refund.amount, left) }); }} className="h-12">
                 <option value="">Choose the account</option>
-                {payers.map((p) => <option key={p.id} value={p.id}>{p.name} · {formatMoney(p.amount_minor, currency)} on account</option>)}
+                {payers.map((p) => <option key={p.id} value={p.id}>{p.name} · {formatMoney(p.amount_minor, currency)} left on account</option>)}
               </Select>
             </Field>
           ) : null}

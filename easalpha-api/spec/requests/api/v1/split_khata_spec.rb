@@ -53,8 +53,8 @@ RSpec.describe "Split bill on several accounts", type: :request do
     expect(json[:payments].map { |p| p[:customer_id] }).to eq([ ali.id, bilal.id, hamza.id, usman.id ])
     expect(balances).to eq([ 0, share, share, share ])
     within(biz) do
-      expect(ali.reload).to have_attributes(orders_count: 1, net_spent_minor: share * 5) # the order is the host's
-      expect(bilal.reload.orders_count).to eq(0)
+      expect(ali.reload).to have_attributes(orders_count: 1, net_spent_minor: share * 2) # what the host paid; each sharer has their own part (audit of 30 Dec 2026, finding 09)
+      expect(bilal.reload).to have_attributes(orders_count: 1, net_spent_minor: share)
     end
 
     entries = ledger(bilal)

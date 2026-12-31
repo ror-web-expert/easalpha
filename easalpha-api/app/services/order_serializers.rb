@@ -35,7 +35,9 @@ module OrderSerializers
                 .where("COALESCE(orders.scheduled_for, orders.placed_at) <= ?", 1.hour.ago)
                 .where("EXISTS (SELECT 1 FROM kitchen_tickets kt WHERE kt.order_id = orders.id)")
                 .order(placed_at: :desc).limit(KITCHEN_SAMPLE)
-                .pluck(:ready_at, Arel.sql("EXISTS (SELECT 1 FROM kitchen_tickets kt WHERE kt.order_id = orders.id AND kt.station_id IS NOT NULL)"))
+                # An order the kitchen timer made ready was bumped by nobody: counted, it would keep a screen no longer
+                # used "in use" for ever (Kitchen::Timer, 31 Dec 2026).
+                .pluck(Arel.sql("CASE WHEN orders.kitchen_auto = 'ready' THEN NULL ELSE orders.ready_at END"), Arel.sql("EXISTS (SELECT 1 FROM kitchen_tickets kt WHERE kt.order_id = orders.id AND kt.station_id IS NOT NULL)"))
     return { today: today, in_use: mostly_bumped?(rows), every_line: true } unless stations
     all_screen = mostly_bumped?(rows.reject { |r| r[1] }, least: KITCHEN_ALL_SCREEN_LEAST)
     { today: today, in_use: all_screen || mostly_bumped?(rows.select { |r| r[1] }), every_line: all_screen }
@@ -75,7 +77,7 @@ module OrderSerializers
       # Still on the kitchen's display: a line sent or being made. A walk-in paid at once is "paid" but still cooking
       # (Order.in_kitchen); the till's Preparing count reads this (simple till, 22 Dec 2026). See cooking?.
       cooking: cooking?(o),
-      placed_at: o.placed_at, ready_at: o.ready_at, served_at: o.served_at, paid_at: o.paid_at, closed_at: o.closed_at, voided_at: o.voided_at,
+      placed_at: o.placed_at, kitchen_started_at: o.kitchen_started_at, kitchen_auto: o.kitchen_auto, kitchen_late_at: o.kitchen_late_at, ready_at: o.ready_at, served_at: o.served_at, paid_at: o.paid_at, closed_at: o.closed_at, voided_at: o.voided_at,
       void_reason: o.void_reason, notes: o.notes, payment_method_summary: o.payment_method_summary, receipt_number: o.receipt_number, taken_by_membership_id: o.taken_by_membership_id, device_id: o.device_id,
       # The waiter (Order Taker) the till picked, with the name: the Orders screen groups and searches by it offline.
       waiter_membership_id: o.waiter_membership_id, waiter_name: o.waiter_name, cashier_name: o.cashier_name,
@@ -103,8 +105,21 @@ module OrderSerializers
       # Where a delivery goes, for the till that opens it: the saved address, or what a storefront guest typed. Only in
       # the full order, so the order stream's summaries carry no guest's phone or address.
       address_text: o.address&.to_s.presence || o.delivery_address, guest_phone: o.guest_phone,
+      refund_accounts: refund_accounts(o),
       story: Orders::Story.for(o)
     )
+  end
+
+  # An order on several accounts: what each still carries of it, which is the most a refund can put back there (khata
+  # audit of 30 Dec 2026, finding 11: the forms offered the first shares again after one had gone back).
+  def refund_accounts(o)
+    charged, returned = Payments::Refunder.khata_sums(o)
+    return nil if charged.size < 2
+    people = Customer.where(id: charged.keys).index_by(&:id)
+    charged.filter_map do |id, minor|
+      left = minor - returned[id]
+      { customer_id: id, name: people[id]&.name, khata_no: people[id]&.khata_no, amount_minor: left } if left.positive?
+    end
   end
 
   def item(i)

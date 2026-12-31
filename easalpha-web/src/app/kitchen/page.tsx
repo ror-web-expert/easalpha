@@ -11,6 +11,7 @@ import { bumpItemRequest, bumpRequest, dealParts, doneAtStation, doneHere, kitch
 import { formatQty } from "@/lib/money";
 import { cn, titleCase } from "@/lib/utils";
 import { kdsAlerts, kdsTone } from "@/lib/pos-rules";
+import { KITCHEN_SOUNDS, kitchenTimer, remindersDue, waitingSince, waitingTone } from "@/lib/kitchen-timer";
 import { KitchenGate, useBeep, useKitchenToken } from "@/components/kitchen/auth";
 import { useCatalogStore } from "@/store/catalog";
 import { useDeviceStore } from "@/store/device";
@@ -65,11 +66,14 @@ const COLUMNS: { stage: KitchenStage; title: string; empty: string; head: string
 const startedAt = (o: KitchenOrder, now: number) => (o.placed_at ? new Date(o.placed_at).getTime() : now - o.elapsed_seconds * 1000);
 
 /** Timer tone: red once the store timeout passes, amber from half of it, neutral when no timeout is set. */
-function Timer({ start, elapsed, timeout }: { start: string | null; elapsed: number; timeout: number | null }) {
+/** waiting: the card is in Placed, and its reminder minutes colour it too (amber, then red). */
+function Timer({ start, elapsed, timeout, waiting }: { start: string | null; elapsed: number; timeout: number | null; waiting?: { since: number; remind: number } }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const base = start ? (now - new Date(start).getTime()) / 1000 : elapsed;
-  const tone = kdsTone(base / 60, timeout);
+  const late = waiting ? waitingTone((now - waiting.since) / 60_000, waiting.remind) : "normal";
+  const byStore = kdsTone(base / 60, timeout);
+  const tone = late === "red" || byStore === "red" ? "red" : late === "normal" ? byStore : late;
   return <span className={cn("shrink-0 whitespace-nowrap rounded-md px-2 py-0.5 font-mono text-lg font-bold tabular", tone === "red" ? "bg-danger text-danger-fg" : tone === "warning" ? "bg-warning text-warning-fg" : "bg-muted")}>{kitchenClock(base)}</span>;
 }
 
@@ -86,7 +90,8 @@ function Board() {
   const [deviceSound, setDeviceSound] = useLocalState<boolean>("easalpha.kds.sound", true);
   const soundOn = alerts.newOrderSound && deviceSound;
   const [live, setLive] = useState(false);
-  const beep = useBeep();
+  const timer = kitchenTimer(settings);
+  const beep = useBeep(timer.volume);
   const seen = useRef<Set<string> | null>(null);
   const turnedRed = useRef<Set<string>>(new Set());
   const redPrimed = useRef(false);
@@ -104,7 +109,7 @@ function Board() {
     const list = orders.data?.data ?? [];
     if (!seen.current) { seen.current = new Set(list.map((o) => o.id)); return; }
     const fresh = list.filter((o) => !seen.current!.has(o.id));
-    if (fresh.length && soundOn) beep([880, 1100, 1320]);
+    if (fresh.length && soundOn) beep(KITCHEN_SOUNDS.newOrder);
     list.forEach((o) => seen.current!.add(o.id));
   }, [orders.data, soundOn, beep]);
 
@@ -134,8 +139,34 @@ function Board() {
     const ids = new Set(board.ready.map((o) => o.id));
     const before = readySeen.current;
     readySeen.current = { station, ids };
-    if (before?.station === station && soundOn && [...ids].some((id) => !before.ids.has(id))) beep([660, 990]);
+    const fresh = before?.station === station ? board.ready.filter((o) => !before.ids.has(o.id) && o.kitchen_auto !== "ready") : [];
+    if (fresh.length && soundOn) beep(KITCHEN_SOUNDS.ready);
   }, [orders.data, board, station, soundOn, beep]);
+  // The kitchen timer (31 Dec 2026): a reminder each time a waiting order passes the reminder time again, and a sound of
+  // its own when the server moves one by itself. What is already due when the page opens is not news.
+  const reminded = useRef<Map<string, number> | null>(null);
+  useEffect(() => {
+    if (!orders.data) return;
+    const check = () => {
+      const first = reminded.current === null;
+      const before = reminded.current ?? new Map<string, number>();
+      const now = new Map(board.placed.map((o) => [o.id, remindersDue((Date.now() - waitingSince(o)) / 60_000, timer)]));
+      reminded.current = now;
+      if (!first && deviceSound && timer.reminderSound && [...now].some(([id, n]) => n > (before.get(id) ?? 0))) beep(KITCHEN_SOUNDS.reminder);
+    };
+    check();
+    const t = setInterval(check, 5_000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the timer is rebuilt each render; its numbers are the news
+  }, [orders.data, board, deviceSound, beep, timer.remindMinutes, timer.prepareMinutes, timer.reminderSound]);
+  const moved = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    if (!orders.data) return;
+    const now = new Set((orders.data.data ?? []).filter((o) => o.kitchen_auto).map((o) => `${o.id}:${o.kitchen_auto}`));
+    const before = moved.current;
+    moved.current = now;
+    if (before && deviceSound && timer.autoMoveSound && [...now].some((k) => !before.has(k))) beep(KITCHEN_SOUNDS.autoMove);
+  }, [orders.data, deviceSound, timer.autoMoveSound, beep]);
   // SPEC: a one-shot sound the first time a card turns red. Cards already red when the page opens do not sound.
   useEffect(() => {
     const timeout = alerts.timeoutMinutes;
@@ -195,8 +226,9 @@ function Board() {
           <article key={o.id} className={cn("flex shrink-0 flex-col rounded-xl border-2 bg-card text-fg shadow-sm", col.card)}>
             <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
               <div className="flex flex-wrap items-center gap-2"><span className="text-2xl font-bold">{o.label}</span><Badge variant={orderTypeVariant(o.order_type)}>{titleCase(o.order_type)}</Badge>{o.table_code ? <Badge>Table {o.table_code}</Badge> : null}{o.waiter_name ? <Badge variant="outline" title="Waiter">{o.waiter_name}</Badge> : null}</div>
-              {col.stage === "ready" ? <span className="shrink-0 text-sm font-semibold text-success-ink">Ready {o.ready_at ? formatTime(o.ready_at) : ""}</span> : <Timer start={o.placed_at} elapsed={o.elapsed_seconds} timeout={alerts.timeoutMinutes} />}
+              {col.stage === "ready" ? <span className="shrink-0 text-sm font-semibold text-success-ink">Ready {o.ready_at ? formatTime(o.ready_at) : ""}</span> : <Timer start={o.placed_at} elapsed={o.elapsed_seconds} timeout={alerts.timeoutMinutes} waiting={col.stage === "placed" ? { since: waitingSince(o), remind: timer.remindMinutes } : undefined} />}
             </header>
+            {o.kitchen_auto && col.stage !== "placed" ? <p className="border-b bg-warning-soft px-3 py-1.5 text-sm font-semibold text-warning-ink">Moved automatically: {o.kitchen_auto === "ready" && col.stage === "ready" ? "not marked ready in time" : "nobody pressed Start"}</p> : null}
             <ul className="flex-1 divide-y px-3">
               {o.items.map((i) => {
                 // A deal's parts (L3): this station's on its screen, every one with its station on All stations.

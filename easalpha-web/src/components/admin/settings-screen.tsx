@@ -45,6 +45,8 @@ const SELECT_OPTIONS: [suffix: string, options: ControlSpec["options"]][] = [
   [".terminator", [{ value: "enter", label: "Enter (most scanners)" }, { value: "tab", label: "Tab" }, { value: "none", label: "Nothing (timing only)" }]],
   [".unknown_code", [{ value: "ask", label: "Offer to attach it to a product" }, { value: "ignore", label: "Only show Not found" }]],
   [".scale_value", [{ value: "weight", label: "Weight" }, { value: "price", label: "Price" }]],
+  [".simple_mode.size", [{ value: "auto", label: "Auto: larger on a touch screen" }, { value: "compact", label: "Compact: more on the screen" }, { value: "touch", label: "Touch: large buttons" }]],
+  [".simple_mode.start", [{ value: "home", label: "Home" }, { value: "menu", label: "Menu" }]],
   [".tile_size", [{ value: "small", label: "Small: more items on the screen" }, { value: "large", label: "Large: a big picture of each item" }]],
 ];
 /** The default payment method before the business's own list loads: the methods every business starts with. The

@@ -175,7 +175,7 @@ RSpec.describe "Customer AR Aging", type: :request do
   end
 
   describe "real credits" do
-    it "still settle the oldest debt first: a payment, and a sale refunded to the account" do
+    it "settle the oldest debt first, except a sale refunded to the account, which takes itself off" do
       bilal = customer!
       adjust!(bilal, 100_000, today - 100)
       adjust!(bilal, 50_000, today - 40)
@@ -188,7 +188,7 @@ RSpec.describe "Customer AR Aging", type: :request do
       expect(response).to have_http_status(:created), response.body
       api_post "/api/v1/orders/#{order[:id]}/refunds", { amount_minor: order[:total_minor], method_code: "khata", reason: "Cold chai" }, headers: headers
       expect(response).to have_http_status(:created), response.body
-      expect(ledger(bilal)[:aging]).to eq(buckets(current: 9_280, d31: 20_720)) # the refund is a credit like any other
+      expect(ledger(bilal)[:aging]).to eq(buckets(d31: 30_000)) # the returned sale is gone; the old debt keeps its age (audit of 30 Dec 2026, finding 10)
     end
   end
 end

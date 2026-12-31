@@ -214,10 +214,8 @@ module Payments
     end
 
     def update_customer_stats!
-      return if @order.customer_id.blank?
       # updated_at too, so /sync/changes carries the new last order to the tills (their offline regular discount needs it).
-      now = Time.current
-      Customer.where(id: @order.customer_id).update_all([ "orders_count = orders_count + 1, net_spent_minor = net_spent_minor + ?, last_order_at = ?, updated_at = ?", @order.total_minor, now, now ])
+      Orders::PayerShares.count!(@order)
     end
   end
 end

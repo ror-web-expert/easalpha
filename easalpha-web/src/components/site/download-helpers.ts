@@ -20,12 +20,39 @@ export function detectOs(userAgent: string, platform?: string | null): Os {
 export function installers(version: string): Installer[] {
   const v = version.trim() || "0.0.0";
   return [
-    { os: "windows", id: "win", title: "Windows 10 or 11 (64-bit)", file: `EasAlpha POS Setup ${v}.exe`, note: "Installer. Choose the folder, then open EasAlpha POS from the Start menu." },
+    // One installer for both kinds of Windows (desktop 0.7.0): it holds the 32-bit and the 64-bit app and installs the one
+    // the computer needs. Up to 0.6.2 the same file name was 64-bit only.
+    { os: "windows", id: "win", title: bothWindows(v) ? "Windows 10 or 11 (32-bit and 64-bit)" : "Windows 10 or 11 (64-bit)", file: `EasAlpha POS Setup ${v}.exe`, note: "Installer. Choose the folder, then open EasAlpha POS from the Start menu." },
     { os: "linux", id: "appimage", title: "Linux (AppImage, any distribution)", file: `EasAlpha POS-${v}.AppImage`, note: "Make it executable and run it. Updates itself." },
     { os: "linux", id: "deb", title: "Ubuntu and Debian (.deb)", file: `easalpha-desktop_${v}_amd64.deb`, note: "Install with the software centre or sudo apt install ./file.deb." },
     { os: "mac", id: "mac-intel", title: "macOS, Intel", file: `EasAlpha POS-${v}.dmg`, note: "Open the disk image and drag EasAlpha POS to Applications.", arch: "x64" },
     { os: "mac", id: "mac-arm", title: "macOS, Apple Silicon (M1 and later)", file: `EasAlpha POS-${v}-arm64.dmg`, note: "Open the disk image and drag EasAlpha POS to Applications.", arch: "arm64" },
   ];
+}
+
+/** Whether the Windows installer of this version holds the 32-bit app too: from desktop 0.7.0. The page can be live before
+ *  that version is released, and must not offer a 32-bit PC a file that will not run on it. */
+export function bothWindows(version: string): boolean {
+  const [major = 0, minor = 0] = version.split(".").map(Number);
+  return major > 0 || minor >= 7;
+}
+
+/** The guide as it is true for the version on offer. */
+export function guideFor<G extends { os: Os; needs: string; fits?: string }>(guide: G, version: string): G {
+  return guide.os === "windows" && !bothWindows(version) ? { ...guide, needs: "Windows 10 or 11, 64-bit", fits: undefined } : guide;
+}
+
+/** A Mac's chip, when the browser can say (Chrome and Edge, through userAgentData; Safari cannot): the file for that
+ *  chip is offered first. Null: unknown, so the page keeps both in its usual order. */
+export function macChip(architecture: string | null | undefined): "arm64" | "x64" | null {
+  const a = (architecture ?? "").toLowerCase();
+  return a === "arm" || a === "arm64" ? "arm64" : a === "x86" || a === "x64" ? "x64" : null;
+}
+
+/** The installers with the one for this chip first; unchanged when the chip is unknown or no file is for it. */
+export function chipFirst(list: Installer[], chip: "arm64" | "x64" | null): Installer[] {
+  if (!chip || !list.some((i) => i.arch === chip)) return list;
+  return [...list.filter((i) => i.arch === chip), ...list.filter((i) => i.arch !== chip)];
 }
 
 export function installerUrl(baseUrl: string, file: string): string {
@@ -75,37 +102,42 @@ export function applyManifest(list: Installer[], manifest: { version: string; fi
 
 /** One card per kind of computer on the Download page: one line of what it needs, three install steps, and the fixes
  *  for what usually goes wrong, folded away until needed. */
-export interface PlatformGuide { os: Os; key: string; title: string; needs: string; installerIds: string[]; install: string[]; issues: { title: string; fix: string }[] }
+export interface PlatformGuide { os: Os; key: string; title: string; needs: string; /** one line under the download button: which computers the file fits */ fits?: string; installerIds: string[]; install: string[]; issues: { title: string; fix: string }[] }
 
 export const PLATFORM_GUIDES: PlatformGuide[] = [
   {
-    os: "windows", key: "windows", title: "Windows", needs: "Windows 10 or 11, 64-bit", installerIds: ["win"],
+    os: "windows", key: "windows", title: "Windows", needs: "Windows 10 or Windows 11", installerIds: ["win"],
+    fits: "One installer for every Windows PC: it works on 32-bit and 64-bit Windows 10 and on Windows 11, and installs the right one by itself.",
     install: ["Download and open the installer.", "If Windows says \"protected your PC\": More info, then Run anyway.", "Open EasAlpha POS from the Start menu and sign in once as a manager."],
     issues: [
       { title: "SmartScreen hides Run anyway", fix: "Right-click the file, Properties, tick Unblock, run it again." },
-      { title: "Printer does not print", fix: "EasAlpha menu, Printers (Ctrl+Shift+P): pick the USB printer, or enter a network printer's IP with port 9100, then print the test page." },
+      { title: "Printer does not print", fix: "Install the printer in Windows first (a USB printer too). Then EasAlpha menu, Printers (Ctrl+Shift+P): pick it under Printer installed on this computer, or enter a network printer's IP with port 9100, and print the test page." },
+      { title: "The EasAlpha menu is not on screen", fix: "Press Alt: the menu row is hidden to leave the till more room. Ctrl+Shift+P opens Printers directly." },
+      { title: "Windows 7 or 8", fix: "Not supported by this installer. Use the till in the Chrome or Edge browser on that PC, or contact support." },
       { title: "Tablets cannot print through this PC", fix: "Allow EasAlpha POS in Windows Firewall for private networks (port 9977) and keep the tablet on the same Wi-Fi." },
-      { title: "Updates", fix: "Downloaded in the background and installed when you close the app." },
+      { title: "Updates", fix: "Downloaded in the background. The app asks once when the new version is ready and again when a shift is closed (Update now?); it also installs when you close the app." },
     ],
   },
   {
     os: "mac", key: "mac", title: "macOS", needs: "macOS 12 or later; pick Intel or Apple Silicon (Apple menu, About This Mac)", installerIds: ["mac-intel", "mac-arm"],
+    fits: "Two files: Apple Silicon for a Mac with an M1 chip or later, Intel for an older Mac. Apple menu, About This Mac says which.",
     install: ["Download the disk image for your chip and open it.", "Drag EasAlpha POS into Applications.", "First open: right-click the app, Open, then Open again (the build is not notarised yet). Sign in once as a manager."],
     issues: [
       { title: "\"Cannot be opened because the developer cannot be verified\"", fix: "System Settings, Privacy & Security, scroll down, Open Anyway." },
       { title: "\"EasAlpha POS is damaged\"", fix: "In Terminal: xattr -dr com.apple.quarantine \"/Applications/EasAlpha POS.app\", then open it again." },
       { title: "Printer not listed", fix: "Add it in System Settings, Printers & Scanners first, or use a network printer by IP on port 9100." },
-      { title: "Updates", fix: "The app tells you when a new version is out; download it here and drag it over the old one." },
+      { title: "Updates", fix: "A Mac does not update the app by itself. The app says \"A new version is ready\" when it starts and when a shift is closed; download it here and drag it over the old one in Applications." },
     ],
   },
   {
     os: "linux", key: "linux", title: "Linux", needs: "Ubuntu 20.04+, Debian 11+ or any 64-bit distribution; .deb for Ubuntu and Debian, AppImage for the rest", installerIds: ["appimage", "deb"],
+    fits: "64-bit Intel or AMD computers. The AppImage updates itself; the .deb is installed again by hand for each new version.",
     install: ["Ubuntu or Debian: open the .deb (or sudo apt install ./easalpha-desktop_VERSION_amd64.deb).", "Other distributions: make the AppImage executable (chmod +x) and run it.", "Open EasAlpha POS and sign in once as a manager."],
     issues: [
       { title: "apt: \"trying to overwrite ... also in package servio-desktop\"", fix: "sudo apt remove -y servio-desktop, then install the new .deb." },
       { title: "AppImage does nothing", fix: "chmod +x the file; on Ubuntu 22.04 and later also sudo apt install libfuse2." },
-      { title: "USB printer not found", fix: "sudo usermod -aG lp $USER, log out and in, reconnect the printer." },
-      { title: "Updates", fix: "The AppImage updates itself; for the .deb, install the new file over the old one." },
+      { title: "Printer not listed", fix: "Add it in Settings, Printers first (a USB printer too), then pick it in EasAlpha menu, Printers. If printing is refused: sudo usermod -aG lp $USER, log out and in." },
+      { title: "Updates", fix: "The AppImage updates itself and asks Update now? when a shift is closed. With the .deb the app says \"A new version is ready\"; download the new .deb here and install it over the old one." },
     ],
   },
 ];

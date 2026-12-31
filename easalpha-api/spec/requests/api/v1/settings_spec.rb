@@ -7,10 +7,11 @@ RSpec.describe "Settings store", type: :request do
   let(:headers) { auth_headers(owner) }
   let(:cashier) { within(owner.business) { Membership.create!(user: create(:user), role: Role.find_by!(system_key: "cashier"), status: "active") } }
 
-  it "reads the five groups with defaults and a version of zero" do
+  it "reads the five groups with defaults and the version of a new business" do
     get "/api/v1/settings", headers: headers
     expect(response).to have_http_status(:ok)
-    expect(json[:version]).to eq(0)
+    # Signing up writes one setting, the simple till, so a new business starts at 1.
+    expect(json[:version]).to eq(1)
     expect(json[:groups].keys).to eq(%i[store point_of_sale charges_tax inventory security_cash])
     kds = json[:groups][:point_of_sale][:screens][:"KDS Alerts"]
     expect(kds.find { |k| k[:key] == "pos.kds.new_order_sound" }[:value]).to be true
@@ -18,18 +19,19 @@ RSpec.describe "Settings store", type: :request do
   end
 
   it "patches keys, bumps the version, mirrors legacy keys and masks secrets" do
+    before = owner.business.reload.settings_version
     api_patch "/api/v1/settings", { values: { "pos.kds.timeout_minutes" => "12", "charges.service_charge.value" => 5, "tax.pra.access_code" => "ABC" } }, headers: headers
     expect(response).to have_http_status(:ok)
-    expect(json[:version]).to eq(1)
+    expect(json[:version]).to eq(before + 1)
     expect(json[:values]).to include("pos.kds.timeout_minutes": 12, "tax.pra.access_code": "set")
     within(owner.business) do
       expect(owner.business.reload.setting("pos.kds.timeout_minutes")).to eq(12)
       expect(owner.business.setting("service_charge_percent")).to eq(5.0)
     end
     get "/api/v1/settings/version", headers: headers
-    expect(json[:version]).to eq(1)
+    expect(json[:version]).to eq(before + 1)
     get "/api/v1/sync/changes", headers: auth_headers(owner, app: "pos")
-    expect(json[:settings_version]).to eq(1)
+    expect(json[:settings_version]).to eq(before + 1)
     expect(json[:settings][:"pos.kds.timeout_minutes"]).to eq(12)
   end
 

@@ -157,10 +157,11 @@ RSpec.describe "Customer bills", type: :request do
         expect(Customer.find(cid).balance_minor).to eq(total)
         expect(Customer.find(other[:id]).balance_minor).to eq(theirs[:total_minor])
         expect(Balances::Rebuild.customers!).to eq(0)
-        # Credits (67,000) settle the oldest debit first: what is left of the opening balance is over 90 days old. The
+        # Credits (60,000) settle the oldest debit first: what is left of the opening balance is over 90 days old. The
         # two adjustments that were reversed (a1 and a2) take no part, nor do their reversals (29 Dec 2026 review:
         # before, they counted as 12,500 of payments against the opening balance and 12,500 of new debt 31 to 60 days old).
-        aging = { "over_90" => 33_000, "61_90" => c1[:total_minor] + 2_500 + c2[:total_minor], "31_60" => c3[:total_minor] + c4[:total_minor] + 1_000 + c5[:total_minor],
+        # The two refunds (4,000 and 3,000) come off their own orders, not off the opening balance (audit of 30 Dec 2026).
+        aging = { "over_90" => 40_000, "61_90" => c1[:total_minor] + 2_500 + c2[:total_minor] - 4_000, "31_60" => c3[:total_minor] + c4[:total_minor] + 1_000 + c5[:total_minor] - 3_000,
                   "current" => c6[:total_minor], "total" => total }
         expect(Customers::Ledger.aging(cust, as_of: today)).to eq(aging)
         report = Customers::Ledger.aging_report(as_of: today)

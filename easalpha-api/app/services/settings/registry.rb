@@ -98,6 +98,14 @@ module Settings
       [ "pos.kds.new_order_sound", "point_of_sale", "KDS Alerts", "boolean", true, "Sound on the kitchen display when a new order arrives, and on the till and the kitchen display when one is ready" ],
       [ "pos.kds.timeout_minutes", "point_of_sale", "KDS Alerts", "integer", nil, "Minutes after which a still-Pending card turns red; blank disables" ],
       [ "pos.kds.red_sound", "point_of_sale", "KDS Alerts", "boolean", false, "Timeout Alert Sound: one-shot sound when a card first turns red" ],
+      # The kitchen timer (owner's rule, 31 Dec 2026): Kitchen::Timer moves the orders, the kitchen display plays the sounds.
+      [ "pos.kds.reminder_minutes", "point_of_sale", "KDS Timer", "integer", 10, "Reminder: minutes a new order may wait before the kitchen display beeps, again after each such wait, and the till is told; 0 never" ],
+      [ "pos.kds.auto_prepare_minutes", "point_of_sale", "KDS Timer", "integer", 60, "Move to Preparing by itself: minutes after which an order nobody started is moved; 0 never" ],
+      [ "pos.kds.auto_ready_minutes", "point_of_sale", "KDS Timer", "integer", 60, "Move to Ready by itself: minutes after which an order still being prepared is moved; 0 never" ],
+      [ "pos.kds.reminder_sound", "point_of_sale", "KDS Timer", "boolean", true, "Reminder Sound: beep on the kitchen display while an order waits to be started" ],
+      [ "pos.kds.auto_move_sound", "point_of_sale", "KDS Timer", "boolean", true, "Automatic Move Sound: beep on the kitchen display when an order moves by itself" ],
+      [ "pos.kds.till_notice", "point_of_sale", "KDS Timer", "boolean", true, "Till Notice: tell the cashier when the kitchen has not started an order in time" ],
+      [ "pos.kds.volume", "point_of_sale", "KDS Timer", "integer", 60, "Volume of the kitchen display's sounds, 10 to 100" ],
       [ "pos.kds.history_hours", "point_of_sale", "KDS History", "integer", 24, "Hours a finished order stays in the kitchen display's history (stored; not yet used by the KDS)" ],
       [ "pos.addons.enabled", "point_of_sale", "Product Add-ons", "boolean", true, "Offer product add-ons (modifier groups: extras, sizes) on the till (stored; the till always offers a product's modifiers)" ],
       [ "pos.estimates.enabled", "point_of_sale", "Estimates", "boolean", false, "Estimates (quotations): let the till save a priced estimate without taking payment (stored; not yet used by the till)" ],
@@ -131,8 +139,10 @@ module Settings
       [ "pos.receipt.language", "point_of_sale", "Receipt Branding", "string", "en", "Receipt language" ],
       [ "pos.receipt.barcode", "point_of_sale", "Receipt Branding", "boolean", true, "Print a barcode of the receipt number, so a scan at the till finds the order for a reprint, refund or reopen" ],
       [ "pos.receipt.policy", "point_of_sale", "Receipt Branding", "string", nil, "Return or exchange policy printed above the footer" ],
-      [ "pos.simple_mode", "point_of_sale", "Display Settings", "boolean", false, "Simple mode: the till shows a photo menu with the price on each picture, Favourites first and every category on one page" ],
+      [ "pos.simple_mode", "point_of_sale", "Display Settings", "boolean", false, "Simple mode: the till shows a compact photo menu with the categories on the left, Favourites first, the running orders in the same place and the cart on the right" ],
       [ "pos.simple_mode.start", "point_of_sale", "Display Settings", "string", "home", "Simple mode start screen after the PIN: home or menu" ],
+      [ "pos.simple_mode.columns", "point_of_sale", "Display Settings", "integer", 7, "Simple mode: item tiles in one row (3 to 8). A small screen shows fewer, so a name and a price are never cut" ],
+      [ "pos.simple_mode.size", "point_of_sale", "Display Settings", "string", "auto", "Simple mode size: auto (compact with a mouse, larger on a touch screen), compact or touch" ],
       [ "catalog.display.images", "point_of_sale", "Display Settings", "boolean", true, "Show product images on POS tiles and the catalog" ],
       [ "catalog.display.columns", "point_of_sale", "Display Settings", "integer", 4, "Tiles per row on the POS" ],
       [ "catalog.display.tile_size", "point_of_sale", "Display Settings", "string", "small", "Item tiles on the POS: small fits more items, large shows a big picture of each" ],
@@ -199,9 +209,9 @@ module Settings
     RANGES = {
       "khata.monthly_bills.day" => 1..28, "khata.monthly_bills.due_days" => 0..365, "khata.monthly_bills.min_balance" => 0..,
       "khata.overdue.remind_after_days" => 0..365, "khata.credit_hold_days" => 0..365, "pos.lock_minutes" => 0..1440,
-      "pos.kds.timeout_minutes" => 1..1440, "pos.orders.age_amber_minutes" => 0..1440, "pos.orders.age_red_minutes" => 0..1440, "pos.barcode_scanning.min_length" => 1..64, "pos.barcode_scanning.max_key_interval_ms" => 1..1000,
+      "pos.kds.timeout_minutes" => 1..1440, "pos.kds.reminder_minutes" => 0..1440, "pos.kds.auto_prepare_minutes" => 0..1440, "pos.kds.auto_ready_minutes" => 0..1440, "pos.kds.volume" => 10..100, "pos.orders.age_amber_minutes" => 0..1440, "pos.orders.age_red_minutes" => 0..1440, "pos.barcode_scanning.min_length" => 1..64, "pos.barcode_scanning.max_key_interval_ms" => 1..1000,
       "pos.barcode_scanning.scale_item_digits" => 1..10, "pos.barcode_scanning.scale_decimals" => 0..4,
-      "pos.pending_reminder.red_minutes_before_close" => 0..1440, "pos.pending_reminder.look_back_hours" => 1..720, "whatsapp.advanced.min_delay_seconds" => 0..600, "whatsapp.advanced.max_delay_seconds" => 0..600, "pos.kds.history_hours" => 1..720, "catalog.display.columns" => 3..6, "pos.print_server.port" => 1..65_535,
+      "pos.pending_reminder.red_minutes_before_close" => 0..1440, "pos.pending_reminder.look_back_hours" => 1..720, "whatsapp.advanced.min_delay_seconds" => 0..600, "whatsapp.advanced.max_delay_seconds" => 0..600, "pos.kds.history_hours" => 1..720, "pos.simple_mode.columns" => 3..8, "catalog.display.columns" => 3..8, "pos.print_server.port" => 1..65_535,
       "cash_rounding" => 0..1000, "total_rounding" => 0..1000, "charges.service_charge.value" => 0.., "charges.delivery_charge.value" => 0..,
       "tax.rate_cash_percent" => 0..100, "tax.rate_card_percent" => 0..100, "big_void_alert_minor" => 0.., "cash_short_alert_minor" => 0..
     }.freeze

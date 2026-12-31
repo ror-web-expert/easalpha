@@ -5,7 +5,7 @@
 // with a tooltip, never hidden), then Add items and Take payment, four tiles, and the items beside the customer, the
 // payment summary and the history.
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, Bike, CheckCircle2, ChevronDown, ChevronLeft, Plus, Printer, ShoppingBag, Ticket, Unlock, type LucideIcon } from "lucide-react";
+import { Ban, Banknote, Bike, CheckCircle2, ChevronDown, ChevronLeft, Plus, Printer, ShoppingBag, Ticket, Unlock, UserRound, Users, Wallet, type LucideIcon } from "lucide-react";
 import type { LocalOrder } from "@/lib/db";
 import { formatMoney } from "@/lib/money";
 import { formatDateTime, formatTime } from "@/lib/dates";
@@ -14,7 +14,7 @@ import { overpaidMinor } from "@/lib/refunds";
 import { type AgeThresholds, carriedOver, carriedOverLabel, DEFAULT_AGE, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
 import { isOnline } from "@/lib/sync";
 import { cn } from "@/lib/utils";
-import { SimplePill, statusBadge, typeBadgeClass, typeLabel } from "./simple-chrome";
+import { BackArrow, SimplePill, statusBadge, typeBadgeClass, typeLabel } from "./simple-chrome";
 import { ActionButton } from "./action-button";
 import { activeLines, isAddon, isRejected, type OrderActions } from "./use-order-actions";
 import { orderName } from "./orders-list";
@@ -33,6 +33,8 @@ export interface OrderDetailProps {
   className?: string;
   /** Colour scheme of the action row (design review, 23 Dec 2026): "arfa" copies the ArfaPOS fills, "calm" keeps colour for Cancel and Complete only, "navy" tints the rest in EasAlpha's navy. */
   palette?: Palette;
+  /** The simple till's compact look (approved design, 31 Dec 2026): small coloured buttons in one row, info cards with a coloured mark, tinted cards. */
+  dense?: boolean;
 }
 
 export type Palette = "arfa" | "calm" | "navy";
@@ -44,8 +46,11 @@ const PALETTES: Record<Palette, { print: string; token: string; takeaway: string
   navy: { print: "bg-primary-soft text-primary-ink hover:brightness-95", token: "bg-primary-soft text-primary-ink hover:brightness-95", takeaway: "bg-primary-soft text-primary-ink hover:brightness-95", delivery: "bg-primary-soft text-primary-ink hover:brightness-95", reopenOn: "bg-primary-soft text-primary-ink hover:brightness-95", reopenOff: "bg-muted text-fg-muted", cancel: "bg-red-800 text-white", complete: "bg-success text-white", addItems: "bg-cta text-white", takePayment: "bg-pos-bar text-white", tileTotal: "bg-pos-bar text-white", icon: {} },
 };
 
+const DENSE_FILL = { print: "bg-blue-700 text-white", token: "bg-[#c2410c] text-white", type: "bg-yellow-700 text-white", reopen: "bg-indigo-700 text-white", cancel: "bg-red-700 text-white", complete: "bg-emerald-700 text-white", add: "bg-teal-700 text-white", pay: "bg-green-800 text-white" };
+const DENSE_BTN = "h-[var(--t-btn)] min-h-0 gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 text-xs font-semibold disabled:opacity-40";
+
 /** A main action with a small arrow beside it that opens two more (Print and Token). */
-function SplitButton({ icon: Icon, label, tone, iconClass, onMain, items, disabled, hint, busy, testId }: { icon: LucideIcon; label: string; tone: string; iconClass?: string; onMain: () => void | Promise<unknown>; items: { label: string; onSelect: () => void; disabled?: boolean; hint?: string }[]; disabled?: boolean; hint?: string; busy?: boolean; testId: string }) {
+function SplitButton({ icon: Icon, label, tone, iconClass, onMain, items, disabled, hint, busy, testId, dense }: { dense?: boolean; icon: LucideIcon; label: string; tone: string; iconClass?: string; onMain: () => void | Promise<unknown>; items: { label: string; onSelect: () => void; disabled?: boolean; hint?: string }[]; disabled?: boolean; hint?: string; busy?: boolean; testId: string }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -57,12 +62,12 @@ function SplitButton({ icon: Icon, label, tone, iconClass, onMain, items, disabl
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", key, true); };
   }, [open]);
   return (
-    <div ref={root} className={cn("relative flex min-h-12 min-w-0 overflow-visible rounded-xl", tone, disabled && "opacity-40")} data-testid={testId}>
-      <ActionButton onClick={onMain} disabled={disabled} hint={hint} loading={busy} className="min-h-12 min-w-0 flex-1 flex-col gap-0.5 rounded-r-none rounded-l-xl px-0.5 text-[10px] leading-tight tracking-tight text-inherit disabled:opacity-100 xl:text-[11px] xl:tracking-normal 2xl:flex-row 2xl:gap-1.5 2xl:px-1 2xl:text-sm">
-        <Icon className={cn("h-4.5 w-4.5 shrink-0", iconClass)} /><span className="truncate">{label}</span>
+    <div ref={root} className={cn("relative flex min-w-0 overflow-visible", dense ? "h-[var(--t-btn)] rounded-[7px]" : "min-h-12 rounded-xl", tone, disabled && "opacity-40")} data-testid={testId}>
+      <ActionButton onClick={onMain} disabled={disabled} hint={hint} loading={busy} className={dense ? cn(DENSE_BTN, "rounded-r-none pr-1.5 text-inherit disabled:opacity-100") : "min-h-12 min-w-0 flex-1 flex-col gap-0.5 rounded-r-none rounded-l-xl px-0.5 text-[10px] leading-tight tracking-tight text-inherit disabled:opacity-100 xl:text-[11px] xl:tracking-normal 2xl:flex-row 2xl:gap-1.5 2xl:px-1 2xl:text-sm"}>
+        {dense ? null : <Icon className={cn("h-4.5 w-4.5 shrink-0", iconClass)} />}<span className="truncate">{label}</span>
       </ActionButton>
       <button type="button" aria-label={`${label} options`} aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen((v) => !v)}
-        className="grid w-5 shrink-0 place-items-center rounded-r-xl border-l border-current/25 hover:brightness-95 disabled:pointer-events-none xl:w-7"><ChevronDown className={cn("h-4 w-4 transition", open && "rotate-180")} /></button>
+        className={cn("grid shrink-0 place-items-center border-l border-current/25 hover:brightness-95 disabled:pointer-events-none", dense ? "w-5 rounded-r-[7px]" : "w-5 rounded-r-xl xl:w-7")}><ChevronDown className={cn("h-4 w-4 transition", open && "rotate-180")} /></button>
       {open ? (
         <div role="menu" className="absolute left-0 top-full z-30 mt-1 min-w-52 rounded-xl border border-border bg-high p-1 text-fg shadow-[var(--shadow-pop)]">
           {items.map((it) => (
@@ -79,6 +84,16 @@ function Tile({ label, value, className, testId }: { label: string; value: React
   return <div className={cn("min-w-0 rounded-[14px] px-3.5 py-3", className ?? "bg-page")} data-testid={testId}><div className="text-xs opacity-80">{label}</div><div className="truncate text-sm font-bold xl:text-[15px]">{value}</div></div>;
 }
 
+/** The compact info card: a coloured mark, the label and the value. */
+function Fact({ icon: Icon, tint, label, value, sub, testId }: { icon: LucideIcon; tint: string; label: string; value: ReactNode; sub?: ReactNode; testId?: string }) {
+  return (
+    <div className="flex min-w-0 items-center gap-2.5 rounded-[10px] border border-border bg-high px-3 py-2" data-testid={testId}>
+      <span className={cn("grid h-[30px] w-[30px] shrink-0 place-items-center rounded-lg", tint)}><Icon className="h-4 w-4" /></span>
+      <span className="min-w-0 leading-tight"><span className="block text-[11px] font-medium text-fg-secondary">{label}</span><span className="block truncate text-[15px] font-semibold">{value}</span>{sub ? <span className="block truncate text-[11px] text-fg-secondary">{sub}</span> : null}</span>
+    </div>
+  );
+}
+
 /** The Order history cards: placed with its first items, then each add-on round, from the lines' own times. */
 export function orderHistory(o: LocalOrder): { at: string; text: string; addon: boolean }[] {
   const lines = activeLines(o);
@@ -91,7 +106,7 @@ export function orderHistory(o: LocalOrder): { at: string; text: string; addon: 
   return events;
 }
 
-export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayment, can, currency, day, thresholds = DEFAULT_AGE, now = Date.now(), loadingLines, className, palette = "arfa" }: OrderDetailProps) {
+export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayment, can, currency, day, thresholds = DEFAULT_AGE, now = Date.now(), loadingLines, className, palette = "arfa", dense = false }: OrderDetailProps) {
   const P = PALETTES[palette];
   const open = OPEN_STATUSES.includes(o.status);
   const sent = open && !["draft", "held"].includes(o.status);
@@ -112,6 +127,104 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
   const charges = (o.service_charge_minor ?? 0) + (o.delivery_charge_minor ?? 0);
   const canPrint = lines.length > 0 || settled;
   const btn = "min-h-12 min-w-0 flex-col gap-0.5 px-0.5 text-[10px] leading-tight tracking-tight disabled:opacity-40 xl:text-[11px] xl:tracking-normal 2xl:flex-row 2xl:gap-1.5 2xl:px-1 2xl:text-sm";
+
+  if (dense) {
+    const typeHint = "Only an open order can change type";
+    const other = o.order_type === "delivery" ? "takeaway" : "delivery";
+    const row = "flex justify-between gap-2 text-[13px]";
+    return (
+      <div className={cn("@container flex min-h-0 flex-col gap-3", className)} data-testid="order-detail">
+        <div className="flex flex-wrap items-center gap-2">
+          {onBack ? <BackArrow label="Back to the menu (Esc)" onClick={onBack} /> : null}
+          <h2 className="text-lg font-bold leading-none">Order {orderName(o)}</h2>
+          <span className="text-xs text-fg-secondary">{o.day_number ? <><span className="tabular" data-testid="order-day-number" title="Order number with its day">{o.day_number}</span> · </> : null}{formatDateTime(o.client_created_at ?? o.created_at)}{open ? <> · <span className={age.className}>{age.label}</span></> : null}</span>
+          <SimplePill className={cn("py-0.5 text-xs", typeBadgeClass(o.order_type))}>{typeLabel(o.order_type)}{o.table_code ? ` · ${o.table_code}` : ""}</SimplePill>
+          <SimplePill className={cn("py-0.5 text-xs", st.className)}>{st.label}</SimplePill>
+          {o.local_only ? <SimplePill className="bg-amber-100 py-0.5 text-xs text-amber-800">Not synced</SimplePill> : null}
+          {carriedOver(o, day) ? <SimplePill className="bg-red-100 py-0.5 text-xs text-red-800">{carriedOverLabel(o, day)}</SimplePill> : null}
+        </div>
+        <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label="Order actions" data-testid="seven-buttons">
+          <ActionButton data-testid="btn-take-payment" onClick={() => onTakePayment(o, false)} disabled={!sent || !owes} hint={!open ? "Already completed" : !owes ? "Nothing left to pay" : "Send the order first"} className={cn(DENSE_BTN, DENSE_FILL.pay)}>Pay{owes ? ` ${formatMoney(o.total_minor - o.paid_minor, currency)}` : ""} <span className="font-medium">F10</span></ActionButton>
+          <ActionButton data-testid="btn-add-items" onClick={() => onAddItems(o)} disabled={!open || rejected} hint="Only an open order takes more items" className={cn(DENSE_BTN, DENSE_FILL.add)}>{o.status === "held" ? "Recall" : "Add items"}</ActionButton>
+          <SplitButton dense testId="btn-print" icon={Printer} label="Print bill" tone={DENSE_FILL.print} busy={busy === "print"} disabled={!canPrint} hint="Nothing to print yet" onMain={() => actions.printBill(o)} items={[
+            { label: "Reprint", onSelect: () => void actions.printBill(o, { reprint: true }), disabled: !settled, hint: "A reprint needs a paid receipt" },
+            { label: "Print without prices", onSelect: () => void actions.printBill(o, { prices: false }), disabled: !lines.length, hint: "No items on this till" },
+          ]} />
+          <SplitButton dense testId="btn-token" icon={Ticket} label="Print token" tone={DENSE_FILL.token} busy={busy === "token"} disabled={!lines.length} hint="No items on this till to print" onMain={() => actions.printToken(o)} items={[
+            { label: "Reprint token", onSelect: () => void actions.printToken(o, { reprint: true }) },
+            { label: "Print per station", onSelect: () => void actions.printToken(o, { perStation: true }), disabled: !stationsOnLines, hint: "No kitchen stations on these items" },
+          ]} />
+          <SplitButton dense testId="btn-type" icon={o.order_type === "delivery" ? ShoppingBag : Bike} label={other === "takeaway" ? "Make takeaway" : "Make delivery"} tone={DENSE_FILL.type} busy={busy === "type"} disabled={!sent || rejected} hint={typeHint} onMain={() => actions.switchType(o, other)} items={[
+            { label: "Change to takeaway", onSelect: () => void actions.switchType(o, "takeaway"), disabled: o.order_type === "takeaway", hint: "Already a takeaway" },
+            { label: "Change to delivery", onSelect: () => void actions.switchType(o, "delivery"), disabled: o.order_type === "delivery", hint: "Already a delivery" },
+          ]} />
+          <ActionButton data-testid="btn-reopen" onClick={() => actions.reopen(o)} loading={busy === "reopen"} disabled={!settled || o.local_only || o.status === "refunded"} hint={open ? "Reopen is for a completed or paid order" : "This order cannot be reopened"} title={can("REOPEN_ORDER") ? "Reopen this completed order for editing" : "Reopen this completed order for editing: a manager's PIN approves it"} className={cn(DENSE_BTN, DENSE_FILL.reopen)}>Reopen</ActionButton>
+          <ActionButton data-testid="btn-complete" onClick={() => (paidFull || o.is_staff_meal ? actions.complete(o) : onTakePayment(o, true))} loading={busy === "complete"} disabled={!sent || rejected || o.local_only || overpaid} hint={!open ? "Already completed" : o.local_only ? "Waits for the order to sync" : overpaid ? "Refund what was paid above the total first" : "Send the order first"} title={owes ? "Take the payment and complete the order" : "Mark the order complete"} className={cn(DENSE_BTN, DENSE_FILL.complete)}>Complete</ActionButton>
+          <ActionButton data-testid="btn-cancel" onClick={() => actions.cancel(o)} loading={busy === "cancel"} disabled={!open} hint="Only an open order can be cancelled" className={cn(DENSE_BTN, DENSE_FILL.cancel, "ml-auto")}>Cancel</ActionButton>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 @2xl:grid-cols-4">
+          <Fact icon={UserRound} tint="bg-blue-100 text-blue-800" label="Cashier" value={o.cashier_name ?? "—"} testId="tile-cashier" />
+          <Fact icon={Users} tint="bg-violet-100 text-violet-800" label="Waiter" value={o.waiter_name ?? "—"} testId="tile-waiter" />
+          <Fact icon={Banknote} tint="bg-green-100 text-green-800" label="Total" value={<span className="tabular">{formatMoney(o.total_minor, currency)}</span>} sub={itemCount == null ? undefined : `${itemCount} item${itemCount === 1 ? "" : "s"}`} testId="tile-total" />
+          <Fact icon={Wallet} tint="bg-orange-100 text-orange-800" label="Payment" value={pay.label} sub={owes && o.paid_minor > 0 ? `${formatMoney(o.paid_minor, currency)} paid` : undefined} testId="tile-payment" />
+        </div>
+        <div className="grid items-start gap-3 @xl:grid-cols-[minmax(0,1fr)_226px]">
+          <section className="min-w-0 rounded-[10px] border border-border bg-high px-3.5 py-3">
+            <h3 className="mb-1 flex items-baseline gap-2 text-[15px] font-semibold">Items <span className="text-xs font-normal text-fg-secondary">{lines.length} line{lines.length === 1 ? "" : "s"}</span></h3>
+            {lines.length ? (
+              <table className="w-full text-[13px]" aria-label="Order items">
+                <thead><tr className="border-b border-border text-[11px] font-semibold text-fg-secondary"><th className="w-9 py-1.5 text-left">Qty</th><th className="py-1.5 text-left">Item</th><th className="py-1.5 text-right">Each</th><th className="py-1.5 pl-3 text-right">Amount</th></tr></thead>
+                <tbody>
+                  {lines.map((l, i) => (
+                    <tr key={l.key ?? i} className={cn("border-b border-border/60 align-top last:border-b-0", isAddon(o, l) && "bg-cta-soft/60")}>
+                      <td className="py-2 font-semibold tabular">{l.quantity} ×</td>
+                      <td className="py-2"><span className="font-semibold">{l.name}</span>{isAddon(o, l) ? <span className="ml-2 rounded-full bg-cta px-2 py-0.5 align-middle text-[10px] font-bold text-white">Add-on</span> : null}
+                        {lineExtras(l).length ? <span className="block text-xs text-fg-secondary">{lineExtras(l).map((m) => m.name).join(", ")}</span> : null}
+                        {l.notes ? <span className="block text-xs italic text-fg-secondary">{l.notes}</span> : null}</td>
+                      <td className="whitespace-nowrap py-2 text-right text-fg-secondary tabular">{formatMoney(l.price_override_minor ?? l.unit_price_minor, currency)}</td>
+                      <td className="whitespace-nowrap py-2 pl-3 text-right font-semibold tabular">{formatMoney(lineAmount(l), currency)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : <p className="py-4 text-[13px] text-fg-secondary">{loadingLines ? "Loading items…" : "Line details not cached on this till."}</p>}
+          </section>
+          <div className="flex min-w-0 flex-col gap-2.5 text-slate-900">
+            <section className="rounded-[10px] border border-blue-200 bg-blue-50 px-3.5 py-3">
+              <h3 className="mb-1 text-[13px] font-semibold text-blue-900">Customer</h3>
+              <p className="text-[13px] font-semibold">{o.customer_name ?? o.guest_name ?? "No customer"}</p>
+              {o.customer_phone ? <p className="text-xs text-slate-600">{o.customer_phone}</p> : null}
+              {o.address_text ? <p className="text-xs text-slate-600">{o.address_text}</p> : null}
+              {o.notes ? <p className="text-xs italic text-slate-600">“{o.notes}”</p> : null}
+            </section>
+            <section className="rounded-[10px] border border-green-200 bg-green-50 px-3.5 py-3" aria-label="Payment summary">
+              <h3 className="mb-1 text-[13px] font-semibold text-green-900">Payment</h3>
+              <dl className="space-y-1">
+                <div className={row}><dt>Subtotal</dt><dd className="tabular">{formatMoney(o.subtotal_minor, currency)}</dd></div>
+                {discount ? <div className={row}><dt>Discount</dt><dd className="tabular">-{formatMoney(discount, currency)}</dd></div> : null}
+                {charges ? <div className={row}><dt>Charges</dt><dd className="tabular">{formatMoney(charges, currency)}</dd></div> : null}
+                {o.tax_minor ? <div className={row}><dt>Tax</dt><dd className="tabular">{formatMoney(o.tax_minor, currency)}</dd></div> : null}
+                {o.tip_minor ? <div className={row}><dt>Tip</dt><dd className="tabular">{formatMoney(o.tip_minor, currency)}</dd></div> : null}
+                <div className="flex items-baseline justify-between border-t border-green-200 pt-1.5"><dt className="text-[13px] font-semibold">Total</dt><dd className="text-lg font-bold tabular">{formatMoney(o.total_minor, currency)}</dd></div>
+                {o.paid_minor ? <div className={row}><dt>Paid{o.payment_method_summary ? ` (${o.payment_method_summary.split(",").map((x) => x.split(":")[0]).join(", ")})` : ""}</dt><dd className="tabular">{formatMoney(o.paid_minor, currency)}</dd></div> : null}
+                {owes ? <div className={cn(row, "font-semibold text-orange-800")}><dt>Still to pay</dt><dd className="tabular">{formatMoney(o.total_minor - o.paid_minor, currency)}</dd></div> : null}
+              </dl>
+              {actions.refundFor(o) ? <ActionButton onClick={() => actions.refund(o)} loading={busy === "refund"} className="mt-2 h-[var(--t-btn)] min-h-0 w-full rounded-[7px] border border-green-300 bg-white text-xs font-semibold text-slate-900">{actions.refundFor(o)?.excess ? "Refund overpaid" : "Refund"}</ActionButton> : null}
+            </section>
+            <section className="rounded-[10px] border border-violet-200 bg-violet-50 px-3.5 py-3">
+              <h3 className="mb-1 text-[13px] font-semibold text-violet-900">History</h3>
+              <ul className="space-y-1 text-xs text-slate-700">
+                {orderHistory(o).map((e, i) => <li key={i} className="flex gap-1.5"><span className="shrink-0 font-semibold">{e.addon ? e.at : formatTime(e.at)}</span><span>{e.text}</span></li>)}
+                {o.void_reason ? <li className="flex gap-1.5 text-red-800"><span className="shrink-0 font-semibold">Cancelled</span><span>{o.void_reason}</span></li> : null}
+                {rejected ? <li className="flex gap-1.5 text-red-800"><span className="shrink-0 font-semibold">Rejected</span><span>{o.sync_error ?? "The server refused it. See Attention."}</span></li> : null}
+              </ul>
+            </section>
+          </div>
+        </div>
+        {!isOnline() && settled ? <p className="text-xs text-fg-secondary">Offline: Reopen needs the internet.</p> : null}
+      </div>
+    );
+  }
 
   return (
     <div className={cn("flex min-h-0 flex-col gap-3.5", className)} data-testid="order-detail">

@@ -9,7 +9,7 @@ import { useStaffStore } from "@/store/staff";
 import { keepsTillData, startSync, pullChanges } from "@/lib/sync";
 import { loadCurrentShift, pruneOldOrders } from "@/lib/pos-actions";
 import { settingValue } from "@/lib/pricing";
-import { useRememberTillScreen } from "@/lib/till-entry";
+import { simpleOn, useRememberTillScreen } from "@/lib/till-entry";
 import { Loading } from "@/components/ui";
 
 /** Client side of the till: service worker, route guards, sync, the inactivity lock and the touch-screen rules. */
@@ -36,6 +36,16 @@ export function PosRoot({ children }: { children: React.ReactNode }) {
     document.documentElement.classList.add("touch-ui-root");
     return () => document.documentElement.classList.remove("touch-ui-root");
   }, []);
+
+  // Settings, Point of Sale, "Simple mode size": compact or touch fixes the size; auto follows the screen (globals.css, --t-btn).
+  const simpleTill = simpleOn(settings);
+  const size = String(settingValue<unknown>(settings, "pos.simple_mode.size", "auto"));
+  useEffect(() => {
+    const root = document.documentElement;
+    if (size === "compact" || size === "touch") root.dataset.tillSize = size; else delete root.dataset.tillSize;
+    if (simpleTill) root.dataset.tillLook = "simple"; else delete root.dataset.tillLook;
+    return () => { delete root.dataset.tillSize; delete root.dataset.tillLook; };
+  }, [size, simpleTill]);
 
   // Service worker for the installable till
   useEffect(() => {

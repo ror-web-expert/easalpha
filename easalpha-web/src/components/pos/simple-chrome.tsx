@@ -1,17 +1,18 @@
 "use client";
 // Simple mode chrome (docs/FLOWS.md): every simple-mode screen is a full page with its own navy header,
-// never a popup. The Home screen carries the identity bar with the clock; every other screen carries a back button,
-// a title and its own actions, exactly as the screen designs lay them out.
+// never a popup. Home, Sell and Orders carry the identity bar with the clock and a bottom bar with the keys (approved
+// design, 31 Dec 2026); every other screen carries a back arrow, a title and its own actions on the same band.
 import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, Lock } from "lucide-react";
+import { ChevronLeft, Lock, type LucideIcon } from "lucide-react";
 import { useDeviceStore } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { useSyncStore } from "@/store/sync";
 import { hasPrinter } from "@/lib/print";
 import { ORDER_TYPE_LABELS } from "@/lib/pos-rules";
 import type { OrderType } from "@/lib/types";
+import { formatDateTime, formatTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 
 /** Soft badge pairs from docs/FLOWS.md: which colour means what. */
@@ -65,7 +66,7 @@ export function avatarTint(key: string): string {
 }
 
 export function SimplePill({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <span className={cn("inline-flex items-center rounded-full px-2.5 py-1 text-[13px] font-semibold", className)}>{children}</span>;
+  return <span className={cn("inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-1 text-[13px] font-semibold", className)}>{children}</span>;
 }
 
 /** The ticking clock of the Home header (01-home.html): time big, the day under it. */
@@ -78,52 +79,79 @@ export function useClock() {
   }), [now]);
 }
 
-/** Home's identity bar: who and where, the clock in the middle, then the person, Online, the printer and Lock. */
-export function SimpleHomeHeader() {
+/** The simple till's top bar (approved design, 31 Dec 2026): who and where, the clock in the middle, then the person, Online, the printer and Lock. */
+export function TillTopBar() {
   const router = useRouter();
   const business = useCatalogStore((s) => s.catalog?.business);
+  const branch = useDeviceStore((s) => s.branch);
   const device = useDeviceStore((s) => s.device);
   const session = useDeviceStore((s) => s.session);
   const lock = useDeviceStore((s) => s.lock);
   const online = useSyncStore((s) => s.status !== "offline");
   const settings = useCatalogStore((s) => s.catalog?.business.settings);
   const clock = useClock();
+  const pill = "hidden h-[30px] items-center whitespace-nowrap rounded-full px-3 text-xs font-semibold";
   return (
-    <header className="flex flex-wrap items-center gap-4 bg-pos-bar px-6 py-3 text-white">
-      <div className="flex items-center gap-3">
-        <Image src="/brand/logo-mark.svg" alt="EasAlpha" width={40} height={40} priority unoptimized className="h-10 w-10 rounded-xl" />
-        <div>
-          <h1 className="text-[17px] font-bold leading-tight text-white">{business?.name ?? "EasAlpha"}</h1>
-          <div className="text-[13px] text-white/70">{[device?.name, "EasAlpha"].filter(Boolean).join(" · ")}</div>
+    <header className="no-print grid h-14 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 bg-pos-bar px-4 text-white">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <Image src="/brand/logo-mark.svg" alt="EasAlpha" width={32} height={32} priority unoptimized className="h-8 w-8 shrink-0 rounded-[9px]" />
+        <div className="min-w-0 leading-tight">
+          <div className="truncate text-[15px] font-bold">{business?.name ?? "EasAlpha"}</div>
+          <div className="truncate text-[11px] text-white/80">{[branch?.name, device?.name].filter(Boolean).join(" · ")}</div>
         </div>
       </div>
-      <div className="min-w-50 flex-1 text-center">
-        <div className="text-2xl font-bold leading-tight tabular">{clock.time}</div>
-        <div className="text-[13px] text-white/70">{clock.date}</div>
+      <div className="text-center leading-tight">
+        <div className="text-lg font-bold tabular">{clock.time}</div>
+        <div className="hidden text-[11px] text-white/80 md:block">{clock.date}</div>
       </div>
-      <div className="flex flex-wrap items-center gap-2">
-        {session?.user?.name ? <SimplePill className="bg-white/15 py-2 font-medium text-white">{session.user.name}{session.membership?.role?.name ? ` · ${session.membership.role.name}` : ""}</SimplePill> : null}
-        <SimplePill className={cn("py-2", online ? "bg-green-100 text-green-900" : "bg-amber-100 text-amber-900")}>{online ? "Online" : "Offline"}</SimplePill>
-        {hasPrinter(settings) ? <SimplePill className="bg-teal-100 py-2 text-teal-900">Printer ready</SimplePill> : null}
+      <div className="flex min-w-0 items-center justify-end gap-2">
+        {session?.user?.name ? <span className={cn(pill, "min-w-0 bg-white/16 md:flex")}><span className="truncate">{session.user.name}{session.membership?.role?.name ? ` · ${session.membership.role.name}` : ""}</span></span> : null}
+        <span className={cn(pill, "flex gap-1.5", online ? "bg-green-100 text-green-900" : "bg-amber-100 text-amber-900")}><span className={cn("h-[7px] w-[7px] rounded-full", online ? "bg-green-700" : "bg-amber-600")} />{online ? "Online" : "Offline"}</span>
+        {hasPrinter(settings) ? <span className={cn(pill, "bg-teal-100 text-teal-900 xl:flex")}>Printer ready</span> : null}
         <button type="button" aria-label="Lock the till" title="Lock the till" onClick={() => { lock(); router.replace("/pos/pin"); }}
-          className="grid h-11 w-11 place-items-center rounded-xl bg-white/15 text-white hover:bg-white/25"><Lock className="h-5 w-5" /></button>
+          className="grid h-[max(34px,var(--t-btn))] w-[max(34px,var(--t-btn))] shrink-0 place-items-center rounded-[9px] bg-white/16 hover:bg-white/25"><Lock className="h-4 w-4" /></button>
       </div>
     </header>
   );
 }
 
-/** Every other simple screen's bar: back on the left, the title, then the screen's own actions on the right. */
+/** The bottom bar: the keys a cashier uses on this screen, then the shift and what is unpaid. */
+export function TillBottomBar({ keys, right }: { keys: [string, string][]; right?: React.ReactNode }) {
+  const shift = useCatalogStore((s) => s.shift);
+  return (
+    <footer className="no-print flex h-7 shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap bg-pos-bar px-3.5 text-[11px] text-white">
+      {keys.map(([k, label]) => <span key={k}><b>{k}</b> {label}</span>)}
+      <span className="ml-auto">{shift ? `Shift open since ${new Date(shift.opened_at).toDateString() === new Date().toDateString() ? formatTime(shift.opened_at) : formatDateTime(shift.opened_at)}` : "No shift open"}</span>
+      {right}
+    </footer>
+  );
+}
+
+/** An empty list: a soft round icon, what is empty, and what to do next. */
+export function TillEmpty({ icon: Icon, title, hint }: { icon: LucideIcon; title: string; hint?: string }) {
+  return (
+    <div className="m-auto flex flex-col items-center gap-1.5 px-6 py-10 text-center">
+      <span className="grid h-12 w-12 place-items-center rounded-full bg-fg/8 text-fg-secondary"><Icon className="h-5.5 w-5.5" /></span>
+      <div className="text-sm font-semibold text-fg">{title}</div>
+      {hint ? <div className="max-w-64 text-xs text-fg-secondary">{hint}</div> : null}
+    </div>
+  );
+}
+
+/** The round arrow beside a screen's title. */
+export function BackArrow({ onClick, label, onBand }: { onClick: () => void; label: string; onBand?: boolean }) {
+  return <button type="button" onClick={onClick} aria-label={label} title={label} className={cn("grid h-[var(--t-btn)] w-[var(--t-btn)] shrink-0 place-items-center rounded-full", onBand ? "bg-white/16 text-white hover:bg-white/25" : "bg-fg/8 text-fg hover:bg-fg/15")}><ChevronLeft className="h-5 w-5" /></button>;
+}
+
+/** Every other simple screen's bar, the same height and colour: back on the left, the title, then the screen's own actions on the right. */
 export function SimpleHeader({ back, backLabel, title, subtitle, right, titleId }: { back: string | (() => void); backLabel: string; title: string; subtitle?: React.ReactNode; right?: React.ReactNode; /** Names the full page this header tops (aria-labelledby). */ titleId?: string }) {
   const router = useRouter();
   return (
-    <header className="no-print flex min-h-16 flex-wrap items-center gap-3 bg-pos-bar px-4 py-2 text-white">
-      <button type="button" onClick={() => (typeof back === "string" ? router.push(back) : back())}
-        className="flex h-11 items-center gap-1 rounded-xl bg-white/15 pl-2 pr-4 text-[15px] font-semibold hover:bg-white/25">
-        <ChevronLeft className="h-5 w-5" /> {backLabel}
-      </button>
+    <header className="no-print flex min-h-14 shrink-0 flex-wrap items-center gap-3 bg-pos-bar px-4 py-1.5 text-white">
+      <BackArrow onBand label={backLabel} onClick={() => (typeof back === "string" ? router.push(back) : back())} />
       <div className="min-w-0">
-        <h1 id={titleId} className="truncate text-[17px] font-bold leading-tight text-white">{title}</h1>
-        {subtitle ? <div className="truncate text-[13px] text-white/70">{subtitle}</div> : null}
+        <h1 id={titleId} className="truncate text-[15px] font-bold leading-tight text-white">{title}</h1>
+        {subtitle ? <div className="truncate text-xs text-white/80">{subtitle}</div> : null}
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">{right}</div>
     </header>

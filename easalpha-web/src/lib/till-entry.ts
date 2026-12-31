@@ -11,7 +11,7 @@ type Settings = Record<string, unknown> | null | undefined;
 /** Devices whose own token names nobody: there the kitchen display needs someone signed in; the queue and token lists do not. */
 export const TILL_DEVICE_KINDS = ["till", "tablet"];
 
-const simpleOn = (settings: Settings) => !!settings && String(settings["pos.simple_mode"] ?? "") === "true";
+export const simpleOn = (settings: Settings) => !!settings && String(settings["pos.simple_mode"] ?? "") === "true";
 
 /** The simple till's hub is Home; the classic till's is the Sell screen. Back buttons outside the till go here. */
 export function tillHome(settings: Settings): "/pos/home" | "/pos" {

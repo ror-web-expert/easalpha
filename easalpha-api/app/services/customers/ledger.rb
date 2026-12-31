@@ -133,12 +133,24 @@ module Customers
     def aging(customer, as_of: Date.current) = age_rows(grouped_rows([ customer.id ], items: false)[customer.id] || [], as_of)
 
     # Debits (charges, positive adjustments, money paid out to the customer) age from their date; credits (payments,
-    # refunds, negative adjustments) settle the oldest debits first. An entry that was reversed takes no part, nor does
+    # negative adjustments, what is left of a refund after its own order) settle the oldest debits first. An entry that was reversed takes no part, nor does
     # its reversal (standing).
     def age_rows(rows, as_of)
       rows = standing(rows)
-      debits = rows.select { |e| e[:amount_minor].positive? }.map { |e| [ e[:date], e[:amount_minor] ] }
-      remaining = -rows.select { |e| e[:amount_minor].negative? }.sum { |e| e[:amount_minor] }
+      # A refund takes its own order off first (khata audit of 30 Dec 2026, finding 10): taken as money against the oldest
+      # debt, returning yesterday's order made an old debt read as paid and yesterday's as owed. What is left of it (the
+      # order was already paid) settles the oldest debt, as a payment does.
+      returned = rows.select { |e| e[:kind] == "refund" && e[:order_id] }.group_by { |e| e[:order_id] }.transform_values { |list| -list.sum { |e| e[:amount_minor] } }
+      off_own_order = 0
+      debits = rows.select { |e| e[:amount_minor].positive? }.map do |e|
+        back = e[:kind] == "charge" ? [ returned[e[:order_id]].to_i, e[:amount_minor] ].min : 0
+        if back.positive?
+          returned[e[:order_id]] -= back
+          off_own_order += back
+        end
+        [ e[:date], e[:amount_minor] - back ]
+      end
+      remaining = -rows.select { |e| e[:amount_minor].negative? }.sum { |e| e[:amount_minor] } - off_own_order
       buckets = { "current" => 0, "31_60" => 0, "61_90" => 0, "over_90" => 0 }
       debits.each do |day, amount|
         if remaining >= amount
@@ -186,8 +198,12 @@ module Customers
       { as_of: as_of, rows: rows, totals: totals, customers_with_due: rows.size }
     end
 
+    # What is owed and what is held in advance are two figures, and net is one less the other (khata audit of 30 Dec
+    # 2026, finding 08): with only the debt shown, the page did not agree with receivables in the books, which are net.
     def summary
-      { total_outstanding_minor: Customer.active.where("balance_minor > 0").sum(:balance_minor), customers_with_due: Customer.active.where("balance_minor > 0").count,
+      owed = Customer.active.where("balance_minor > 0").sum(:balance_minor)
+      advances = -Customer.active.where("balance_minor < 0").sum(:balance_minor)
+      { total_outstanding_minor: owed, total_advances_minor: advances, net_receivable_minor: owed - advances, customers_in_advance: Customer.active.where("balance_minor < 0").count, customers_with_due: Customer.active.where("balance_minor > 0").count,
         credit_customers: Customer.active.where("balance_minor <> 0 or credit_limit_minor is not null").count, total_customers: Customer.active.count,
         collected_this_month_minor: CustomerPayment.where(direction: "received").where("received_at >= ?", Time.current.beginning_of_month).sum(:amount_minor) }
     end

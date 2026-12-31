@@ -88,7 +88,7 @@ export function PosShell({ children, title, simple }: { children: React.ReactNod
     return (
       <div className="flex h-dvh flex-col">
         <SimpleHeader back="/pos/home" backLabel="Home" title={simple?.title ?? (typeof title === "string" ? title : "EasAlpha")} subtitle={simple?.subtitle} right={simple?.right} />
-        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        <div className="till-compact min-h-0 flex-1 overflow-y-auto">{children}</div>
       </div>
     );
   }

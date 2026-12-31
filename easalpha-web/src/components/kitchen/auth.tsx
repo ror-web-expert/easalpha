@@ -87,7 +87,8 @@ export function KitchenGate({ children, title, theme = "dark" }: { children: Rea
 }
 
 /** Short beep patterns via WebAudio. The context is created on the first tap, as browsers require. */
-export function useBeep() {
+/** volume: 10 to 100 (Settings, KDS Timer); 60 is how loud the screens have always been. */
+export function useBeep(volume = 60) {
   const [ctx, setCtx] = useState<AudioContext | null>(null);
   useEffect(() => {
     const unlock = () => { try { setCtx((c) => c ?? new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)()); } catch {} };
@@ -99,10 +100,10 @@ export function useBeep() {
     try {
       pattern.forEach((f, i) => {
         const o = ctx.createOscillator(); const g = ctx.createGain();
-        o.type = "sine"; o.frequency.value = f; g.gain.value = 0.15;
+        o.type = "sine"; o.frequency.value = f; g.gain.value = 0.25 * (volume / 100);
         o.connect(g); g.connect(ctx.destination);
         o.start(ctx.currentTime + i * 0.18); o.stop(ctx.currentTime + i * 0.18 + 0.15);
       });
     } catch {}
-  }, [ctx]);
+  }, [ctx, volume]);
 }

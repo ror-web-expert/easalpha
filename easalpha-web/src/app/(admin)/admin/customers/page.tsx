@@ -60,7 +60,7 @@ export default function CustomersPage() {
   const list = usePagedList<ListCustomer>(["customers"], "/customers", { q: dq, group_id: group, status, source, with_balance: khata && withBalance ? "true" : "" }, { enabled: tab === "customers" });
   // ARFAPOS Duplicates tab: customers whose names match once spaces, case and dots are ignored, or who share a guardian phone.
   const duplicates = useList<DuplicateGroup>("customer_duplicate_groups", "/customers/duplicate_groups", {}, tab === "duplicates");
-  const summary = useQuery({ queryKey: ["ledger_summary"], queryFn: () => api<{ total_outstanding_minor: number; customers_with_due: number; credit_customers: number; total_customers: number; collected_this_month_minor: number }>("/customers/ledger_summary"), enabled: khata });
+  const summary = useQuery({ queryKey: ["ledger_summary"], queryFn: () => api<{ total_advances_minor: number; net_receivable_minor: number; customers_in_advance: number; total_outstanding_minor: number; customers_with_due: number; credit_customers: number; total_customers: number; collected_this_month_minor: number }>("/customers/ledger_summary"), enabled: khata });
   // Status counts for the tabs come from the insights totals (one cheap call; rows are capped at 1).
   // GET /customers/insights needs customers.manage; someone who may only look (an accountant) gets the list without the
   // counts, not a failed call (QA of 6 Nov 2026, P5).
@@ -104,6 +104,8 @@ export default function CustomersPage() {
         <Cards>
           <SummaryCard label="Total customers" value={s?.total_customers ?? 0} sub={`${s?.credit_customers ?? 0} on credit`} />
           <SummaryCard label="To receive" value={formatMoney(s?.total_outstanding_minor)} sub={`${s?.customers_with_due ?? 0} customers owe`} tone="warning" />
+          <SummaryCard label="Held in advance" value={formatMoney(s?.total_advances_minor)} sub={`${s?.customers_in_advance ?? 0} customers paid ahead`} />
+          <SummaryCard label="Net receivable" value={formatMoney(s?.net_receivable_minor)} sub="To receive, less advances" />
           <SummaryCard label="Collected this month" value={formatMoney(s?.collected_this_month_minor)} tone="success" />
           <Link href="/admin/customers/ar-aging"><SummaryCard label="Customer AR Aging" value="Open" sub="Who owes for how long" tone="neutral" className="h-full hover:border-primary" /></Link>
         </Cards>

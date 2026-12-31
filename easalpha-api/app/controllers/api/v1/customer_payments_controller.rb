@@ -49,17 +49,24 @@ module Api
       # POST /customers/:customer_id/payments  amount_minor, method_code, reference, direction (received|paid),
       # received_on? (YYYY-MM-DD, needs khata.adjust), payment_id? (the till's own UUID for this press: the same id again,
       # a double press or a retry after a timeout, answers with the payment already recorded, never a second one),
-      # approver_pin? (a manager's PIN when the user lacks khata.collect).
+      # approver_pin? (a manager's PIN when the user lacks khata.collect), same_reference? (true: the reference is on
+      # another receipt and this is other money; needs khata.adjust or a manager's PIN).
       def create
         customer = Customer.active.find(params[:id])
         payment_id = params[:payment_id].to_s.presence
         raise Api::Errors::BadRequest.new("payment.id", "payment_id must be a UUID") if payment_id && !payment_id.match?(UUID)
         return render_existing(customer, payment_id) if payment_id && CustomerPayment.exists?(id: payment_id)
         approver = current_membership.can?("customers.manage") ? current_membership : require_approval!("khata.collect")
+        # same_reference: the cashier was told the reference is on another receipt and says it is other money; that
+        # needs someone who may adjust accounts, by right or by a manager's PIN.
+        same_ref_approver = ActiveModel::Type::Boolean.new.cast(params[:same_reference]) ? require_approval!("khata.adjust") : nil
         cp = Payments::Khata.receive!(customer, id: payment_id, amount_minor: params.require(:amount_minor).to_i, method_code: params.require(:method_code), reference: params[:reference],
                                       actor: current_membership, branch: current_branch, shift: current_shift, direction: params[:direction].presence_in(%w[received paid]) || "received",
-                                      received_on: params[:received_on].presence)
+                                      received_on: params[:received_on].presence, check_reference: true, same_reference_ok: same_ref_approver.present?)
         AuditLog.record(action: "approve", record: cp, after: { permission: "khata.collect", approved_by: approver.id, for: current_membership.id }) unless approver == current_membership
+        if same_ref_approver && Payments::Khata.receipt_with_reference(cp.reference)&.id != cp.id
+          AuditLog.record(action: "approve", record: cp, after: { permission: "khata.adjust", same_reference: cp.reference, approved_by: same_ref_approver.id, for: current_membership.id })
+        end
         render json: { payment: PaymentSerializers.customer_payment(cp), customer: CustomerSerializers.customer(customer.reload) }, status: :created
       rescue ActiveRecord::RecordNotUnique
         # Two presses at once: the second waited on the customer's row lock, then found the first payment's id taken.

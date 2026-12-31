@@ -37,7 +37,7 @@ module Customers
     def bill!(customer, bill:, link:, attach_pdf: true)
       vars = Whatsapp::Account.variables_for(customer).merge(
         period: bill[:period_label], previous_balance: rupees(bill[:brought_forward_minor]), period_charges: rupees(bill[:totals][:charges_minor]),
-        period_payments: rupees(bill[:totals][:payments_minor]), due_amount: rupees([ bill[:closing_balance_minor], 0 ].max), due_on: bill[:due_on]&.strftime("%-d %b %Y") || "-", link: link
+        period_payments: rupees(bill[:totals][:payments_minor]), due_amount: rupees([ [ bill[:closing_balance_minor], customer.balance_minor ].min, 0 ].max), due_on: bill[:due_on]&.strftime("%-d %b %Y") || "-", link: link
       )
       document = attach_pdf ? { "kind" => "customer_bill", "customer_id" => customer.id, "from" => bill[:from].to_s, "to" => bill[:to].to_s, "due_on" => bill[:due_on]&.to_s, "filename" => bill[:filename] } : nil
       deliver(customer, "account_bill", vars, document: document, strict: true)

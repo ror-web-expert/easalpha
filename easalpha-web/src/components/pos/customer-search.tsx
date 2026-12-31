@@ -114,7 +114,7 @@ export function CustomerSearch({ onPick, onAddNew, autoFocus, className, compact
     <div className={cn("space-y-3", className)}>
       <div className="relative">
         {simple ? (
-          <label className="flex min-h-12 items-center gap-2 rounded-xl border border-border bg-page px-3 text-fg-muted focus-within:border-2 focus-within:border-pos-bar focus-within:bg-high">
+          <label className="flex min-h-[var(--t-ctl)] items-center gap-2 rounded-[9px] border border-border-strong bg-page px-3 text-fg-muted focus-within:border-2 focus-within:border-pos-bar focus-within:bg-high">
             <UserRound className="h-4.5 w-4.5 shrink-0" />
             <span className="text-[13px] font-semibold text-fg">Customer</span>
             <input value={q} onChange={(e) => { setQ(e.target.value); setEnterFor(null); }} autoFocus={autoFocus} aria-label="Search customers" data-simple-customer

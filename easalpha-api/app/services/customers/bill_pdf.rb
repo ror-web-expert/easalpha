@@ -25,7 +25,7 @@ module Customers
       tiles << [ "Refunds", t[:refunds_minor] ] if t[:refunds_minor].to_i.nonzero?
       tiles << [ "Paid to you", t[:paid_out_minor] ] if t[:paid_out_minor].to_i.nonzero?
       tiles << [ opening ? "Opening & adjustments" : "Adjustments", t[:adjustments_minor] ] if t[:adjustments_minor].to_i.nonzero? || tiles.size == 3
-      tiles << [ "Amount due", [ b[:closing_balance_minor], 0 ].max ]
+      tiles << [ b.key?(:balance_now_minor) && b[:balance_now_minor] != b[:closing_balance_minor] ? "Closing balance" : "Amount due", [ b[:closing_balance_minor], 0 ].max ]
     end
 
     # A purchase line charges only what went on the account; when the order was part paid another way, it says so
@@ -41,6 +41,16 @@ module Customers
       other = total - e[:amount_minor].to_i
       note = other.positive? && total.positive? ? "(order #{money(total)}, #{money(other)} paid at the till)" : nil
       [ [ "Order #{e[:order_label]}", note ].compact.join(" "), e[:items].presence ].compact.join(": ")
+    end
+
+    # What to pay is today's balance, not the closing balance of a period that has since been paid or added to.
+    def self.pay_message(b)
+      now = b.fetch(:balance_now_minor, b[:closing_balance_minor])
+      changed = now != b[:closing_balance_minor]
+      return "You have #{money(-now)} in advance on your account#{' today' if changed}. Thank you." if now.negative?
+      return changed ? "Nothing is due today. This bill has been settled. Thank you." : "Nothing is due. Thank you." if now.zero?
+      since = changed ? "Your balance today is #{money(now)}, after purchases and payments since this bill. " : ""
+      "#{since}Please pay #{money(now)}#{b[:due_on] ? " by #{b[:due_on].strftime('%-d %b %Y')}" : ''}. Quote khata no. #{b[:customer][:khata_no]} when you pay."
     end
 
     def self.money(minor) = "#{'-' if minor.to_i.negative?}Rs #{ActiveSupport::NumberHelper.number_to_delimited(format('%.2f', minor.to_i.abs / 100.0))}"
@@ -155,14 +165,7 @@ module Customers
       end
       pdf.move_down 14
 
-      due = [ b[:closing_balance_minor], 0 ].max
-      msg = if b[:closing_balance_minor].negative?
-        "You have #{money(-b[:closing_balance_minor])} in advance on your account. Thank you."
-      elsif due.zero?
-        "Nothing is due. Thank you."
-      else
-        "Please pay #{money(due)}#{b[:due_on] ? " by #{date(b[:due_on])}" : ''}. Quote khata no. #{cust[:khata_no]} when you pay."
-      end
+      msg = self.class.pay_message(b)
       pdf.fill_color NAVY
       pdf.text msg, size: 10, style: :bold
       pdf.fill_color MUTED

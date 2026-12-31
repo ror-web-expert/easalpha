@@ -17,7 +17,9 @@ vi.mock("@/store/catalog", () => {
   return { useCatalogStore: Object.assign((sel: (s: typeof state) => unknown) => sel(state), { getState: () => state }) };
 });
 vi.mock("@/lib/pos-actions", () => ({ listLocalOrders: async () => h.rows, refreshOrdersFromServer: async () => undefined }));
-vi.mock("@/components/pos/simple-chrome", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/components/pos/simple-chrome")>()), SimpleHomeHeader: () => null }));
+vi.mock("@/components/pos/simple-chrome", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/components/pos/simple-chrome")>()), TillTopBar: () => null, TillBottomBar: () => null }));
+
+vi.mock("@/components/pos/home-tools", () => ({ DailySales: () => null, Calculator: () => null }));
 
 import PosHomePage from "./page";
 
@@ -39,7 +41,7 @@ describe("simple Home", () => {
     render(<PosHomePage />);
     const scroll = await screen.findByTestId("active-orders-scroll");
     await waitFor(() => expect(within(scroll).getAllByRole("row")).toHaveLength(1 + 7));
-    expect(scroll.className).toContain("max-h-[357px]");
+    expect(scroll.className).toContain("max-h-[273px]");
     expect(scroll.className).toContain("overflow-auto");
     expect(scroll.className).toContain("scrollbar-visible");
     fireEvent.click(within(scroll).getByText("#3"));

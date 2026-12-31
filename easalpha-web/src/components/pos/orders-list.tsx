@@ -44,6 +44,8 @@ export function orderPlace(o: Pick<LocalOrder, "order_type" | "table_code">): st
   return "Counter";
 }
 
+const DENSE_TAB = "flex h-[max(28px,var(--t-step))] items-center justify-between rounded-lg px-2.5 text-xs font-semibold whitespace-nowrap transition";
+
 export interface OrdersListProps {
   /** The orders this list may show, before the search and the type tabs. */
   rows: readonly LocalOrder[];
@@ -68,9 +70,12 @@ export interface OrdersListProps {
   label?: string;
   /** Quick Pay on the cards: solid green, or outlined with the selected card solid (design review, 23 Dec 2026). */
   quickPayStyle?: "solid" | "outline";
+  /** The simple till's compact look (approved design, 31 Dec 2026); the classic till keeps its own. */
+  dense?: boolean;
 }
 
 export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function OrdersList(p, searchRef) {
+  const d = p.dense;
   const thresholds = p.thresholds ?? DEFAULT_AGE;
   const now = p.now ?? Date.now();
   const bySearch = filterOrders(p.rows, { q: p.q });
@@ -78,40 +83,45 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
   const counts = Object.fromEntries(ORDER_TYPES.map((t) => [t, bySearch.filter((o) => startingOrderType(o.order_type) === t).length])) as Record<string, number>;
   const unpaid = p.unpaidMinor ?? shown.filter(owesMoney).reduce((s, o) => s + (o.total_minor - o.paid_minor), 0);
   return (
-    <nav aria-label={p.label ?? "Order list"} className={cn("flex min-h-0 flex-col gap-2.5", p.className)}>
+    <nav aria-label={p.label ?? "Order list"} className={cn("flex min-h-0 flex-col", d ? "gap-[7px]" : "gap-2.5", p.className)}>
       <div className="flex gap-2">
-        <label className={cn("flex min-w-0 flex-1 items-center gap-2 rounded-[14px] border-2 border-pos-bar bg-high px-3 text-fg-muted", p.compact ? "min-h-11" : "min-h-12")}>
+        <label className={cn("flex min-w-0 flex-1 items-center gap-2 px-3", d ? "h-[var(--t-ctl)] rounded-[9px] border border-border-strong bg-page text-fg-secondary focus-within:border-teal-700" : cn("rounded-[14px] border-2 border-pos-bar bg-high text-fg-muted", p.compact ? "min-h-11" : "min-h-12"))}>
           <Search className="h-4.5 w-4.5 shrink-0" />
           <input ref={searchRef} type="search" value={p.q} onChange={(e) => p.onQ(e.target.value)} placeholder="Token, table, name, item" aria-label="Search orders"
-            className="min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-fg-muted"
+            className={cn("min-w-0 flex-1 bg-transparent text-fg outline-none", d ? "text-[13px] placeholder:text-fg-secondary" : "text-[15px] placeholder:text-fg-muted")}
             onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); p.onEnter?.(shown[0] ?? null); } }} />
           {p.q ? <button type="button" aria-label="Clear search" onClick={() => p.onQ("")} className="grid h-8 w-8 shrink-0 place-items-center rounded-full hover:bg-fg/8"><X className="h-4 w-4" /></button> : null}
         </label>
         {p.onRefresh ? (
           <button type="button" aria-label="Refresh" title={p.offline ? "Offline: the till's own list" : "Refresh from the server"} onClick={p.onRefresh} disabled={p.refreshing || p.offline}
-            className={cn("grid shrink-0 place-items-center rounded-[14px] border border-border-strong bg-high text-fg hover:bg-muted disabled:opacity-40", p.compact ? "h-11 w-11" : "h-12 w-12")}>
+            className={cn("grid shrink-0 place-items-center border border-border-strong bg-high text-fg hover:bg-muted disabled:opacity-40", d ? "h-[var(--t-ctl)] w-[var(--t-ctl)] rounded-[9px]" : cn("rounded-[14px]", p.compact ? "h-11 w-11" : "h-12 w-12"))}>
             <RefreshCw className={cn("h-4.5 w-4.5", p.refreshing && "animate-spin")} />
           </button>
         ) : null}
       </div>
-      <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Order type">
+      <div className={cn("grid", d ? "grid-cols-2 gap-[5px]" : "grid-cols-3 gap-1.5")} role="group" aria-label="Order type">
+        {d ? (
+          <button type="button" aria-pressed={p.type === "all"} onClick={() => p.onType("all")} className={cn(DENSE_TAB, p.type === "all" ? "bg-[#0b1f3a] text-white" : "border border-border bg-page text-fg")}>
+            <span>All</span><span className="tabular">{bySearch.length}</span>
+          </button>
+        ) : null}
         {ORDER_TYPES.map((t) => {
           const on = p.type === t;
           return (
             <button key={t} type="button" aria-pressed={on} onClick={() => p.onType(on ? "all" : t)}
-              className={cn("flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[13px] font-semibold transition", typeBadgeClass(t), on ? "ring-2 ring-pos-bar ring-offset-1" : "opacity-90 hover:opacity-100")}>
+              className={d ? cn(DENSE_TAB, typeBadgeClass(t), on && "ring-2 ring-teal-700") : cn("flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[13px] font-semibold transition", typeBadgeClass(t), on ? "ring-2 ring-pos-bar ring-offset-1" : "opacity-90 hover:opacity-100")}>
               <span className="truncate">{ORDER_TYPE_LABELS[t]}</span>
-              <span className={cn("grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold tabular", counts[t] ? "bg-red-600 text-white" : "bg-black/10 text-fg-secondary")} data-testid={`type-count-${t}`}>{counts[t]}</span>
+              <span className={d ? "tabular" : cn("grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold tabular", counts[t] ? "bg-red-600 text-white" : "bg-black/10 text-fg-secondary")} data-testid={`type-count-${t}`}>{counts[t]}</span>
             </button>
           );
         })}
       </div>
       {p.extraFilters}
-      <div className="flex items-center justify-between gap-2 px-0.5 text-[13px]">
+      <div className={cn("flex items-center justify-between gap-2 px-0.5", d ? "text-xs" : "text-[13px]")}>
         <span className="font-semibold text-fg" data-testid="orders-count">{shown.length} of {bySearch.length} order{bySearch.length === 1 ? "" : "s"}</span>
         <span className={cn("font-bold tabular", unpaid > 0 ? "text-red-700" : "text-fg-muted")} data-testid="orders-unpaid">{formatMoney(unpaid, p.currency)} unpaid</span>
       </div>
-      <div data-testid="order-list-scroll" className="scrollbar-visible flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
+      <div data-testid="order-list-scroll" className={cn("scrollbar-visible flex min-h-0 flex-1 flex-col overflow-y-auto pr-1", d ? "gap-1.5" : "gap-2")}>
         {shown.map((o) => {
           const current = p.selectedId === o.id;
           const open = OPEN_STATUSES.includes(o.status);
@@ -121,16 +131,16 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
           const owes = !rejected && owesMoney(o);
           const pending = open && !rejected && isPreparing(o);
           return (
-            <div key={o.id} className={cn("flex flex-col gap-1.5 rounded-2xl p-2.5 text-left transition", current ? "border-2 border-pos-bar bg-primary-soft" : "border border-border bg-high hover:border-border-strong")}>
+            <div key={o.id} className={cn("flex shrink-0 flex-col gap-1.5 text-left transition", d ? cn("rounded-[10px] border-2 px-2.5 py-1.5", current ? "border-teal-700 bg-teal-50 dark:bg-teal-950" : "border-border bg-page hover:border-border-strong") : cn("rounded-2xl p-2.5", current ? "border-2 border-pos-bar bg-primary-soft" : "border border-border bg-high hover:border-border-strong"))}>
               <button type="button" aria-current={current || undefined} onClick={() => p.onSelect(o)} className="flex flex-col gap-1 text-left">
                 <span className="flex items-center gap-2">
-                  <span className="text-lg font-bold leading-tight">{orderName(o)}</span>
+                  <span data-testid="order-name" className={cn("font-bold leading-tight", d ? "text-[15px]" : "text-lg")}>{orderName(o)}</span>
                   {o.day_number ? <span className="truncate font-mono text-[11px] text-fg-muted" data-testid="row-day-number">{o.day_number}</span> : null}
-                  <span className="ml-auto text-base font-bold tabular">{formatMoney(o.total_minor, p.currency)}</span>
+                  <span className={cn("ml-auto whitespace-nowrap font-bold tabular", d ? "text-sm" : "text-base")}>{formatMoney(o.total_minor, p.currency)}</span>
                 </span>
-                <span className="flex items-center gap-1.5 text-[13px] text-fg-secondary">
+                <span className={cn("flex items-center gap-1.5 text-fg-secondary", d ? "text-xs" : "text-[13px]")}>
                   <SimplePill className={cn("px-2 py-0.5 text-xs", typeBadgeClass(o.order_type))}>{typeLabel(o.order_type)}</SimplePill>
-                  <span className="truncate">{orderPlace(o)}</span>
+                  <span className="truncate">{[orderPlace(o), d ? o.waiter_name ?? o.customer_name : null].filter(Boolean).join(" · ")}</span>
                   {open ? <span className={cn("ml-auto shrink-0 text-xs", age.className)} data-age={age.tone}>{age.label}</span> : <span className="ml-auto shrink-0 text-xs text-fg-muted">{formatTime(o.created_at)}</span>}
                 </span>
                 <span className="flex flex-wrap items-center gap-1.5">
@@ -138,12 +148,12 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
                   {!open || ["ready", "served", "dispatched", "held", "draft"].includes(o.status) ? <SimplePill className={cn("px-2 py-0.5 text-xs", st.className)}>{st.label}</SimplePill> : null}
                   {open && !["held", "draft"].includes(o.status) ? (owes ? <SimplePill className="bg-rose-100 px-2 py-0.5 text-xs text-rose-800">{o.paid_minor > 0 ? "Part paid" : "Unpaid"}</SimplePill> : o.paid_minor > 0 || o.is_staff_meal ? <SimplePill className="bg-green-100 px-2 py-0.5 text-xs text-green-800">Paid</SimplePill> : null) : null}
                   {o.local_only ? <SimplePill className="bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Not synced</SimplePill> : null}
-                  {carriedOver(o, p.day) ? <SimplePill className="bg-red-100 px-2 py-0.5 text-xs text-red-800">{carriedOverLabel(o, p.day)}</SimplePill> : null}
-                  {o.waiter_name ? <span className="ml-auto truncate text-xs text-fg-muted">{o.waiter_name}</span> : o.customer_name ? <span className="ml-auto truncate text-xs text-fg-muted">{o.customer_name}</span> : null}
+                  {carriedOver(o, p.day) ? <SimplePill className="bg-red-100 px-2 py-0.5 text-xs text-red-800">{d ? carriedOverLabel(o, p.day).replace("Carried over from", "From") : carriedOverLabel(o, p.day)}</SimplePill> : null}
+                  {d ? null : o.waiter_name ? <span className="ml-auto truncate text-xs text-fg-muted">{o.waiter_name}</span> : o.customer_name ? <span className="ml-auto truncate text-xs text-fg-muted">{o.customer_name}</span> : null}
                 </span>
               </button>
               {p.onQuickPay && open && owes && !["held", "draft"].includes(o.status) ? (
-                <button type="button" onClick={() => p.onQuickPay!(o)} className={cn("min-h-11 w-full rounded-xl text-sm font-bold transition active:scale-[0.99]", p.quickPayStyle === "outline" && p.selectedId !== o.id ? "border-2 border-success bg-high text-success-ink hover:bg-success-soft" : "bg-success text-white hover:brightness-110")} data-testid={`quick-pay-${o.id}`}>
+                <button type="button" onClick={() => p.onQuickPay!(o)} className={cn("w-full font-bold transition active:scale-[0.99]", d ? "h-[var(--t-step)] rounded-md text-xs" : "min-h-11 rounded-xl text-sm", p.quickPayStyle === "outline" && p.selectedId !== o.id ? "border-2 border-success bg-high text-success-ink hover:bg-success-soft" : "bg-success text-white hover:brightness-110")} data-testid={`quick-pay-${o.id}`}>
                   Quick Pay · {formatMoney(o.total_minor - o.paid_minor, p.currency)}
                 </button>
               ) : null}
