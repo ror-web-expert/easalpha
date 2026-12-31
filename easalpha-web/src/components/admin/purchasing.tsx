@@ -187,9 +187,12 @@ export function PurchaseLineEditor({ lines, onChange, units, showCost = true, sh
     const base: Partial<PurchaseLine> = { item, unit_id: unit.id, unit_cost_minor: l.cost_touched ? l.unit_cost_minor : pickedItemCost(item, units) };
     setLine(l.key, { ...base, ...(onPickItem ? onPickItem(l, item) : {}) });
   };
-  const cols = cn("grid items-end gap-2", showCost && showBatch ? "sm:grid-cols-[1fr_90px_110px_130px_110px_130px_40px]" : showCost ? "sm:grid-cols-[1fr_100px_120px_140px_40px]" : "sm:grid-cols-[1fr_110px_120px_40px]");
+  const cols = cn("grid items-end gap-2", showCost && showBatch ? "sm:grid-cols-[1fr_1.2fr_1.4fr_1.2fr_1.5fr_40px] @3xl:grid-cols-[1fr_90px_110px_130px_110px_130px_40px]" : showCost ? "sm:grid-cols-[1fr_100px_120px_140px_40px]" : "sm:grid-cols-[1fr_110px_120px_40px]");
+  // With batch and expiry the line has seven fields: in a narrow card the item takes a row of its own, else its box was
+  // squeezed to an icon (live walk, 31 Dec 2026).
+  const itemCell = showCost && showBatch ? "sm:col-span-full @3xl:col-span-1" : undefined;
   return (
-    <div className={cn("space-y-3", className)}>
+    <div className={cn("@container space-y-3", className)}>
       {lines.map((l, idx) => {
         const kindUnits = unitsOfKind(units, l.item?.base_unit.kind);
         const unit = kindUnits.find((u) => u.id === l.unit_id) ?? l.item?.base_unit;
@@ -197,7 +200,7 @@ export function PurchaseLineEditor({ lines, onChange, units, showCost = true, sh
         return (
           <div key={l.key} className="rounded-md border p-3">
             <div className={cols}>
-              <Field label={idx === 0 ? "Item" : undefined}><ItemPicker value={l.item} onPick={(it) => pick(l, it)} autoFocus={idx === lines.length - 1 && !l.item && idx > 0} /></Field>
+              <div className={itemCell}><Field label={idx === 0 ? "Item" : undefined}><ItemPicker value={l.item} onPick={(it) => pick(l, it)} autoFocus={idx === lines.length - 1 && !l.item && idx > 0} /></Field></div>
               <Field label={idx === 0 ? "Unit" : undefined}>
                 <Select value={l.unit_id} disabled={!l.item} onChange={(e) => {
                   const nu = kindUnits.find((u) => u.id === e.target.value);

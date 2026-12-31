@@ -32,7 +32,7 @@ export function PageHeader({ icon: Icon, title, description, actions, meta, clas
           {description ? <p className="mt-1 text-sm leading-5 text-white/80">{description}</p> : null}
         </div>
       </div>
-      {actions ? <div className="band-actions flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? <div className="band-actions flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
     </div>
   );
 }
