@@ -5,26 +5,17 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { RefreshCw } from "lucide-react";
 import { useSuperApi, superKey } from "@/components/super/api";
 import { ErrorNote, SuperPageHeader } from "@/components/super/shell";
-import { actionLabel, actionVariant, auditNotes, entityLabel } from "@/components/admin/audit-filters";
+import { actionLabel, actionVariant, entityLabel } from "@/components/admin/audit-filters";
 import { FilterBar, LoadMore, SearchInput } from "@/components/admin/page";
 import type { Page, SuperActivityOptions, SuperActivityRow } from "@/lib/types";
 import { Badge, Button, Dialog, EmptyRow, Input, Loading, Select, Table, Tabs, TBody, TD, TH, THead, TR } from "@/components/ui";
 import { formatDateTime } from "@/lib/dates";
-import { formatMoney } from "@/lib/money";
+import { activityDetails } from "@/components/super/activity-details";
 import { useDebounced } from "@/lib/hooks";
 
 type By = "stores" | "super";
 
 const PLAIN: Record<string, string> = { create: "Added", update: "Changed", delete: "Deleted", cancel: "Cancelled", void: "Voided", refund: "Refunded" };
-
-/** The item and its price or total when the record holds one: "Zinger Burger · Rs 450". */
-export function activityDetails(a: Pick<SuperActivityRow, "before" | "after">): string {
-  const note = auditNotes(a);
-  const row = !a.before !== !a.after ? (a.after ?? a.before)! : {};
-  const amount = ["base_price_minor", "price_minor", "total_minor", "amount_minor"].map((k) => row[k]).find((v): v is number => typeof v === "number" && v > 0);
-  if (amount === undefined) return note;
-  return note.startsWith("Changed ") ? formatMoney(amount, "PKR") : `${note} · ${formatMoney(amount, "PKR")}`;
-}
 
 // The owner panel's Activity page (31 Dec 2026): what every store did in the last 30 days, or one store, and what the
 // super admins did. A store sees only its own rows, without the super admins', under Settings, Audit Logs.

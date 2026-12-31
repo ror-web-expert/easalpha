@@ -8,7 +8,8 @@ let params = "";
 vi.mock("@/components/super/api", () => ({ useSuperApi: () => sapi, superKey: (...p: unknown[]) => ["super", ...p] }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }), useSearchParams: () => new URLSearchParams(params), usePathname: () => "/super/activity" }));
 
-import SuperActivityPage, { activityDetails } from "./page";
+import { activityDetails } from "@/components/super/activity-details";
+import SuperActivityPage from "./page";
 
 const row = (over = {}) => ({ id: "1", action: "void", table_name: "orders", entity: "Orders", record_id: "r1", user_id: "u1", user_name: "Bilal", device_id: null, approved_by_user_id: null, approved_by_name: "Sana", before: { status: "open" }, after: { status: "voided" }, ip: null, occurred_at: "2026-12-31T10:00:00Z", business: { id: "b1", name: "Karachi Grill" }, branch_name: "Gulberg", device_name: "Counter 1", ...over });
 
