@@ -99,15 +99,15 @@ describe("the seven buttons", () => {
   });
 });
 
-// The approved compact look of the simple till (31 Dec 2026): the same actions and rules, in one row with Pay first.
+// The approved compact look of the simple till (31 Dec 2026): the same actions and rules, in the order and colours of the upgrade spec, 1.10.
 describe("the compact detail", () => {
-  it("offers Pay with the amount, Add items, both prints, the type, Reopen, Complete and Cancel", () => {
+  it("offers the prints, Add items, the types and Reopen, then Pay with the amount, Cancel and Complete", () => {
     const { onTakePayment, onAddItems, a } = draw(base, actions(), { dense: true });
-    expect(names()).toEqual(["Pay Rs 1,430 F10", "Add items", "Print bill", "Print token", "Make delivery", "Reopen", "Complete", "Cancel"]);
+    expect(names()).toEqual(["Print bill", "Print token", "Add items", "Takeaway", "Delivery", "Reopen", "Pay Rs 1,430 F10", "Cancel", "Complete"]);
     fireEvent.click(screen.getByTestId("btn-take-payment")); expect(onTakePayment).toHaveBeenCalledWith(base, false);
     fireEvent.click(screen.getByTestId("btn-add-items")); expect(onAddItems).toHaveBeenCalledWith(base);
     fireEvent.click(screen.getByTestId("btn-cancel")); expect(a.cancel).toHaveBeenCalledWith(base);
-    fireEvent.click(screen.getByRole("button", { name: "Make delivery" })); expect(a.switchType).toHaveBeenCalledWith(base, "delivery");
+    fireEvent.click(screen.getByTestId("btn-delivery")); expect(a.switchType).toHaveBeenCalledWith(base, "delivery");
     expect(screen.getByTestId("btn-reopen")).toBeDisabled();
   });
   it("on a completed order leaves only the prints and Reopen", () => {
@@ -121,5 +121,26 @@ describe("the compact detail", () => {
     draw({ ...base, paid_minor: 43000 } as unknown as LocalOrder, actions(), { dense: true });
     expect(screen.getByRole("region", { name: "Payment summary" })).toHaveTextContent("Still to payRs 1,000");
     expect(screen.getByText("Chicken karahi").closest("tr")).toHaveTextContent("2 ×Chicken karahiRs 590Rs 1,180");
+  });
+  it("blocks every action on a cancelled order and says why", () => {
+    draw({ ...base, status: "voided", void_reason: "Wrong order" } as unknown as LocalOrder, actions(), { dense: true });
+    for (const id of ["btn-take-payment", "btn-add-items", "btn-cancel", "btn-complete", "btn-takeaway", "btn-delivery"]) expect(screen.getByTestId(id)).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Print bill" })).toBeDisabled();
+    expect(screen.getByTestId("btn-delivery")).toHaveAttribute("title", "This order is cancelled");
+  });
+  it("prints an update once items were added after the first slip, and says Printing while it runs", () => {
+    const more = { ...base, lines: [{ ...base.lines[0], sent_at: "2026-12-22T10:00:00Z" }, { ...base.lines[1], sent_at: "2026-12-22T10:20:00Z" }] } as unknown as LocalOrder;
+    draw(more, { ...actions(), busy: "print" } as OrderActions, { dense: true });
+    expect(names()).toEqual(expect.arrayContaining(["Printing...", "Print update"]));
+  });
+  it("lists what is inside a deal, and the history with who did it and the old and new total", () => {
+    const o = { ...base, lines: [{ ...base.lines[0], deal_id: "d-1", name: "Pizza party", deal_contents: ["6 × Wings", "1 × Cola"] }],
+      story: [{ id: "e1", type: "punched", user: "Haroon", role: "Cashier", at: "2026-12-22T10:00:00Z", diff: null, amount_before: null, amount_after: 143000, note: null },
+        { id: "e2", type: "edited", user: "Bilal", role: "Manager", at: "2026-12-22T10:10:00Z", diff: { added: [{ name: "Naan", quantity: "1.0" }], removed: [], changed: [] }, amount_before: 143000, amount_after: 150000, note: null }] } as unknown as LocalOrder;
+    draw(o, actions(), { dense: true });
+    expect(screen.getByText("DEAL")).toBeInTheDocument(); expect(screen.getByText("6 × Wings")).toBeInTheDocument();
+    const h = screen.getByRole("region", { name: "History and changes" });
+    expect(h).toHaveTextContent("2 events"); expect(h).toHaveTextContent("Bilal"); expect(h).toHaveTextContent("+ Naan × 1"); expect(h).toHaveTextContent("Rs 1,430 → Rs 1,500");
+    expect(h.textContent!.indexOf("Edited")).toBeLessThan(h.textContent!.indexOf("Punched"));
   });
 });

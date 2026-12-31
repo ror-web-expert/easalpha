@@ -334,7 +334,7 @@ describe("the Token button and what saves sent with no slip (review of 22 Dec 20
     h.params = new URLSearchParams("focus=o-7");
     h.listLocal = async () => [order];
     render(<OrdersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Print token" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Print (token|update)$/ }));
     await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
     const text = vi.mocked(printJob).mock.calls[0][0].lines.map((l) => (l as { text?: string }).text).join("\n");
     expect(text).toBe("1  Naan\n2  Fries"); // the latest round, and the fries the kitchen has no paper for
@@ -353,7 +353,7 @@ describe("the Token button and what saves sent with no slip (review of 22 Dec 20
     h.params = new URLSearchParams("focus=o-8");
     h.listLocal = async () => [{ ...order, id: "o-8", label: "#8", lines: [large] } as unknown as LocalOrder];
     render(<OrdersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Print token" })); // its only line: no add-on round by time
+    fireEvent.click(await screen.findByRole("button", { name: /^Print (token|update)$/ })); // its only line: no add-on round by time
     await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
     const text = vi.mocked(printJob).mock.calls[0][0].lines.map((l) => (l as { text?: string }).text).join("\n");
     expect(text).toBe("1  Pizza (Large)\nInstead of: 1 Pizza (Small)");
@@ -369,7 +369,7 @@ describe("the Token button and what saves sent with no slip (review of 22 Dec 20
     h.params = new URLSearchParams("focus=o-7");
     h.listLocal = async () => [order];
     render(<OrdersPage />);
-    fireEvent.click(await screen.findByRole("button", { name: "Print token" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Print (token|update)$/ }));
     await waitFor(() => expect(printJob).toHaveBeenCalledTimes(1));
     expect(unprintedFor("o-7")).not.toBeNull();
   });

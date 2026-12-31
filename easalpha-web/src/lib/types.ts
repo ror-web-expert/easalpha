@@ -243,7 +243,11 @@ export interface Catalog {
   quick_add_items?: QuickAddItem[];
   /** Active regular discount tiers, so the till prices a regular customer's order offline (pos-regular). */
   regular_discount_tiers?: RegularDiscountTier[];
+  /** The counters this till can sell from (Products, Areas); null while areas are off. */
+  selling_areas?: TillAreas | null;
 }
+/** own_id: the area the admin put this till on; held: it may sell from that one only. */
+export interface TillAreas { own_id: ID | null; held: boolean; areas: { id: ID; name: string; category_ids: ID[] }[] }
 
 // ---- Orders ----
 export type OrderType = "dine_in" | "takeaway" | "delivery" | "walk_in";
@@ -549,7 +553,7 @@ export interface SyncChanges {
   cursor: string; since: string | null; business: Business; branch: Branch; menus: Menu[]; categories: Category[]; products: Product[];
   modifier_groups: ModifierGroup[]; deals: Deal[]; promotions: Promotion[]; tax_rates: TaxRate[]; stations: Station[]; payment_methods: PaymentMethod[];
   floors: Floor[]; tables: DiningTable[]; customers: Customer[]; staff: TillStaff[]; settings: BusinessSettings; day_locked: boolean;
-  quick_add_items?: QuickAddItem[]; settings_version?: number;
+  quick_add_items?: QuickAddItem[]; settings_version?: number; selling_areas?: TillAreas | false;
   /** The whole active list every time; customers archived since the cursor. */
   regular_discount_tiers?: RegularDiscountTier[]; archived_customer_ids?: ID[];  canteen?: CanteenSync | null;
 }

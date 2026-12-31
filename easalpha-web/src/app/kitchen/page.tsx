@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChefHat, Check, ChevronLeft, Play, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
+import { ArrowUpDown, Bell, Check, ChefHat, ChevronLeft, Clock, LayoutGrid, List, Play, Search, Volume2, VolumeX, Wifi, WifiOff } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import { subscribe } from "@/lib/cable";
 import type { BusinessSettings, KitchenOrder, KitchenTicket, Station } from "@/lib/types";
@@ -12,6 +12,7 @@ import { formatQty } from "@/lib/money";
 import { cn, titleCase } from "@/lib/utils";
 import { kdsAlerts, kdsTone } from "@/lib/pos-rules";
 import { KITCHEN_SOUNDS, kitchenTimer, remindersDue, waitingSince, waitingTone } from "@/lib/kitchen-timer";
+import { toneOf } from "@/lib/tones";
 import { KitchenGate, useBeep, useKitchenToken } from "@/components/kitchen/auth";
 import { useCatalogStore } from "@/store/catalog";
 import { useDeviceStore } from "@/store/device";
@@ -57,6 +58,7 @@ function useTillBack(): { href: string; label: string } | null {
 }
 
 /** A ready order leaves the board after an hour; it stays open on the till until it is paid or completed. */
+const TOOL = "flex h-11 items-center gap-2 rounded-[10px] border border-border-strong bg-high px-3.5 text-sm font-bold hover:bg-muted";
 const READY_SHOWN_MS = 60 * 60_000;
 const COLUMNS: { stage: KitchenStage; title: string; empty: string; head: string; card: string }[] = [
   { stage: "placed", title: "Placed", empty: "No new orders", head: "bg-orange-100 text-orange-900", card: "border-cta" },
@@ -92,6 +94,12 @@ function Board() {
   const [live, setLive] = useState(false);
   const timer = kitchenTimer(settings);
   const beep = useBeep(timer.volume);
+  const newTone = settings?.["pos.kds.new_order_tone"];
+  const repeat = Number(settings?.["pos.kds.sound_repeat"] ?? 1) || 1;
+  const [search, setSearch] = useState("");
+  const [oldFirst, setOldFirst] = useLocalState<boolean>("easalpha.kds.old-first", false);
+  const [tabbed, setTabbed] = useLocalState<boolean>("easalpha.kds.tabs", false);
+  const [tab, setTab] = useState<KitchenStage | "all">("all");
   const seen = useRef<Set<string> | null>(null);
   const turnedRed = useRef<Set<string>>(new Set());
   const redPrimed = useRef(false);
@@ -109,9 +117,9 @@ function Board() {
     const list = orders.data?.data ?? [];
     if (!seen.current) { seen.current = new Set(list.map((o) => o.id)); return; }
     const fresh = list.filter((o) => !seen.current!.has(o.id));
-    if (fresh.length && soundOn) beep(KITCHEN_SOUNDS.newOrder);
+    if (fresh.length && soundOn) beep(toneOf(newTone, "kitchen_tune"), repeat);
     list.forEach((o) => seen.current!.add(o.id));
-  }, [orders.data, soundOn, beep]);
+  }, [orders.data, soundOn, beep, newTone, repeat]);
 
   const act = async (path: string, body?: Record<string, unknown>) => {
     try { await api(path, { method: "POST", body }); refresh(); } catch (e) { toast.error("Could not update", errorMessage(e)); }
@@ -187,42 +195,14 @@ function Board() {
     return () => clearInterval(t);
   }, [list, alerts.timeoutMinutes, alerts.redSound, beep]);
   const changed = tickets.data ?? [];
-  return (
-    <div className="flex h-dvh flex-col bg-page text-fg">
-      <header className="flex h-14 items-center gap-3 shrink-0 border-b border-white/10 bg-navy px-3 text-white [--heading-color:#fff]">
-        {back ? (
-          <button type="button" onClick={() => router.push(back.href)} className="flex h-11 shrink-0 items-center gap-1 rounded-xl bg-white/15 pl-2 pr-4 text-[15px] font-semibold text-white hover:bg-white/25">
-            <ChevronLeft className="h-5 w-5" /> {back.label}
-          </button>
-        ) : null}
-        <ChefHat className="h-6 w-6 text-brand-orange" />
-        <span className="text-lg font-semibold">Kitchen</span>
-        <Select className="h-11 w-48 border-white/30 text-base text-white hover:border-white [&>option]:bg-card [&>option]:text-fg" value={station} onChange={(e) => setStation(e.target.value)} aria-label="Station"><option value="">All stations</option>{stations.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
-        <span className="text-sm text-white/70">{list.length} to make{alerts.timeoutMinutes ? ` · red after ${alerts.timeoutMinutes} min` : ""}</span>
-        <div className="flex-1" />
-        <span className={cn("flex items-center gap-1 text-sm", live ? "text-white" : "text-white/60")}>{live ? <Wifi className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}{live ? "Live" : "Polling"}</span>
-        <PushToggle app="kitchen" label="Push" className="hidden md:inline-flex" />
-        {alerts.newOrderSound
-          ? <Button variant="ghost" size="icon" className="text-white/85 hover:bg-white/10" onClick={() => setDeviceSound(!deviceSound)} aria-label="Sound" title={deviceSound ? "Mute new-order sound on this screen" : "Unmute new-order sound on this screen"}>{deviceSound ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}</Button>
-          : <Button variant="ghost" size="icon" className="text-white/85" disabled aria-label="Sound off" title="New-order sound is off in Settings, Point of Sale, KDS Alerts"><VolumeX className="h-5 w-5" /></Button>}
-      </header>
-      {orders.isError && orders.data ? (
-        // The cards stay (a cook still needs them) but nobody should take them for live: the time they are from is shown.
-        <div className="flex items-center gap-2 border-b border-white/10 bg-danger-soft px-3 py-2 text-sm font-medium text-danger-ink" role="status">
-          <WifiOff className="h-4 w-4 shrink-0" /> Connection lost, showing orders from {formatTime(new Date(orders.dataUpdatedAt).toISOString())}. {errorMessage(orders.error)}
-        </div>
-      ) : null}
-      {changed.length ? (
-        <div className="flex gap-2 overflow-x-auto border-b border-white/10 bg-warning-soft px-3 py-2 text-warning-ink">
-          {changed.map((t) => <div key={t.id} className={cn("shrink-0 rounded-md border px-3 py-1 text-sm", t.kind === "cancelled" ? "border-danger bg-danger-soft" : "border-warning")}><b className="uppercase">{t.kind}</b> #{t.serial ?? "?"}{t.table_code ? ` · ${t.table_code}` : ""}{t.waiter_name ? ` · ${t.waiter_name}` : ""}: {linesText((t.lines ?? []) as { quantity?: string; name?: string }[])} <span className="text-fg-muted">{formatTime(t.created_at)}</span></div>)}
-        </div>
-      ) : null}
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 md:grid-cols-3 md:overflow-hidden">
-        {COLUMNS.map((col) => (
-        <section key={col.stage} aria-label={col.title} className="flex min-h-0 flex-col gap-3 rounded-2xl border border-border bg-high p-3">
-          <h2 className={cn("flex shrink-0 items-center justify-between rounded-xl px-3 py-2 text-lg font-bold", col.head)}>{col.title}<span className="tabular">{board[col.stage].length}</span></h2>
-          <div className="scrollbar-visible flex min-h-0 flex-1 flex-col gap-3 md:overflow-y-auto">
-        {board[col.stage].map((o) => (
+  // EASALPHA_POS_SPEC 2.8: search, order and view are this screen's own. The counts above stay the whole kitchen's.
+  const shown = useMemo(() => {
+    const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const hit = (o: KitchenOrder) => { const text = [o.label, titleCase(o.order_type), o.table_code ? `table ${o.table_code}` : "", o.waiter_name, ...o.items.map((i) => i.name)].join(" ").toLowerCase(); return words.every((w) => text.includes(w)); };
+    const pick = (l: KitchenOrder[]) => { const r = words.length ? l.filter(hit) : l; return oldFirst ? [...r].reverse() : r; };
+    return { placed: pick(board.placed), preparing: pick(board.preparing), ready: pick(board.ready) };
+  }, [board, search, oldFirst]);
+  const card = (o: KitchenOrder, col: (typeof COLUMNS)[number]) => (
           <article key={o.id} className={cn("flex shrink-0 flex-col rounded-xl border-2 bg-card text-fg shadow-sm", col.card)}>
             <header className="flex items-center justify-between gap-2 border-b px-3 py-2">
               <div className="flex flex-wrap items-center gap-2"><span className="text-2xl font-bold">{o.label}</span><Badge variant={orderTypeVariant(o.order_type)}>{titleCase(o.order_type)}</Badge>{o.table_code ? <Badge>Table {o.table_code}</Badge> : null}{o.waiter_name ? <Badge variant="outline" title="Waiter">{o.waiter_name}</Badge> : null}</div>
@@ -266,12 +246,79 @@ function Board() {
             </footer>
             )}
           </article>
-        ))}
-        {!board[col.stage].length ? <p className="py-10 text-center text-base text-fg-secondary">{orders.isLoading ? "Loading…" : orders.error && !orders.data ? errorMessage(orders.error) : col.empty}</p> : null}
+  );
+  const inTab = COLUMNS.filter((c) => tab === "all" || tab === c.stage).flatMap((c) => shown[c.stage].map((o) => ({ o, c })));
+  const chips = [
+    { icon: Bell, text: `Order sound: ${soundOn ? "ON" : "OFF"}` },
+    { icon: Clock, text: alerts.timeoutMinutes ? `Timeout: ${alerts.timeoutMinutes} min` : "Timeout: OFF" },
+    { icon: Volume2, text: `Alert: ${alerts.timeoutMinutes && alerts.redSound ? "ON" : "OFF"}` },
+  ];
+  return (
+    <div className="flex h-dvh flex-col bg-page text-fg">
+      <header className="flex h-14 items-center gap-3 shrink-0 border-b border-white/10 bg-navy px-3 text-white [--heading-color:#fff]">
+        {back ? (
+          <button type="button" onClick={() => router.push(back.href)} className="flex h-11 shrink-0 items-center gap-1 rounded-xl bg-white/15 pl-2 pr-4 text-[15px] font-semibold text-white hover:bg-white/25">
+            <ChevronLeft className="h-5 w-5" /> {back.label}
+          </button>
+        ) : null}
+        <ChefHat className="h-6 w-6 text-brand-orange" />
+        <span className="text-lg font-semibold">Kitchen</span>
+        <Select className="h-11 w-48 border-white/30 text-base text-white hover:border-white [&>option]:bg-card [&>option]:text-fg" value={station} onChange={(e) => setStation(e.target.value)} aria-label="Station"><option value="">All stations</option>{stations.data?.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>
+        <span className="text-sm text-white/70">{list.length} to make{alerts.timeoutMinutes ? ` · red after ${alerts.timeoutMinutes} min` : ""}</span>
+        <div className="flex-1" />
+        <span className={cn("flex items-center gap-1 text-sm", live ? "text-white" : "text-white/60")}>{live ? <Wifi className="h-4 w-4" /> : <WifiOff className="h-4 w-4" />}{live ? "Live" : "Polling"}</span>
+        <PushToggle app="kitchen" label="Push" className="hidden md:inline-flex" />
+        {alerts.newOrderSound
+          ? <Button variant="ghost" size="icon" className="text-white/85 hover:bg-white/10" onClick={() => setDeviceSound(!deviceSound)} aria-label="Sound" title={deviceSound ? "Mute new-order sound on this screen" : "Unmute new-order sound on this screen"}>{deviceSound ? <Volume2 className="h-5 w-5" /> : <VolumeX className="h-5 w-5" />}</Button>
+          : <Button variant="ghost" size="icon" className="text-white/85" disabled aria-label="Sound off" title="New-order sound is off in Settings, Point of Sale, KDS Alerts"><VolumeX className="h-5 w-5" /></Button>}
+      </header>
+      {orders.isError && orders.data ? (
+        // The cards stay (a cook still needs them) but nobody should take them for live: the time they are from is shown.
+        <div className="flex items-center gap-2 border-b border-white/10 bg-danger-soft px-3 py-2 text-sm font-medium text-danger-ink" role="status">
+          <WifiOff className="h-4 w-4 shrink-0" /> Connection lost, showing orders from {formatTime(new Date(orders.dataUpdatedAt).toISOString())}. {errorMessage(orders.error)}
+        </div>
+      ) : null}
+      {changed.length ? (
+        <div className="flex gap-2 overflow-x-auto border-b border-white/10 bg-warning-soft px-3 py-2 text-warning-ink">
+          {changed.map((t) => <div key={t.id} className={cn("shrink-0 rounded-md border px-3 py-1 text-sm", t.kind === "cancelled" ? "border-danger bg-danger-soft" : "border-warning")}><b className="uppercase">{t.kind}</b> #{t.serial ?? "?"}{t.table_code ? ` · ${t.table_code}` : ""}{t.waiter_name ? ` · ${t.waiter_name}` : ""}: {linesText((t.lines ?? []) as { quantity?: string; name?: string }[])} <span className="text-fg-muted">{formatTime(t.created_at)}</span></div>)}
+        </div>
+      ) : null}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-high px-3 py-2">
+        <label className="flex h-11 min-w-0 flex-[1_1_220px] items-center gap-2 rounded-[10px] border border-border-strong px-3 text-fg-secondary focus-within:border-teal-700 md:max-w-xs">
+          <Search className="h-[18px] w-[18px] shrink-0" />
+          <input type="search" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search orders" placeholder="Token, table, waiter or item" className="min-w-0 flex-1 bg-transparent text-fg outline-none placeholder:text-fg-secondary" />
+        </label>
+        <button type="button" onClick={() => setOldFirst(!oldFirst)} title="Change the order of the cards" className={TOOL}><ArrowUpDown className="h-[18px] w-[18px]" />{oldFirst ? "Old to new" : "New to old"}</button>
+        <button type="button" onClick={() => setTabbed(!tabbed)} title={tabbed ? "Switch to column view" : "Switch to tab view"} className={cn(TOOL, "border-teal-700 bg-teal-700 text-white hover:bg-teal-800")}>{tabbed ? <LayoutGrid className="h-[18px] w-[18px]" /> : <List className="h-[18px] w-[18px]" />}{tabbed ? "Column view" : "Tab view"}</button>
+        <ul aria-label="Alerts" className="ml-auto flex flex-wrap gap-x-4 gap-y-1 text-xs font-semibold text-fg-secondary">{chips.map((c) => <li key={c.text} className="flex items-center gap-1"><c.icon className="h-4 w-4" />{c.text}</li>)}</ul>
+      </div>
+      {tabbed ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 p-3">
+          <div role="tablist" aria-label="Stage" className="flex flex-wrap gap-2">
+            {([["all", "All"], ...COLUMNS.map((c) => [c.stage, c.title] as const)] as const).map(([id, title]) => (
+              <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={cn("flex h-12 items-center gap-2 rounded-xl px-4 text-base font-bold", tab === id ? "bg-[#0b1f3a] text-white" : "bg-high text-fg hover:bg-muted")}>
+                {title}<span className="rounded-full bg-orange-100 px-2 text-sm text-orange-900 tabular">{id === "all" ? COLUMNS.reduce((n, c) => n + shown[c.stage].length, 0) : shown[id].length}</span>
+              </button>
+            ))}
+          </div>
+          <div className="scrollbar-visible grid min-h-0 flex-1 auto-rows-max grid-cols-1 content-start items-start gap-3 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+            {inTab.map(({ o, c }) => card(o, c))}
+            {!inTab.length ? <p className="col-span-full py-10 text-center text-base text-fg-secondary">{orders.isLoading ? "Loading…" : orders.error && !orders.data ? errorMessage(orders.error) : search.trim() ? "No order matches the search" : "No orders here"}</p> : null}
+          </div>
+        </div>
+      ) : (
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 md:grid-cols-3 md:overflow-hidden">
+        {COLUMNS.map((col) => (
+        <section key={col.stage} aria-label={col.title} className="flex min-h-0 flex-col gap-3 rounded-2xl border border-border bg-high p-3">
+          <h2 className={cn("flex shrink-0 items-center justify-between rounded-xl px-3 py-2 text-lg font-bold", col.head)}>{col.title}<span className="tabular">{shown[col.stage].length}</span></h2>
+          <div className="scrollbar-visible flex min-h-0 flex-1 flex-col gap-3 md:overflow-y-auto">
+        {shown[col.stage].map((o) => card(o, col))}
+        {!shown[col.stage].length ? <p className="py-10 text-center text-base text-fg-secondary">{orders.isLoading ? "Loading…" : orders.error && !orders.data ? errorMessage(orders.error) : search.trim() ? "No order matches the search" : col.empty}</p> : null}
           </div>
         </section>
         ))}
       </div>
+      )}
     </div>
   );
 }

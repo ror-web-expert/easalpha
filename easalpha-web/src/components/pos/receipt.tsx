@@ -10,7 +10,7 @@ import { billRows } from "@/lib/bill";
 import { accountBalanceText, itemCount, khataAccountLines, modifierNote, paymentLineLabel, paymentMethodLabel, phoneLine, receiptRegistrationLines, receiptTitle, savingsLine, taxInvoiceBlock, taxRowLabel, unitPriceNote } from "@/lib/receipt-format";
 import { loadSymbol, svgDataUrl, symbolSvg } from "@/components/admin/barcode-labels";
 
-export type ReceiptBranding = { secondaryPhone?: string | null; footerQrUrl?: string | null; showLogo?: boolean; paper?: string | null; barcode?: boolean; policy?: string | null;
+export type ReceiptBranding = { showName?: boolean; showFooter?: boolean; hashtags?: string | null; poweredBy?: boolean; secondaryPhone?: string | null; footerQrUrl?: string | null; showLogo?: boolean; paper?: string | null; barcode?: boolean; policy?: string | null;
   /** Business email in the store block and the cashier's name under the date: both off unless switched on (the waiter always shows). */
   showEmail?: boolean; showCashier?: boolean };
 
@@ -71,8 +71,8 @@ export function ReceiptView({ r, branding }: { r: Receipt; branding?: ReceiptBra
       {/* Store block */}
       <div className="text-center">
         {branding?.showLogo !== false && r.business?.logo_key ? <img src={r.business.logo_key} alt="" className="mx-auto mb-1 max-h-14 max-w-[60%] object-contain" /> : null}
-        <div className={`font-bold ${narrow ? "text-[15px]" : "text-[18px]"} leading-tight`}>{r.business?.name}</div>
-        {r.business?.legal_name && r.business.legal_name !== r.business.name ? <div className="text-[0.9em]">{r.business.legal_name}</div> : null}
+        {branding?.showName !== false ? <div className={`font-bold ${narrow ? "text-[15px]" : "text-[18px]"} leading-tight`}>{r.business?.name}</div> : null}
+        {branding?.showName !== false && r.business?.legal_name && r.business.legal_name !== r.business.name ? <div className="text-[0.9em]">{r.business.legal_name}</div> : null}
         {r.branch?.name ? <div>{r.branch.name}</div> : null}
         {r.branch?.address ? <div>{r.branch.address}{r.branch.city ? `, ${r.branch.city}` : ""}</div> : null}
         {phones ? <div>{phones}</div> : null}
@@ -151,10 +151,11 @@ export function ReceiptView({ r, branding }: { r: Receipt; branding?: ReceiptBra
       {/* Policy and footer */}
       <Rule />
       {branding?.policy ? <div className="whitespace-pre-line text-center text-[0.9em]">{branding.policy}</div> : null}
-      {r.footer ? <div className="whitespace-pre-line text-center font-bold">{r.footer}</div> : null}
-      {footerQr ? <div className="mt-1 text-center"><img src={footerQr} alt="QR code" className="mx-auto" /><div className="mt-0.5 text-[0.85em]">Scan for our menu and reviews</div></div> : null}
+      {branding?.showFooter !== false && r.footer ? <div className="whitespace-pre-line text-center font-bold">{r.footer}</div> : null}
+      {branding?.showFooter !== false && branding?.hashtags ? <div className="text-center">{branding.hashtags}</div> : null}
+      {branding?.showFooter !== false && footerQr ? <div className="mt-1 text-center"><img src={footerQr} alt="QR code" className="mx-auto" /><div className="mt-0.5 text-[0.85em]">Scan for our menu and reviews</div></div> : null}
       {r.feedback_whatsapp ? <div className="mt-1 text-center text-[0.9em]">WhatsApp {r.feedback_whatsapp}</div> : null}
-      <div className="mt-2 text-center text-[0.8em]">Powered by EasAlpha</div>
+      {branding?.poweredBy !== false ? <div className="mt-2 text-center text-[0.8em]">Powered by EasAlpha</div> : null}
     </div>
   );
 }

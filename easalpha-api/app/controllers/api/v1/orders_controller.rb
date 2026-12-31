@@ -215,6 +215,7 @@ module Api
         require_order_update_pin!(order) if order.reopened?
         before_items = Orders::Story.snapshot(order)
         amount_before = order.total_minor
+        type_before = order.order_type
         builder = Orders::Builder.new(order, actor: current_membership, device: current_device, branch: current_branch)
         # The till's clock dates an order once, at create, inside the Orders::ClientTime window; every save sends that
         # time back. An update never re-dates it, so it cannot move the order a year back and buy a regular-discount
@@ -222,6 +223,9 @@ module Api
         builder.update!(attrs: staff_meal_change(order, order_attrs.except(:id, :client_created_at), approvals), lines: lines_param, approvals: approvals)
         Orders::Transitions.after_edit!(order, added: builder.added, removed: builder.removed)
         if order.sent?
+          if order.order_type != type_before
+            Orders::Story.record!(order, "type_changed", actor: current_membership, device: current_device, note: "#{type_before.humanize} → #{order.order_type.humanize}")
+          end
           diff = Orders::Story.diff(before_items, Orders::Story.snapshot(order.reload))
           unless Orders::Story.empty_diff?(diff) && amount_before == order.total_minor
             order.increment!(:edit_count)
@@ -330,6 +334,7 @@ module Api
         end
         d.reload
         promotion&.increment!(:units_sold)
+        story_discount!(order, before[:total_minor], "#{kind == 'percent' ? "#{value.to_f.round(2).to_s.delete_suffix('.0')}%" : "Rs #{d.amount_minor / 100}"} discount#{": #{d.reason}" if d.reason.present?}")
         audit!("discount", record: order, before: before, after: { kind: kind, value: value.to_f, amount_minor: d.amount_minor, reason: d.reason, discount_minor: order.discount_minor, total_minor: order.total_minor }, approved_by: approver&.user)
         render json: OrderSerializers.full(order.reload)
       end
@@ -365,12 +370,19 @@ module Api
           order.regular_discount_removed_at = Time.current if d.kind == "regular"
           Orders::Pricing.save_all!(order)
         end
+        story_discount!(order, before[:total_minor], "Discount removed")
         audit!("discount", record: order, before: before, after: { removed: true, discount_minor: order.discount_minor, total_minor: order.total_minor, points_returned: points.positive? ? points : nil }.compact,
                approved_by: approver && approver != current_membership ? approver.user : nil)
         render json: OrderSerializers.full(order.reload)
       end
 
       private
+
+      # The order's history says who changed its price and by how much; a draft has no history yet.
+      def story_discount!(order, total_before, note)
+        return unless order.sent?
+        Orders::Story.record!(order, "discount", actor: current_membership, device: current_device, amount_before: total_before, amount_after: order.total_minor, note: note)
+      end
 
       # A paid, closed, voided or refunded order takes no more lines. The till may still hold it (its receipt left on
       # screen, or paid on another till): answered order.closed with the order, from a create or a save alike, it

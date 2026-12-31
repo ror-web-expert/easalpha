@@ -13,7 +13,9 @@ import { lineAmount, lineExtras } from "@/lib/pricing";
 import { overpaidMinor } from "@/lib/refunds";
 import { type AgeThresholds, carriedOver, carriedOverLabel, DEFAULT_AGE, OPEN_STATUSES, orderAge, owesMoney } from "@/lib/order-views";
 import { isOnline } from "@/lib/sync";
-import { cn } from "@/lib/utils";
+import { cn, titleCase } from "@/lib/utils";
+import { unprintedFor } from "@/lib/held-slips";
+import { EVENT_TITLES, storyLines } from "@/components/admin/order-helpers";
 import { BackArrow, SimplePill, statusBadge, typeBadgeClass, typeLabel } from "./simple-chrome";
 import { ActionButton } from "./action-button";
 import { activeLines, isAddon, isRejected, type OrderActions } from "./use-order-actions";
@@ -46,7 +48,9 @@ const PALETTES: Record<Palette, { print: string; token: string; takeaway: string
   navy: { print: "bg-primary-soft text-primary-ink hover:brightness-95", token: "bg-primary-soft text-primary-ink hover:brightness-95", takeaway: "bg-primary-soft text-primary-ink hover:brightness-95", delivery: "bg-primary-soft text-primary-ink hover:brightness-95", reopenOn: "bg-primary-soft text-primary-ink hover:brightness-95", reopenOff: "bg-muted text-fg-muted", cancel: "bg-red-800 text-white", complete: "bg-success text-white", addItems: "bg-cta text-white", takePayment: "bg-pos-bar text-white", tileTotal: "bg-pos-bar text-white", icon: {} },
 };
 
-const DENSE_FILL = { print: "bg-blue-700 text-white", token: "bg-[#c2410c] text-white", type: "bg-yellow-700 text-white", reopen: "bg-indigo-700 text-white", cancel: "bg-red-700 text-white", complete: "bg-emerald-700 text-white", add: "bg-teal-700 text-white", pay: "bg-green-800 text-white" };
+// Spec 1.10: navy, orange and teal, white with a navy edge for what changes the order's kind; red and green only to cancel and to finish.
+const NAVY_EDGE = "border border-[#0b1f3a] bg-white text-[#0b1f3a] dark:border-slate-400 dark:bg-high dark:text-fg";
+const DENSE_FILL = { print: "bg-[#0b1f3a] text-white dark:ring-1 dark:ring-slate-500", token: "bg-[#c2410c] text-white", type: NAVY_EDGE, reopen: NAVY_EDGE, cancel: "bg-red-700 text-white", complete: "bg-green-800 text-white", add: "bg-teal-700 text-white", pay: "bg-teal-700 text-white" };
 const DENSE_BTN = "h-[var(--t-btn)] min-h-0 gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 text-xs font-semibold disabled:opacity-40";
 
 /** A main action with a small arrow beside it that opens two more (Print and Token). */
@@ -94,11 +98,20 @@ function Fact({ icon: Icon, tint, label, value, sub, testId }: { icon: LucideIco
   );
 }
 
-/** The Order history cards: placed with its first items, then each add-on round, from the lines' own times. */
-export function orderHistory(o: LocalOrder): { at: string; text: string; addon: boolean }[] {
+const DEAD_HINT = "This order is cancelled";
+export interface HistoryLine { at: string; text: string; addon: boolean; who?: string | null; lines?: string[]; bad?: boolean }
+
+/** The order's history, newest first: the server's own record (who, what changed, the old and new total) when the till has it. */
+export function orderHistory(o: LocalOrder, currency?: string): HistoryLine[] {
+  if (o.story?.length) return [...o.story].reverse().map((e) => ({ at: e.at, text: EVENT_TITLES[e.type] ?? titleCase(e.type), who: e.user, lines: storyLines(e, currency), addon: false, bad: e.type === "cancelled" }));
+  return localHistory(o);
+}
+
+/** Without it (an order made offline): placed with its first items, then each add-on round, from the lines' own times. */
+function localHistory(o: LocalOrder): HistoryLine[] {
   const lines = activeLines(o);
   const first = lines.length ? lines.filter((l) => !isAddon(o, l)).reduce((s2, l) => s2 + l.quantity, 0) : o.item_count;
-  const events = [{ at: o.client_created_at ?? o.created_at, text: first == null ? "Order placed." : `Order placed with ${first} item${first === 1 ? "" : "s"}.`, addon: false }];
+  const events: HistoryLine[] = [{ at: o.client_created_at ?? o.created_at, text: first == null ? "Order placed." : `Order placed with ${first} item${first === 1 ? "" : "s"}.`, addon: false }];
   const rounds = new Map<string, number>();
   for (const l of lines) if (isAddon(o, l) && l.sent_at) { const k = formatTime(l.sent_at); rounds.set(k, (rounds.get(k) ?? 0) + l.quantity); }
   for (const [at, n] of rounds) events.push({ at, text: `${n} item${n === 1 ? "" : "s"} added. Add-on slip printed.`, addon: true });
@@ -112,7 +125,8 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
   const sent = open && !["draft", "held"].includes(o.status);
   const rejected = isRejected(o);
   const settled = ["paid", "closed", "refunded"].includes(o.status) && !rejected;
-  const lines = activeLines(o);
+  // Every line of a cancelled order is cancelled: it still shows what was on it.
+  const lines = o.status === "voided" ? o.lines : activeLines(o);
   const owes = !rejected && owesMoney(o);
   // Above its total by what it still holds, not by money a part refund already gave back (29 Dec 2026 review).
   const overpaid = overpaidMinor(o) > 0;
@@ -129,8 +143,10 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
   const btn = "min-h-12 min-w-0 flex-col gap-0.5 px-0.5 text-[10px] leading-tight tracking-tight disabled:opacity-40 xl:text-[11px] xl:tracking-normal 2xl:flex-row 2xl:gap-1.5 2xl:px-1 2xl:text-sm";
 
   if (dense) {
-    const typeHint = "Only an open order can change type";
-    const other = o.order_type === "delivery" ? "takeaway" : "delivery";
+    const dead = ["voided", "cancelled"].includes(o.status);
+    // After the first kitchen slip: what was added or changed since prints as an update.
+    const changed = open && (lines.some((l) => isAddon(o, l)) || !!unprintedFor(o.id));
+    const events = orderHistory(o, currency);
     const row = "flex justify-between gap-2 text-[13px]";
     return (
       <div className={cn("@container flex min-h-0 flex-col gap-3", className)} data-testid="order-detail">
@@ -144,28 +160,27 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
           {carriedOver(o, day) ? <SimplePill className="bg-red-100 py-0.5 text-xs text-red-800">{carriedOverLabel(o, day)}</SimplePill> : null}
         </div>
         <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label="Order actions" data-testid="seven-buttons">
-          <ActionButton data-testid="btn-take-payment" onClick={() => onTakePayment(o, false)} disabled={!sent || !owes} hint={!open ? "Already completed" : !owes ? "Nothing left to pay" : "Send the order first"} className={cn(DENSE_BTN, DENSE_FILL.pay)}>Pay{owes ? ` ${formatMoney(o.total_minor - o.paid_minor, currency)}` : ""} <span className="hidden font-medium @3xl:inline">F10</span></ActionButton>
-          <ActionButton data-testid="btn-add-items" onClick={() => onAddItems(o)} disabled={!open || rejected} hint="Only an open order takes more items" className={cn(DENSE_BTN, DENSE_FILL.add)}>{o.status === "held" ? "Recall" : "Add items"}</ActionButton>
-          <SplitButton dense testId="btn-print" icon={Printer} label="Print bill" tone={DENSE_FILL.print} busy={busy === "print"} disabled={!canPrint} hint="Nothing to print yet" onMain={() => actions.printBill(o)} items={[
+          <SplitButton dense testId="btn-print" icon={Printer} label={busy === "print" ? "Printing..." : "Print bill"} tone={DENSE_FILL.print} busy={busy === "print"} disabled={!canPrint || dead} hint={dead ? DEAD_HINT : "Nothing to print yet"} onMain={() => actions.printBill(o)} items={[
             { label: "Reprint", onSelect: () => void actions.printBill(o, { reprint: true }), disabled: !settled, hint: "A reprint needs a paid receipt" },
             { label: "Print without prices", onSelect: () => void actions.printBill(o, { prices: false }), disabled: !lines.length, hint: "No items on this till" },
           ]} />
-          <SplitButton dense testId="btn-token" icon={Ticket} label="Print token" tone={DENSE_FILL.token} busy={busy === "token"} disabled={!lines.length} hint="No items on this till to print" onMain={() => actions.printToken(o)} items={[
+          <SplitButton dense testId="btn-token" icon={Ticket} label={busy === "token" ? "Printing..." : changed ? "Print update" : "Print token"} tone={DENSE_FILL.token} busy={busy === "token"} disabled={!lines.length || dead} hint={dead ? DEAD_HINT : "No items on this till to print"} onMain={() => actions.printToken(o)} items={[
             { label: "Reprint token", onSelect: () => void actions.printToken(o, { reprint: true }) },
             { label: "Print per station", onSelect: () => void actions.printToken(o, { perStation: true }), disabled: !stationsOnLines, hint: "No kitchen stations on these items" },
           ]} />
-          <SplitButton dense testId="btn-type" icon={o.order_type === "delivery" ? ShoppingBag : Bike} label={other === "takeaway" ? "Make takeaway" : "Make delivery"} tone={DENSE_FILL.type} busy={busy === "type"} disabled={!sent || rejected} hint={typeHint} onMain={() => actions.switchType(o, other)} items={[
-            { label: "Change to takeaway", onSelect: () => void actions.switchType(o, "takeaway"), disabled: o.order_type === "takeaway", hint: "Already a takeaway" },
-            { label: "Change to delivery", onSelect: () => void actions.switchType(o, "delivery"), disabled: o.order_type === "delivery", hint: "Already a delivery" },
-          ]} />
+          <ActionButton data-testid="btn-add-items" onClick={() => onAddItems(o)} disabled={!open || rejected} hint="Only an open order takes more items" className={cn(DENSE_BTN, DENSE_FILL.add)}>{o.status === "held" ? "Recall" : "Add items"}</ActionButton>
+          {(["takeaway", "delivery"] as const).map((t) => (
+            <ActionButton key={t} data-testid={`btn-${t}`} onClick={() => actions.switchType(o, t)} loading={busy === "type"} disabled={!sent || rejected || o.order_type === t} hint={dead ? DEAD_HINT : o.order_type === t ? `Already a ${t}` : "Only an open order can change type"} title={`Change to ${t}`} className={cn(DENSE_BTN, DENSE_FILL.type)}>{typeLabel(t)}</ActionButton>
+          ))}
           <ActionButton data-testid="btn-reopen" onClick={() => actions.reopen(o)} loading={busy === "reopen"} disabled={!settled || o.local_only || o.status === "refunded"} hint={open ? "Reopen is for a completed or paid order" : "This order cannot be reopened"} title={can("REOPEN_ORDER") ? "Reopen this completed order for editing" : "Reopen this completed order for editing: a manager's PIN approves it"} className={cn(DENSE_BTN, DENSE_FILL.reopen)}>Reopen</ActionButton>
+          <ActionButton data-testid="btn-take-payment" onClick={() => onTakePayment(o, false)} disabled={!sent || !owes} hint={!open ? "Already completed" : !owes ? "Nothing left to pay" : "Send the order first"} className={cn(DENSE_BTN, DENSE_FILL.pay, "ml-auto")}>Pay{owes ? ` ${formatMoney(o.total_minor - o.paid_minor, currency)}` : ""} <span className="hidden font-medium @3xl:inline">F10</span></ActionButton>
+          <ActionButton data-testid="btn-cancel" onClick={() => actions.cancel(o)} loading={busy === "cancel"} disabled={!open} hint="Only an open order can be cancelled" className={cn(DENSE_BTN, DENSE_FILL.cancel)}>Cancel</ActionButton>
           <ActionButton data-testid="btn-complete" onClick={() => (paidFull || o.is_staff_meal ? actions.complete(o) : onTakePayment(o, true))} loading={busy === "complete"} disabled={!sent || rejected || o.local_only || overpaid} hint={!open ? "Already completed" : o.local_only ? "Waits for the order to sync" : overpaid ? "Refund what was paid above the total first" : "Send the order first"} title={owes ? "Take the payment and complete the order" : "Mark the order complete"} className={cn(DENSE_BTN, DENSE_FILL.complete)}>Complete</ActionButton>
-          <ActionButton data-testid="btn-cancel" onClick={() => actions.cancel(o)} loading={busy === "cancel"} disabled={!open} hint="Only an open order can be cancelled" className={cn(DENSE_BTN, DENSE_FILL.cancel, "ml-auto")}>Cancel</ActionButton>
         </div>
         <div className="grid grid-cols-2 gap-2.5 @2xl:grid-cols-4">
           <Fact icon={UserRound} tint="bg-blue-100 text-blue-800" label="Cashier" value={o.cashier_name ?? "—"} testId="tile-cashier" />
           <Fact icon={Users} tint="bg-violet-100 text-violet-800" label="Waiter" value={o.waiter_name ?? "—"} testId="tile-waiter" />
-          <Fact icon={Banknote} tint="bg-green-100 text-green-800" label="Total" value={<span className="tabular">{formatMoney(o.total_minor, currency)}</span>} sub={itemCount == null ? undefined : `${itemCount} item${itemCount === 1 ? "" : "s"}`} testId="tile-total" />
+          <Fact icon={Banknote} tint="bg-green-100 text-green-800" label="Total" value={<span className="tabular">{formatMoney(o.total_minor, currency)}</span>} sub={lines.length ? `${lines.length} line${lines.length === 1 ? "" : "s"}` : itemCount == null ? undefined : `${itemCount} item${itemCount === 1 ? "" : "s"}`} testId="tile-total" />
           <Fact icon={Wallet} tint="bg-orange-100 text-orange-800" label="Payment" value={pay.label} sub={owes && o.paid_minor > 0 ? `${formatMoney(o.paid_minor, currency)} paid` : undefined} testId="tile-payment" />
         </div>
         <div className="grid items-start gap-3 @xl:grid-cols-[minmax(0,1fr)_226px]">
@@ -178,8 +193,9 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
                   {lines.map((l, i) => (
                     <tr key={l.key ?? i} className={cn("border-b border-border/60 align-top last:border-b-0", isAddon(o, l) && "bg-cta-soft/60")}>
                       <td className="py-2 font-semibold tabular">{l.quantity} ×</td>
-                      <td className="py-2"><span className="font-semibold">{l.name}</span>{isAddon(o, l) ? <span className="ml-2 rounded-full bg-cta px-2 py-0.5 align-middle text-[10px] font-bold text-white">Add-on</span> : null}
-                        {lineExtras(l).length ? <span className="block text-xs text-fg-secondary">{lineExtras(l).map((m) => m.name).join(", ")}</span> : null}
+                      <td className="py-2">{l.deal_id ? <span className="mr-1.5 rounded bg-orange-100 px-1.5 py-0.5 align-middle text-[10px] font-bold text-orange-900">DEAL</span> : null}<span className="font-semibold">{l.name}</span>{isAddon(o, l) ? <span className="ml-2 rounded-full bg-cta px-2 py-0.5 align-middle text-[10px] font-bold text-white">Add-on</span> : null}
+                        {l.deal_contents?.length ? <ul className="text-xs text-fg-secondary">{l.deal_contents.map((c, k) => <li key={k}>{c}</li>)}</ul> : null}
+                        {(l.deal_contents?.length ? l.modifiers ?? [] : lineExtras(l)).length ? <span className="block text-xs text-fg-secondary">{(l.deal_contents?.length ? l.modifiers ?? [] : lineExtras(l)).map((m) => m.name).join(", ")}</span> : null}
                         {l.notes ? <span className="block text-xs italic text-fg-secondary">{l.notes}</span> : null}</td>
                       <td className="whitespace-nowrap py-2 text-right text-fg-secondary tabular">{formatMoney(l.price_override_minor ?? l.unit_price_minor, currency)}</td>
                       <td className="whitespace-nowrap py-2 pl-3 text-right font-semibold tabular">{formatMoney(lineAmount(l), currency)}</td>
@@ -194,6 +210,7 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
               <h3 className="mb-1 text-[13px] font-semibold text-blue-900">Customer</h3>
               <p className="text-[13px] font-semibold">{o.customer_name ?? o.guest_name ?? "No customer"}</p>
               {o.customer_phone ? <p className="text-xs text-slate-600">{o.customer_phone}</p> : null}
+              {o.waiter_name ? <p className="text-xs text-slate-600">Waiter: {o.waiter_name}</p> : null}
               {o.address_text ? <p className="text-xs text-slate-600">{o.address_text}</p> : null}
               {o.notes ? <p className="text-xs italic text-slate-600">“{o.notes}”</p> : null}
             </section>
@@ -211,12 +228,18 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
               </dl>
               {actions.refundFor(o) ? <ActionButton onClick={() => actions.refund(o)} loading={busy === "refund"} className="mt-2 h-[var(--t-btn)] min-h-0 w-full rounded-[7px] border border-green-300 bg-white text-xs font-semibold text-slate-900">{actions.refundFor(o)?.excess ? "Refund overpaid" : "Refund"}</ActionButton> : null}
             </section>
-            <section className="rounded-[10px] border border-violet-200 bg-violet-50 px-3.5 py-3">
-              <h3 className="mb-1 text-[13px] font-semibold text-violet-900">History</h3>
-              <ul className="space-y-1 text-xs text-slate-700">
-                {orderHistory(o).map((e, i) => <li key={i} className="flex gap-1.5"><span className="shrink-0 font-semibold">{e.addon ? e.at : formatTime(e.at)}</span><span>{e.text}</span></li>)}
-                {o.void_reason ? <li className="flex gap-1.5 text-red-800"><span className="shrink-0 font-semibold">Cancelled</span><span>{o.void_reason}</span></li> : null}
-                {rejected ? <li className="flex gap-1.5 text-red-800"><span className="shrink-0 font-semibold">Rejected</span><span>{o.sync_error ?? "The server refused it. See Attention."}</span></li> : null}
+            <section className="rounded-[10px] border border-violet-200 bg-violet-50 px-3.5 py-3" aria-label="History and changes">
+              <h3 className="mb-1.5 flex items-center justify-between gap-2 text-[13px] font-semibold text-violet-900">History and changes <span className="rounded-full bg-violet-100 px-2 text-[11px] text-violet-900">{events.length} event{events.length === 1 ? "" : "s"}</span></h3>
+              <ul className="space-y-2 text-xs text-slate-700">
+                {events.map((e, i) => (
+                  <li key={i} className={cn("leading-snug", e.bad && "text-red-800")}>
+                    <span className="block text-[11px] text-slate-500">{e.addon ? e.at : formatTime(e.at)}{e.who ? ` · ${e.who}` : ""}</span>
+                    <span className="block font-semibold">{e.text}</span>
+                    {e.lines?.map((x, k) => <span key={k} className="block">{x}</span>)}
+                  </li>
+                ))}
+                {o.void_reason && !o.story?.length ? <li className="text-red-800"><span className="font-semibold">Cancelled</span> {o.void_reason}</li> : null}
+                {rejected ? <li className="text-red-800"><span className="font-semibold">Rejected</span> {o.sync_error ?? "The server refused it. See Attention."}</li> : null}
               </ul>
             </section>
           </div>

@@ -53,10 +53,14 @@ export const useToastStore = create<ToastState>((set) => {
   };
 });
 
+/** Settings, POS & orders, Notifications: the till shows errors only (set by pos-root.tsx, cleared when it leaves). */
+let quiet = false;
+export const setQuietToasts = (on: boolean) => { quiet = on; };
+
 export const toast = {
-  success: (title: string, description?: string) => useToastStore.getState().push({ title, description, variant: "success" }),
+  success: (title: string, description?: string) => { if (!quiet) useToastStore.getState().push({ title, description, variant: "success" }); },
   error: (title: string, description?: string, action?: Toast["action"]) => useToastStore.getState().push({ title, description, variant: "error", action }),
-  info: (title: string, description?: string) => useToastStore.getState().push({ title, description, variant: "info" }),
+  info: (title: string, description?: string) => { if (!quiet) useToastStore.getState().push({ title, description, variant: "info" }); },
   /** Review 3.8: a removal the user can take back for five seconds. */
   undo: (title: string, onUndo: () => void, description?: string) => useToastStore.getState().push({ title, description, variant: "info", duration: 5000, action: { label: "Undo", onClick: onUndo } }),
 };

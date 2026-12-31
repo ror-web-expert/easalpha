@@ -1,6 +1,6 @@
 "use client";
 import Dexie, { type Table } from "dexie";
-import type { SyncRecordType } from "@/lib/types";
+import type { OrderEvent, SyncRecordType } from "@/lib/types";
 import type { CartLine } from "@/lib/pricing";
 import type { CachedCustomer } from "@/lib/offline-customers";
 
@@ -50,6 +50,8 @@ export interface LocalOrder {
   kitchen_auto?: string | null;
   kitchen_late_at?: string | null;
   void_reason: string | null;
+  /** The order's history from the server (Orders::Story), kept from the last full copy. */
+  story?: OrderEvent[];
   membership_id: string | null;
   cashier_name: string | null;
   business_day: string;

@@ -92,6 +92,9 @@ module Payments
         @order.payment_method_summary = Payment.where(order_id: @order.id, status: "captured").group(:method_code).sum(:amount_minor).map { |k, v| "#{k}:#{v}" }.join(",")
         Orders::Pricing.recalculate!(@order)
         @order.save!
+        fresh.each do |p|
+          Orders::Story.record!(@order, "payment", actor: @actor, device: @device, note: "#{p.payment_method&.name || p.method_code} Rs #{ActiveSupport::NumberHelper.number_to_delimited((p.amount_minor / 100.0).round(2)).delete_suffix('.0')}")
+        end
         finalize_paid!(at: offline ? taken_at(created) : nil) if @order.payment_status == "paid"
       end
       notify_khata!(created)

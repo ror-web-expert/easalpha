@@ -7,6 +7,9 @@ import { subscribe, type CableSubscription } from "@/lib/cable";
 import { db } from "@/lib/db";
 import { serverToLocal } from "@/lib/pos-actions";
 import { settingBool } from "@/lib/pos-rules";
+import { settingValue } from "@/lib/pricing";
+import { playTone } from "@/lib/tones";
+import { toast } from "@/store/toast";
 import { OPEN_STATUSES } from "@/lib/order-views";
 import type { Order, OrderSummary } from "@/lib/types";
 import { useCatalogStore } from "@/store/catalog";
@@ -17,40 +20,25 @@ export type OrderListener = (o: OrderSummary, isNew: boolean) => void;
 const listeners = new Set<OrderListener>();
 let sub: CableSubscription | null = null;
 let token: string | null = null;
-let audio: AudioContext | null = null;
 let lastTone = 0;
 
-/** A short two-note chime, distinct from the scanner's beep. Nothing happens where the page has no audio. */
-export function playNewOrderTone() {
-  try {
-    const Ctx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    // The Orders panel and the web order alert both hear of the same order: one chime, not two.
-    if (!Ctx || Date.now() - lastTone < 3000) return;
-    lastTone = Date.now();
-    audio ??= new Ctx();
-    if (audio.state === "suspended") void audio.resume();
-    const notes: [number, number, number][] = [[880, 0, 0.12], [1320, 0.13, 0.18]];
-    for (const [freq, at, length] of notes) {
-      const osc = audio.createOscillator();
-      const gain = audio.createGain();
-      osc.type = "sine";
-      osc.frequency.value = freq;
-      const t0 = audio.currentTime + at;
-      gain.gain.setValueAtTime(0.0001, t0);
-      gain.gain.exponentialRampToValueAtTime(0.12, t0 + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + length);
-      osc.connect(gain).connect(audio.destination);
-      osc.start(t0);
-      osc.stop(t0 + length + 0.02);
-    }
-  } catch {}
+/** The alert for an order from elsewhere, in the tone the store chose. */
+export function playNewOrderTone(tone: unknown = "chime") {
+  // The Orders panel and the web order alert both hear of the same order: one chime, not two.
+  if (Date.now() - lastTone < 3000) return;
+  lastTone = Date.now();
+  playTone(tone);
 }
+
+/** From the website or a table's QR card; anything else from another device is a tablet's or another till's. */
+const fromWeb = (o: Pick<OrderSummary, "source">) => o.source === "online" || o.source === "qr";
 
 /** Whether a broadcast order should chime here: open, and taken somewhere else (a tablet, the QR menu, the website). */
 export function shouldChime(o: Pick<OrderSummary, "status" | "device_id" | "source">, isNew: boolean, myDeviceId: string | null | undefined, settings: Record<string, unknown> | null | undefined): boolean {
   if (!isNew || !OPEN_STATUSES.includes(o.status)) return false;
   if (o.device_id && myDeviceId && o.device_id === myDeviceId) return false;
-  return settingBool(settings, "pos.notifications.new_order_sound", true);
+  const web = settingBool(settings, "pos.notifications.new_order_sound", true);
+  return fromWeb(o) ? web : settingBool(settings, "pos.tablet_alerts.sound", web);
 }
 
 async function onMessage(m: Record<string, unknown>) {
@@ -63,7 +51,10 @@ async function onMessage(m: Record<string, unknown>) {
     // The till's own unsynced copy is the truth until the queue has sent it. A summary row keeps the lines already cached.
     if (!prev?.local_only) await db.orders.put(serverToLocal(o as Order, prev));
   } catch {}
-  if (shouldChime(o, isNew, useDeviceStore.getState().device?.id, useCatalogStore.getState().catalog?.business.settings as Record<string, unknown> | undefined)) playNewOrderTone();
+  const settings = useCatalogStore.getState().catalog?.business.settings as Record<string, unknown> | undefined;
+  const me = useDeviceStore.getState().device?.id;
+  if (shouldChime(o, isNew, me, settings)) playNewOrderTone(settingValue(settings, fromWeb(o) ? "pos.web_alerts.tone" : "pos.tablet_alerts.tone", "chime"));
+  if (isNew && !fromWeb(o) && o.device_id && o.device_id !== me && OPEN_STATUSES.includes(o.status) && settingBool(settings, "pos.tablet_alerts.popup", false)) toast.info(`New order ${o.label}`, "Placed on another device. It is in Orders.");
   listeners.forEach((l) => { try { l(o, isNew); } catch {} });
 }
 

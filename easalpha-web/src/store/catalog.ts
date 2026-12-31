@@ -71,6 +71,7 @@ export const useCatalogStore = create<CatalogState>((set, get) => ({
       // SPEC "Quick Add Menu": the API always sends the whole (short) list, so the latest payload replaces it.
       quick_add_items: c.quick_add_items ?? cur.quick_add_items ?? [],
       // The same for the regular discount tiers (an older API sends none: keep what the till has).
+      selling_areas: c.selling_areas === undefined ? cur.selling_areas ?? null : c.selling_areas || null,
       regular_discount_tiers: c.regular_discount_tiers ?? cur.regular_discount_tiers ?? [],
     };
     const paymentMethods = upsert(get().paymentMethods, c.payment_methods ?? []);

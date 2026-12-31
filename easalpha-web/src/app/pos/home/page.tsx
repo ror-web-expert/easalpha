@@ -12,6 +12,7 @@ import { settingBool } from "@/lib/pos-rules";
 import { useDeviceStore, usePosCan } from "@/store/device";
 import { useCatalogStore } from "@/store/catalog";
 import { formatMoney } from "@/lib/money";
+import { tillKey, useKeyName } from "@/lib/till-keys";
 import { cn } from "@/lib/utils";
 import { Calculator } from "@/components/pos/home-tools";
 import { DailySales } from "@/components/pos/daily-sales";
@@ -56,8 +57,9 @@ const ACTIONS: Tile[] = [
 ];
 /** The More panel (1.6). */
 const MORE: Tile[] = [
-  { label: "Customers", icon: UserRound, area: "customers" },
-  { label: "Settings", icon: SettingsIcon, href: "/admin/settings", perms: ["settings.manage"] },
+  { label: "Customers", icon: UserRound, href: "/pos/customers", perms: ["customers.view", "customers.manage", "orders.create"] },
+  // Everyone has their own keys, the theme and the backup there; the store's settings need settings.manage.
+  { label: "Settings", icon: SettingsIcon, href: "/pos/settings" },
   { label: "Tables", icon: Armchair, href: "/pos?tables=1" },
   { label: "Waiters", icon: Users, href: "/pos/waiters" },
   { label: "Calculator", icon: CalculatorIcon, tool: "calc" },
@@ -90,6 +92,7 @@ function ToolFace({ icon: Icon, tint, label, pin }: { icon: LucideIcon; tint: Ti
 }
 
 export default function PosHomePage() {
+  const name = useKeyName();
   const router = useRouter();
   const branch = useDeviceStore((s) => s.branch);
   const settings = useCatalogStore((s) => s.catalog?.business.settings);
@@ -133,9 +136,10 @@ export default function PosHomePage() {
   useEffect(() => {
     // F7 and F9 are this screen's own keys (approved 31 Dec 2026); F9 on the Sell screen stays Quick Pay's business.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "F1") { e.preventDefault(); router.push("/pos"); }
-      if (e.key === "F7") { e.preventDefault(); router.push("/pos/orders"); }
-      if (e.key === "F9") { e.preventDefault(); setTool("sales"); }
+      const key = tillKey(e);
+      if (key === "F1") { e.preventDefault(); router.push("/pos"); }
+      if (key === "F7") { e.preventDefault(); router.push("/pos/orders"); }
+      if (key === "F9") { e.preventDefault(); setTool("sales"); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -175,7 +179,7 @@ export default function PosHomePage() {
             <span className="grid h-12 w-12 place-items-center rounded-xl bg-cta"><ShoppingCart className="h-6 w-6" /></span>
             <span className="text-2xl font-bold leading-tight">New Order</span>
             <span className="text-[13px] leading-snug text-white/85">Dine-in, takeaway or delivery</span>
-            <span className="self-start rounded-md bg-white/16 px-2.5 py-1 text-xs font-semibold">Press F1</span>
+            <span className="self-start rounded-md bg-white/16 px-2.5 py-1 text-xs font-semibold">Press {name("F1")}</span>
           </button>
           <section aria-label="Active orders" className="flex min-w-0 flex-1 flex-col rounded-xl border border-border bg-high px-4 py-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -212,7 +216,7 @@ export default function PosHomePage() {
                   </tbody>
                 </table>
               </div>
-            ) : <TillEmpty icon={ListOrdered} title="No active orders" hint="Press New Order, or F1, to start one." />}
+            ) : <TillEmpty icon={ListOrdered} title="No active orders" hint={`Press New Order, or ${name("F1")}, to start one.`} />}
           </section>
         </section>
         <section aria-label="Quick actions" className="flex flex-col gap-2.5">

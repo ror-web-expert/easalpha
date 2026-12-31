@@ -4,7 +4,7 @@
 // dialog as fixed-width text in a private frame (printInBrowser). The browser cannot cut the paper or open the drawer.
 import { dayRows } from "./till-tools";
 import QRCode from "qrcode";
-import type { MyTill, BusinessSettings, Receipt, ZReport } from "@/lib/types";
+import type { MyTill, BusinessSettings, Ledger, Receipt, ZReport } from "@/lib/types";
 import { toast } from "@/store/toast";
 import { formatMoney } from "@/lib/money";
 import { formatDate, formatDateTime, formatTime } from "@/lib/dates";
@@ -148,6 +148,10 @@ export function receiptSettings(settings: BusinessSettings | undefined | null, r
     /** The business email in the store block, and the cashier's name under the date: both off unless the owner wants them (8 Dec 2026). */
     showEmail: settingValue<boolean>(settings, "pos.receipt.show_email", false) === true,
     showCashier: settingValue<boolean>(settings, "pos.receipt.show_cashier", false) === true,
+    showName: settingValue<boolean>(settings, "pos.receipt.print_business_name", true) !== false,
+    showFooter: settingValue<boolean>(settings, "pos.receipt.show_footer", true) !== false,
+    hashtags: String(settingValue<string | null>(settings, "pos.receipt.hashtags", null) ?? "").trim() || null,
+    poweredBy: settingValue<boolean>(settings, "pos.receipt.show_powered_by", true) !== false,
   };
 }
 
@@ -180,11 +184,11 @@ const center = (t: string, extra: Partial<Extract<PrintLine, { text: string }>> 
 
 /** The store block at the top of every printout: name, legal name, branch, address, phones, email, the tax registrations
  *  given (none on a receipt without tax) and the header. */
-function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string | null }, width: number, secondaryPhone: string | null, registrations: string[], showEmail = false): PrintLine[] {
+function storeBlock(r: Pick<Receipt, "business" | "branch"> & { header?: string | null }, width: number, secondaryPhone: string | null, registrations: string[], showEmail = false, showName = true): PrintLine[] {
   const lines: PrintLine[] = [];
   const centred = (t: string | null | undefined, extra: Partial<Extract<PrintLine, { text: string }>> = {}) => { if (t) lines.push(...wrap(t, width).map((x) => center(x, extra))); };
-  lines.push(center(r.business?.name ?? "", { bold: true, size: 2 }));
-  if (r.business?.legal_name && r.business.legal_name !== r.business.name) centred(r.business.legal_name);
+  if (showName) lines.push(center(r.business?.name ?? "", { bold: true, size: 2 }));
+  if (showName && r.business?.legal_name && r.business.legal_name !== r.business.name) centred(r.business.legal_name);
   if (r.branch?.name) centred(r.branch.name);
   if (r.branch?.address) centred(`${r.branch.address}${r.branch.city ? `, ${r.branch.city}` : ""}`);
   centred(phoneLine(r.branch?.phone ?? r.business?.phone ?? null, secondaryPhone));
@@ -315,7 +319,7 @@ export function receiptLines(r: Receipt, opts: { settings?: BusinessSettings | n
   const lines: PrintLine[] = [];
   const centred = (t: string | null | undefined, extra: Partial<Extract<PrintLine, { text: string }>> = {}) => { if (t) lines.push(...wrap(t, width).map((x) => center(x, extra))); };
   if (r.duplicate) lines.push(center("DUPLICATE", { bold: true }));
-  lines.push(...storeBlock(r, width, rs.secondaryPhone, receiptRegistrationLines(r), rs.showEmail), { divider: true });
+  lines.push(...storeBlock(r, width, rs.secondaryPhone, receiptRegistrationLines(r), rs.showEmail, rs.showName), { divider: true });
   lines.push(center(receiptTitle(r), { bold: true }));
   lines.push({ divider: true });
   // The order facts: label left, value right
@@ -381,10 +385,11 @@ export function receiptLines(r: Receipt, opts: { settings?: BusinessSettings | n
   if (rs.barcode && r.receipt_number) lines.push({ divider: true }, { barcode: r.receipt_number });
   lines.push({ divider: true });
   centred(rs.policy);
-  centred(r.footer, { bold: true });
-  if (rs.footerQrUrl) lines.push({ qr: rs.footerQrUrl }, center("Scan for our menu and reviews"));
+  if (rs.showFooter) centred(r.footer, { bold: true });
+  if (rs.showFooter) centred(rs.hashtags);
+  if (rs.showFooter && rs.footerQrUrl) lines.push({ qr: rs.footerQrUrl }, center("Scan for our menu and reviews"));
   if (r.feedback_whatsapp) centred(`WhatsApp ${r.feedback_whatsapp}`);
-  lines.push(center("Powered by EasAlpha"));
+  if (rs.poweredBy) lines.push(center("Powered by EasAlpha"));
   lines.push({ feed: 3 }, { cut: true });
   return lines;
 }
@@ -415,7 +420,7 @@ export function paymentReceiptLines(p: AccountPaymentReceipt, opts: { settings?:
   const m = (v: number | null | undefined) => formatMoney(v, c);
   const balance = (v: number) => accountBalanceText(v, m);
   // Not a sale, so not a tax document: the registration prints only while the business charges tax.
-  const lines: PrintLine[] = [...storeBlock(p, width, rs.secondaryPhone, registrationLines(p.branch?.tax_registration), rs.showEmail), { divider: true }, center("ACCOUNT PAYMENT", { bold: true }), { divider: true }];
+  const lines: PrintLine[] = [...storeBlock(p, width, rs.secondaryPhone, registrationLines(p.branch?.tax_registration), rs.showEmail, rs.showName), { divider: true }, center("ACCOUNT PAYMENT", { bold: true }), { divider: true }];
   if (p.number != null && p.number !== "") lines.push(...row("Receipt", String(p.number), width, true));
   lines.push(...row("Date", formatDateTime(p.received_at), width));
   if (rs.showCashier && p.cashier) lines.push(...row("Cashier", p.cashier, width));
@@ -429,8 +434,23 @@ export function paymentReceiptLines(p: AccountPaymentReceipt, opts: { settings?:
   if (p.previous_balance_minor !== null) lines.push(...row("Balance before", balance(p.previous_balance_minor), width));
   if (p.new_balance_minor !== null) lines.push(...row("Balance now", balance(p.new_balance_minor), width, true));
   if (p.offline) lines.push(...wrap("Recorded on the till; it reaches the account when the till is back online.", width).map((t) => center(t)));
-  lines.push({ divider: true }, center("Thank you", { bold: true }), center("Powered by EasAlpha"), { feed: 3 }, { cut: true });
+  lines.push({ divider: true }, center("Thank you", { bold: true }), ...(rs.poweredBy ? [center("Powered by EasAlpha")] : []), { feed: 3 }, { cut: true });
   return lines;
+}
+
+/** A customer's ledger for a period, on the receipt printer: brought forward, each entry with its running balance, the balance now. */
+export function ledgerSlipLines(l: Ledger, opts: { settings?: BusinessSettings | null; business?: string; currency?: string } = {}): PrintLine[] {
+  const width = paperWidth(receiptSettings(opts.settings).paper);
+  const m = (v: number) => (v < 0 ? `-${formatMoney(-v, opts.currency)}` : formatMoney(v, opts.currency));
+  return [
+    ...(opts.business ? wrap(opts.business, width).map((x) => center(x, { bold: true })) : []), center("CUSTOMER LEDGER", { bold: true }),
+    ...(l.from && l.to ? [center(`${formatDate(l.from)} to ${formatDate(l.to)}`)] : []), { divider: true },
+    ...row("Customer", l.customer.name, width), ...(l.customer.khata_no ? row("Khata no.", String(l.customer.khata_no), width) : []), { divider: true },
+    ...(l.from ? row("Brought forward", m(l.brought_forward_minor ?? 0), width) : []),
+    ...l.entries.flatMap((e) => [...row(`${formatDate(e.date ?? e.business_day)} ${e.order_label ?? e.method_name ?? e.label ?? titleCase(e.kind)}`, m(e.amount_minor), width), ...row("  Balance", m(e.balance_minor), width)]),
+    ...(l.entries.length ? [] : [center("No entries in this period")]), { divider: true },
+    ...row("BALANCE NOW", accountBalanceText(l.balance_minor, m), width, true), { feed: 3 }, { cut: true },
+  ];
 }
 
 // ---- Z report ----

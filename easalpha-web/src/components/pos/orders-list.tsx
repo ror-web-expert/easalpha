@@ -62,6 +62,9 @@ export function PanelFilters({ view, onView, waiter, onWaiter, waiters, dense }:
 
 const DENSE_TAB = "flex h-[max(28px,var(--t-step))] items-center justify-between rounded-lg px-2.5 text-xs font-semibold whitespace-nowrap transition";
 
+const DENSE_COUNT = "grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[11px] font-bold tabular";
+const DenseCount = ({ n }: { n: number }) => <span className={cn(DENSE_COUNT, n ? "bg-red-600 text-white" : "bg-black/10")}>{n}</span>;
+
 export interface OrdersListProps {
   /** The orders this list may show, before the search and the type tabs. */
   rows: readonly LocalOrder[];
@@ -118,7 +121,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
       <div className={cn("grid", d ? "grid-cols-2 gap-[5px]" : "grid-cols-3 gap-1.5")} role="group" aria-label="Order type">
         {d ? (
           <button type="button" aria-pressed={p.type === "all"} onClick={() => p.onType("all")} className={cn(DENSE_TAB, p.type === "all" ? "bg-[#0b1f3a] text-white" : "border border-border bg-page text-fg")}>
-            <span>All</span><span className="tabular">{bySearch.length}</span>
+            <span>All</span><DenseCount n={bySearch.length} />
           </button>
         ) : null}
         {ORDER_TYPES.map((t) => {
@@ -127,7 +130,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
             <button key={t} type="button" aria-pressed={on} onClick={() => p.onType(on ? "all" : t)}
               className={d ? cn(DENSE_TAB, typeBadgeClass(t), on && "ring-2 ring-teal-700") : cn("flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[13px] font-semibold transition", typeBadgeClass(t), on ? "ring-2 ring-pos-bar ring-offset-1" : "opacity-90 hover:opacity-100")}>
               <span className="truncate">{ORDER_TYPE_LABELS[t]}</span>
-              <span className={d ? "tabular" : cn("grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold tabular", counts[t] ? "bg-red-600 text-white" : "bg-black/10 text-fg-secondary")} data-testid={`type-count-${t}`}>{counts[t]}</span>
+              <span className={d ? cn(DENSE_COUNT, counts[t] ? "bg-red-600 text-white" : "bg-black/10") : cn("grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold tabular", counts[t] ? "bg-red-600 text-white" : "bg-black/10 text-fg-secondary")} data-testid={`type-count-${t}`}>{counts[t]}</span>
             </button>
           );
         })}
@@ -135,7 +138,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
       {p.extraFilters}
       <div className={cn("flex items-center justify-between gap-2 px-0.5", d ? "text-xs" : "text-[13px]")}>
         <span className="font-semibold text-fg" data-testid="orders-count">{shown.length} of {bySearch.length} order{bySearch.length === 1 ? "" : "s"}</span>
-        <span className={cn("font-bold tabular", unpaid > 0 ? "text-red-700" : "text-fg-muted")} data-testid="orders-unpaid">{formatMoney(unpaid, p.currency)} unpaid</span>
+        <span className={cn("font-bold tabular", unpaid > 0 ? "text-red-700 dark:text-red-300" : "text-fg-muted")} data-testid="orders-unpaid">{formatMoney(unpaid, p.currency)} unpaid</span>
       </div>
       <div data-testid="order-list-scroll" className={cn("scrollbar-visible flex min-h-0 flex-1 flex-col overflow-y-auto pr-1", d ? "gap-2.5" : "gap-2")}>
         {shown.map((o) => {
@@ -169,7 +172,7 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
                 </span>
               </button>
               {p.onQuickPay && open && owes && !["held", "draft"].includes(o.status) ? (
-                <button type="button" onClick={() => p.onQuickPay!(o)} className={cn("w-full font-bold transition active:scale-[0.99]", d ? "h-[calc(var(--t-ctl)+2px)] rounded-lg text-[13px]" : "min-h-11 rounded-xl text-sm", p.quickPayStyle === "outline" && p.selectedId !== o.id ? "border-2 border-success bg-high text-success-ink hover:bg-success-soft" : "bg-success text-white hover:brightness-110")} data-testid={`quick-pay-${o.id}`}>
+                <button type="button" onClick={() => p.onQuickPay!(o)} className={cn("w-full font-bold transition active:scale-[0.99]", d ? "h-[calc(var(--t-ctl)+2px)] rounded-lg text-[13px]" : "min-h-11 rounded-xl text-sm", p.quickPayStyle === "outline" && p.selectedId !== o.id ? (d ? "border-2 border-teal-700 bg-high text-teal-800 hover:bg-teal-50 dark:text-teal-300" : "border-2 border-success bg-high text-success-ink hover:bg-success-soft") : d ? "bg-teal-700 text-white hover:bg-teal-800" : "bg-success text-white hover:brightness-110")} data-testid={`quick-pay-${o.id}`}>
                   Quick Pay · {formatMoney(o.total_minor - o.paid_minor, p.currency)}
                 </button>
               ) : null}

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import { api } from "@/lib/api";
+import { TONES } from "@/lib/tones";
 import type { PaymentMethod, SettingKey, SettingsResponse } from "@/lib/types";
 import { PageHeader } from "@/components/admin/page";
 import { useAction } from "@/components/admin/crud";
@@ -28,8 +29,8 @@ const CUSTOMER_FIELDS = [
 ];
 /** Keys the API stores and shows but nothing reads yet (ARFAPOS Store Settings, 24 Dec 2026): the control says so. */
 export const STORED_ONLY = new Set([
-  "store.language", "store.address", "pos.customer_fields", "pos.order_behavior.auto_print_order_types", "pos.order_behavior.token_receipt_order_types", "pos.notifications.toasts",
-  "pos.kds.history_hours", "pos.addons.enabled", "pos.estimates.enabled", "pos.pending_reminder.look_back_hours", "pos.receipt.print_business_name", "pos.receipt.show_loyalty_points",
+  "store.language", "store.address", "pos.customer_fields", 
+  "pos.kds.history_hours", "pos.addons.enabled", "pos.estimates.enabled", "pos.pending_reminder.look_back_hours", "pos.receipt.show_loyalty_points",
   "app.updates.automatic", "tax.pra.enabled", "tax.pra.default_pct_code", "inventory.stock_alerts.out_of_stock", "inventory.stock_alerts.expiry",
   "security.expense_pin.require_expenses", "security.expense_pin.require_reports", "security.order_update_pin",
   "whatsapp.auto_send.dine_in", "whatsapp.auto_send.takeaway", "whatsapp.auto_send.delivery", "whatsapp.auto_send.walk_in",
@@ -40,6 +41,7 @@ const SELECT_OPTIONS: [suffix: string, options: ControlSpec["options"]][] = [
   [".language", [{ value: "en", label: "English" }, { value: "ur", label: "Urdu" }]],
   [".mode", [{ value: "percent", label: "Percent" }, { value: "fixed", label: "Fixed amount" }]],
   [".environment", [{ value: "sandbox", label: "Sandbox" }, { value: "production", label: "Production" }]],
+  ["tone", TONES.map((t) => ({ value: t.id, label: `${t.group}: ${t.name}` }))],
   [".paper", [{ value: "80", label: "80 mm (48 chars)" }, { value: "58", label: "58 mm (32 chars)" }]],
   ["default_order_type", ORDER_TYPES],
   [".terminator", [{ value: "enter", label: "Enter (most scanners)" }, { value: "tab", label: "Tab" }, { value: "none", label: "Nothing (timing only)" }]],

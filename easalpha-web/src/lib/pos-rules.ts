@@ -31,6 +31,13 @@ export function customerRequired(settings: Settings, orderType: OrderType): bool
   return settingBool(settings, `pos.customer_required.${orderType}`, false);
 }
 
+/** Settings, POS & orders, Auto-print: whether this paper prints by itself for the type. Unset prints, as it always has. */
+export function printsFor(settings: Settings, paper: "token" | "receipt", orderType: string): boolean {
+  const types = settingValue<unknown>(settings, `pos.auto_print.${paper}_order_types`, null);
+  return !Array.isArray(types) || types.includes(orderType === "walk_in" ? "dine_in" : orderType);
+}
+export const tableRequired = (settings: Settings, orderType: OrderType): boolean => orderType === "dine_in" && settingBool(settings, "pos.table_required.dine_in", false);
+
 /** Settings, Point of Sale, Order Taker (docs/FLOWS.md): the type needs the waiter who took it. */
 export const ORDER_TYPE_LABELS: Record<OrderType, string> = { dine_in: "Dine-in", takeaway: "Takeaway", delivery: "Delivery", walk_in: "Walk-in" };
 

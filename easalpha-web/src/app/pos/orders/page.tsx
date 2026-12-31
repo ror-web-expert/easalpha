@@ -1,5 +1,6 @@
 "use client";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { tillKey } from "@/lib/till-keys";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ListOrdered, RefreshCw } from "lucide-react";
 import { type LocalOrder } from "@/lib/db";
@@ -24,7 +25,7 @@ import { cn, titleCase } from "@/lib/utils";
 import { hasPrinter, paymentSlipLines, printJob, receiptLines, toastPrintFailed } from "@/lib/print";
 import { PosShell } from "@/components/pos/shell";
 import { NewOrderButton, TillBottomBar, TillEmpty, TillTopBar } from "@/components/pos/simple-chrome";
-import { settingBool } from "@/lib/pos-rules";
+import { settingBool, printsFor } from "@/lib/pos-rules";
 import { ReceiptDialog } from "@/components/pos/receipt-dialog";
 import { filterOrders, OrdersList, orderName } from "@/components/pos/orders-list";
 import { OrderDetail } from "@/components/pos/order-detail";
@@ -166,7 +167,8 @@ function OrdersScreen() {
   /** Quick Pay took the money: the receipt or payment slip prints, the order leaves the open list, the search is ready for the next one. */
   const paid = (r: QuickPayResult) => {
     setQuickPay(null);
-    if (hasPrinter(settings)) void printJob({ role: "receipt", lines: simple ? paymentSlipLines(r.receipt, { settings }) : receiptLines(r.receipt, { settings }) }, { settings }).then((res) => { if (!res.ok) toastPrintFailed("Could not print the receipt", res); });
+    if (!printsFor(settings, "receipt", r.receipt.order.order_type)) { /* Settings, Auto-print: off for this type. */ }
+    else if (hasPrinter(settings)) void printJob({ role: "receipt", lines: simple ? paymentSlipLines(r.receipt, { settings }) : receiptLines(r.receipt, { settings }) }, { settings }).then((res) => { if (!res.ok) toastPrintFailed("Could not print the receipt", res); });
     else if (!simple) setReceipt(r.receipt);
     toast.success(`${orderName(r.local)} ${r.completed ? "paid and completed" : "paid"}${r.change_minor ? ` · change ${formatMoney(r.change_minor, currency)}` : ""}${r.offline ? " (on the till; syncs later)" : ""}`);
     setSel(null);
@@ -178,8 +180,9 @@ function OrdersScreen() {
   // F8 pays the selected order; Escape clears the selection on the simple screen when no popup is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "F8" || (simple && e.key === "F10")) { e.preventDefault(); if (sel && OPEN.includes(sel.status) && sel.paid_minor < sel.total_minor && !quickPay) setQuickPay(sel); }
-      if (e.key === "F1") { e.preventDefault(); router.push("/pos"); }
+      const key = tillKey(e);
+      if (key === "F8" || (simple && key === "F10")) { e.preventDefault(); if (sel && OPEN.includes(sel.status) && sel.paid_minor < sel.total_minor && !quickPay) setQuickPay(sel); }
+      if (key === "F1") { e.preventDefault(); router.push("/pos"); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

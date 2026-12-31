@@ -4,7 +4,7 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import type { Session } from "@/lib/types";
 
 /** A page of the admin opened from the till's dashboard (EASALPHA_POS_SPEC 1.8), and when its PIN runs out. */
-export type TillArea = "expenses" | "reports" | "customers" | "attendance";
+export type TillArea = "expenses" | "reports" | "customers" | "attendance" | "settings";
 export interface TillPage { area: TillArea; /** null: the cashier's own till sign-in, which renews itself. */ expiresAt: number | null }
 
 // While a till has an admin page open, the session here is the PIN's and nothing is written to the browser's storage:

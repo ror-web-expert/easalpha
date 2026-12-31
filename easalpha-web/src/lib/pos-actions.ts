@@ -7,7 +7,7 @@ import { allocatedLineTotals, labelPrice, lineExtras, lineTotals, taxEnabled, to
 import { isCashCode, payableTotals, reconcilePayments, roundsCash, serverDueForPayment } from "@/lib/pos-rules";
 import { deliveryChargeFields, resolveDeliveryCharge, resolveServiceCharge, serviceChargeFields, totalsWithCharges } from "@/lib/pos-charges";
 import { businessDayFor } from "@/lib/business-day";
-import { dealChoicesFromParts } from "@/lib/deal-choices";
+import { dealChoicesFromParts, dealContents } from "@/lib/deal-choices";
 import { kitchenLines, sentBySave } from "@/lib/order-slip";
 import { noteUnprinted, unprintedFor } from "@/lib/held-slips";
 import { uuid } from "@/lib/utils";
@@ -180,7 +180,7 @@ export function serverToLocal(o: Order, prev?: LocalOrder | null): LocalOrder {
   const sameAddress = (prev?.address_id ?? null) === addressId;
   const addressText = full && "address_text" in o ? o.address_text ?? null : sameAddress ? prev?.address_text ?? null : null;
   const lines: CartLine[] = full ? o.items.map((i) => ({
-    key: i.id, id: i.id, product_id: i.product_id ?? undefined, variant_id: i.variant_id, deal_id: i.deal_id ?? undefined, deal_choices: i.deal_id ? dealChoicesFromParts(i.deal_components) : undefined, name: i.name, unit_price_minor: i.unit_price_minor, quantity: Number(i.quantity),
+    key: i.id, id: i.id, product_id: i.product_id ?? undefined, variant_id: i.variant_id, deal_id: i.deal_id ?? undefined, deal_choices: i.deal_id ? dealChoicesFromParts(i.deal_components) : undefined, deal_contents: i.deal_id ? dealContents(i.deal_components) : undefined, name: i.name, unit_price_minor: i.unit_price_minor, quantity: Number(i.quantity),
     notes: i.notes, modifiers: (i.modifiers ?? []).map((m) => ({ modifier_id: m.modifier_id ?? "", name: m.name, price_minor: m.price_minor, quantity: Number(m.quantity) })),
     open_item: i.open_item ? { name: i.name, price_minor: i.unit_price_minor } : undefined, price_override_minor: i.price_overridden ? i.unit_price_minor : null,
     tax_rate: i.tax_rate, tax_inclusive: i.tax_inclusive, station_id: i.station_id, status: i.status, sent: !!i.sent_at, sent_at: i.sent_at, label_price_minor: i.label_price_minor ?? null,
@@ -192,7 +192,7 @@ export function serverToLocal(o: Order, prev?: LocalOrder | null): LocalOrder {
     guest_name: o.guest_name, covers: o.covers, customer_id: o.customer_id, customer_name: o.customer_name ?? prev?.customer_name ?? null, customer_phone: o.customer_phone ?? prev?.customer_phone ?? null, notes: o.notes,
     is_staff_meal: o.is_staff_meal, staff_meal_reason: (full ? o.staff_meal_reason : o.is_staff_meal ? prev?.staff_meal_reason : null) ?? null, lines, subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor,
     tax_minor: o.tax_minor, rounding_minor: o.rounding_minor, cash_rounding_minor: o.cash_rounding_minor ?? o.rounding_minor, tip_minor: o.tip_minor, total_minor: o.total_minor, paid_minor: o.paid_minor, settled_refunds_minor: o.settled_refunds_minor ?? (full ? 0 : prev?.settled_refunds_minor ?? 0), payments: prev?.payments ?? [], payment_method_summary: o.payment_method_summary ?? prev?.payment_method_summary ?? null, receipt_number: o.receipt_number,
-    ready_at: o.ready_at ?? null, kitchen_auto: o.kitchen_auto ?? null, kitchen_late_at: o.kitchen_late_at ?? null, void_reason: o.void_reason, membership_id: o.taken_by_membership_id, cashier_name: o.cashier_name ?? prev?.cashier_name ?? null, business_day: o.business_day, client_created_at: o.client_created_at ?? o.created_at,
+    ready_at: o.ready_at ?? null, kitchen_auto: o.kitchen_auto ?? null, kitchen_late_at: o.kitchen_late_at ?? null, void_reason: o.void_reason, story: o.story?.events ?? prev?.story, membership_id: o.taken_by_membership_id, cashier_name: o.cashier_name ?? prev?.cashier_name ?? null, business_day: o.business_day, client_created_at: o.client_created_at ?? o.created_at,
     // The waiter as the server has it; an older server (no key) leaves the till's own.
     waiter_id: "waiter_membership_id" in o ? o.waiter_membership_id ?? null : prev?.waiter_id ?? null, waiter_name: "waiter_membership_id" in o ? o.waiter_name ?? null : prev?.waiter_name ?? null,
     created_at: o.created_at, updated_at: o.updated_at, local_only: false, open: OPEN_STATUSES.includes(o.status) ? 1 : 0,

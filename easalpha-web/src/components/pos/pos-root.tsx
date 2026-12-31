@@ -8,6 +8,8 @@ import { useCustomerStore } from "@/store/customers";
 import { useStaffStore } from "@/store/staff";
 import { keepsTillData, startSync, pullChanges } from "@/lib/sync";
 import { loadCurrentShift, pruneOldOrders } from "@/lib/pos-actions";
+import { settingBool } from "@/lib/pos-rules";
+import { setQuietToasts } from "@/store/toast";
 import { settingValue } from "@/lib/pricing";
 import { simpleOn, useRememberTillScreen } from "@/lib/till-entry";
 import { Loading } from "@/components/ui";
@@ -47,6 +49,9 @@ export function PosRoot({ children }: { children: React.ReactNode }) {
     if (simpleTill) root.dataset.tillLook = "simple"; else delete root.dataset.tillLook;
     return () => { delete root.dataset.tillSize; delete root.dataset.tillLook; };
   }, [size, simpleTill]);
+
+  const quiet = !settingBool(settings as Record<string, unknown> | undefined, "pos.notifications.toasts", true);
+  useEffect(() => { setQuietToasts(quiet); return () => setQuietToasts(false); }, [quiet]);
 
   // Service worker for the installable till
   useEffect(() => {

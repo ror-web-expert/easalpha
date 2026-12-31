@@ -28,6 +28,7 @@ module Api
           quick_add_items: QuickAddItem.ordered.includes(:product, :variant).map { |q| MenuSerializers.quick_add_item(q) },
           # The till applies a regular customer's discount itself while offline, as Marketing::RegularDiscounts does.
           regular_discount_tiers: RegularDiscountTier.active.order(:within_days).map { |t| MarketingSerializers.tier(t) },
+          selling_areas: MenuSerializers.till_areas(current_business, current_device),
           since: since
         }
       end

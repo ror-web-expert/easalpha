@@ -152,6 +152,9 @@ module Payments
             end
           end
         end
+        unless full
+          Orders::Story.record!(order, "refund", actor: actor, device: device, note: "Rs #{ActiveSupport::NumberHelper.number_to_delimited((amount_minor / 100.0).round(2)).delete_suffix('.0')} by #{method.name}: #{reason}")
+        end
         # The same rule as pricing: a reopened order whose excess was refunded is paid, not stranded as partial.
         order.payment_status = Orders::Pricing.payment_status_for(order)
         order.save!

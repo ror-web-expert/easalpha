@@ -14,6 +14,16 @@ module MenuSerializers
       categories_count: a.category_ids.size, staff_count: a.membership_ids.size, tills_count: Device.where(selling_area_id: a.id, revoked_at: nil).count }
   end
 
+  # What a till needs of the selling areas: the counters it can sell from, the one the admin put it on, and whether it is
+  # held to that one. Nil while the feature is off.
+  def till_areas(business, device)
+    on = ->(key) { ActiveModel::Type::Boolean.new.cast(business.setting(key)) }
+    return nil unless on.call("pos.areas.enabled")
+    areas = SellingArea.active.order(:sort_order, :name).to_a
+    own = areas.find { |a| a.id == device&.selling_area_id }
+    { own_id: own&.id, held: !!own && (own.limit_tills || on.call("pos.areas.sell_only_own_categories")), areas: areas.map { |a| { id: a.id, name: a.name, category_ids: a.category_ids } } }
+  end
+
   def menu(m, category_count: nil)
     { id: m.id, name: m.name, show_online: m.show_online, time_rules: m.time_rules, sort_order: m.sort_order, is_default: m.is_default,
       archived_at: m.archived_at, category_count: category_count, created_at: m.created_at }

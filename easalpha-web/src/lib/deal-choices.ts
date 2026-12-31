@@ -71,3 +71,8 @@ export function dealChoicesFromParts(parts: Record<string, unknown>[] | null | u
     .map((c) => ({ product_id: c.product_id as string, variant_id: (c.variant_id as string | null | undefined) ?? null, name: Number(c.quantity) > 1 ? `${Number(c.quantity)}× ${String(c.name ?? "Item")}` : String(c.name ?? "Item"), group: c.choice_group as string }));
   return chosen.length ? chosen : undefined;
 }
+
+/** "2 × Zinger Burger": what is inside a deal line, as the server priced it (deal_components). */
+export function dealContents(parts: Record<string, unknown>[] | null | undefined): string[] {
+  return (parts ?? []).flatMap((c) => { const name = c.name; const n = Number(c.quantity ?? 1); return typeof name === "string" && name ? [`${Number.isFinite(n) ? n : 1} × ${name}`] : []; });
+}

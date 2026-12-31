@@ -24,6 +24,7 @@ export const TILL_AREAS: Record<TillArea, { title: string; home: string }> = {
   reports: { title: "Reports", home: "/admin/reports" },
   customers: { title: "Customers", home: "/admin/customers" },
   attendance: { title: "Attendance", home: "/admin/payroll/fingerprint" },
+  settings: { title: "Settings", home: "/admin/settings" },
 };
 
 export function inTillArea(area: TillArea, path: string): boolean {

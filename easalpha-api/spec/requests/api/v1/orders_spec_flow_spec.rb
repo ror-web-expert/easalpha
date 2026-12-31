@@ -67,7 +67,7 @@ RSpec.describe "SPEC order flows", type: :request do
       expect(json[:edit_count]).to eq(1)
       story = json[:story]
       expect(story[:punched_by]).to eq(owner.user.name)
-      expect(story[:events].map { |e| e[:type] }).to eq(%w[punched completed reopened edited])
+      expect(story[:events].map { |e| e[:type] }).to eq(%w[punched payment completed reopened edited])
       edit = story[:events].last
       expect(edit[:diff][:added].first[:name]).to eq("Zinger Burger")
       expect(edit[:amount_after]).to be > edit[:amount_before]

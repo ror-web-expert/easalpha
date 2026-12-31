@@ -99,6 +99,20 @@ The till has two looks. The logic is the same (`easalpha-web/src/app/pos/page.ts
 | Tabs | Sell, Orders, QR orders, Delivery, Shift, Campaign, Attention | Opened from the dashboard, each with a Dashboard button; F1 starts a new order from any of them |
 | Expenses and Reports | In the admin panel only | A 4-digit PIN, the cashier's own or a manager's, opens the admin's own pages between the till's bars. The PIN's holder needs the area's permission; five wrong PINs lock the till as at sign-in. It lasts about 15 minutes, then asks again; Dashboard, Lock, the idle lock and a reload close it. It needs the internet and never touches an admin login saved in the browser. Every opening is in the activity log (`pin_unlock`). Customers and Attendance open the same way on the cashier's own sign-in, without a PIN |
 | Daily sales | - | The top bar's icon or F9: one business day, live or earlier, with Summary, Order sales, Detailed report, Cash, Day book and My report; Print, WhatsApp and PDF. Total sales counts completed orders only; open ones are under Unpaid. Needs a reports permission (Cash and Day book also `finance.view` or `reports.view_all`); anyone else sees their own day |
+| Selling | - | "This till sells from" picks a selling area when areas are on. The star on an item card puts it in Favourites, and Arrange moves items by hand; both need `menu.edit`. A cart line has its own note and discount. Order & Pay (F10) places the order and takes the money |
+| Orders | - | The order's page has Print bill, Print token (Print update once items were added), Add items, Takeaway, Delivery and Reopen, then Pay, Cancel and Complete. A cancelled order cannot be changed and still lists its items. History and changes lists every event with who and when: placed, edited, type changed, discount, payment, refund, printed, cancelled, completed, reopened. A voucher's discount writes no event |
+| Customers | - | `/pos/customers`: totals (with `customers.manage`), search, Active, Deactivated and All, a payment against an account, the side panel with this month's ledger to print or the balance to send on WhatsApp, Add customer and Import CSV. It needs the internet |
+| Settings | - | `/pos/settings`: 15 categories and Keyboard shortcuts, with 13 pages under POS & orders (`easalpha-web/src/lib/till-settings.ts`). The store's settings need `settings.manage`; a cashier sees Appearance, Updates, Backup & recovery and Keyboard shortcuts, and Customers when the role allows it. Store profile, customer groups and insights, WhatsApp, Feedback QR, Fingerprint and Plan & billing open the admin's own pages between the till's bars |
+
+**Settings that act on the till (31 Dec 2026).** Auto-print has a list of order types for the token and one for the
+receipt (`pos.auto_print.*`), every type on unless the store changes it. Order rules can ask for a table on dine-in and for the order type at
+the start of each order; both are the till's own checks, so an offline order is never refused for them later. Web orders and
+tablet orders each have a sound, a tone and an on-screen message; the tablet sound follows the web sound until it is set.
+"Success and info messages" off leaves only errors. The tones are made in the browser (`lib/tones.ts`), with no sound files.
+
+**Keyboard shortcuts.** Each login can move an action to another key (F1 to F10, Insert, Page Up, Page Down); choosing a key
+in use swaps the two. They are kept in that browser (`easalpha.keys.<membership>`), so another till starts from the standard
+keys. Code handles the standard key: `tillKey()` translates the one pressed, `keyName()` gives the one to show.
 
 The printer icon's dot is green when a printer is added in the desktop app or the print server answers, red when neither
 is so or a test slip failed, and grey when the till prints through the browser. A printer that is switched off shows only when
@@ -431,6 +445,10 @@ Reservation deposits:
 ## 3. Kitchen display and token screen
 
 ### 3.1 Kitchen display (`/kitchen`)
+
+The bar under the header has a search (token, table, waiter or item), New to old or Old to new, and Tab view or Column view;
+the last two are remembered on that screen. It also says whether the order sound, the timeout and the red alert are on. The
+new order tone and how often it repeats are in Settings (`pos.kds.new_order_tone`, `pos.kds.sound_repeat`).
 
 The board is light, with three columns, **Placed**, **Preparing** and **Ready**, the newest on top.
 

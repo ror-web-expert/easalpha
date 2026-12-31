@@ -103,3 +103,19 @@ describe("Kitchen display: Placed, Preparing and Ready", () => {
     await waitFor(() => expect(h.api).toHaveBeenCalledWith("/kitchen/orders/2/start", expect.objectContaining({ method: "POST" })));
   });
 });
+
+describe("Kitchen display: search and views", () => {
+  it("finds an order by its item, and keeps the tab view on this screen", async () => {
+    show();
+    expect(await screen.findByText("#12")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Search orders"), { target: { value: "pizza" } });
+    expect(screen.queryByText("#12")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Search orders"), { target: { value: "lunch takeaway" } });
+    fireEvent.click(screen.getByRole("button", { name: "Tab view" }));
+    expect(screen.getByRole("tab", { name: /^All\s*1$/ })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("tab", { name: /^Ready\s*0$/ }));
+    expect(screen.queryByText("#12")).toBeNull();
+    cleanup(); show();
+    expect(await screen.findByRole("button", { name: "Column view" })).toBeInTheDocument();
+  });
+});

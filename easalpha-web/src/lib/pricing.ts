@@ -11,6 +11,8 @@ export interface CartLine {
   deal_id?: string;
   /** A deal's chosen options, one per choice group (lib/deal-choices): sent with the line, shown under its name. */
   deal_choices?: DealChoice[];
+  /** What is inside a saved deal line, for the order detail ("6 × Wings"). */
+  deal_contents?: string[];
   name: string;
   unit_price_minor: number;
   quantity: number;

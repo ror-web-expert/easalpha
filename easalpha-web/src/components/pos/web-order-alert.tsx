@@ -9,6 +9,7 @@ import { ShoppingBag, X } from "lucide-react";
 import { create } from "zustand";
 import { formatMoney } from "@/lib/money";
 import { playNewOrderTone } from "@/lib/orders-live";
+import { settingValue } from "@/lib/pricing";
 import { settingBool } from "@/lib/pos-rules";
 import { webOrderFrom } from "@/components/orders/web-order-view";
 import { Button } from "@/components/ui";
@@ -38,11 +39,11 @@ export function WebOrderAlert() {
     keep(ids);
     const fresh = known.current && ids.some((id) => !known.current!.has(id));
     known.current = new Set(ids);
-    if (fresh && settingBool(settings ?? {}, "pos.notifications.new_order_sound", true)) playNewOrderTone();
+    if (fresh && settingBool(settings ?? {}, "pos.notifications.new_order_sound", true)) playNewOrderTone(settingValue(settings, "pos.web_alerts.tone", "chime"));
   }, [pending, lastAt, keep, settings]);
 
   const waiting = pending.filter((o) => !seen.includes(o.id));
-  if (!waiting.length || ["/pos/qr", "/pos/pin", "/pos/pair"].includes(pathname)) return null;
+  if (!settingBool(settings ?? {}, "pos.web_alerts.popup", true) || !waiting.length || ["/pos/qr", "/pos/pin", "/pos/pair"].includes(pathname)) return null;
   const o = waiting[waiting.length - 1]; // the queue is newest first: the one that has waited longest comes first
   const open = () => { add([o.id]); router.push(webOrderHref(o.id, pathname + window.location.search)); };
   return (

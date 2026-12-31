@@ -12,6 +12,7 @@ import { useSyncStore } from "@/store/sync";
 import { ORDER_TYPE_LABELS } from "@/lib/pos-rules";
 import type { OrderType } from "@/lib/types";
 import { formatDateTime, formatTime } from "@/lib/dates";
+import { tillKey, useKeyName } from "@/lib/till-keys";
 import { cn } from "@/lib/utils";
 
 /** Soft badge pairs from docs/FLOWS.md: which colour means what. */
@@ -133,7 +134,7 @@ export function useNewOrderKey(enabled = true) {
   useEffect(() => {
     if (!enabled) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "F1") return;
+      if (tillKey(e) !== "F1") return;
       e.preventDefault();
       if (!document.querySelector('[role="dialog"]')) router.push("/pos");
     };
@@ -144,15 +145,17 @@ export function useNewOrderKey(enabled = true) {
 
 /** The orange button that starts an order, on the bar of screens where that is the next thing to do. */
 export function NewOrderButton() {
-  return <Link href="/pos" className="flex h-11 shrink-0 items-center gap-2 rounded-[10px] bg-cta px-3.5 text-sm font-bold text-white hover:brightness-110"><Plus className="h-[18px] w-[18px]" />New order (F1)</Link>;
+  const name = useKeyName();
+  return <Link href="/pos" className="flex h-11 shrink-0 items-center gap-2 rounded-[10px] bg-cta px-3.5 text-sm font-bold text-white hover:brightness-110"><Plus className="h-[18px] w-[18px]" />New order ({name("F1")})</Link>;
 }
 
 /** The bottom bar: the keys a cashier uses on this screen, then the shift and what is unpaid. */
 export function TillBottomBar({ keys, right }: { keys: [string, string][]; right?: React.ReactNode }) {
   const shift = useCatalogStore((s) => s.shift);
+  const name = useKeyName();
   return (
     <footer className="no-print flex h-8 shrink-0 items-center gap-4 overflow-hidden whitespace-nowrap bg-pos-bar px-4 text-xs text-white">
-      {keys.map(([k, label]) => <span key={k}><b>{k}</b> {label}</span>)}
+      {keys.map(([k, label]) => <span key={k}><b>{name(k)}</b> {label}</span>)}
       <span className="ml-auto">{shift ? `Shift open since ${new Date(shift.opened_at).toDateString() === new Date().toDateString() ? formatTime(shift.opened_at) : formatDateTime(shift.opened_at)}` : "No shift open"}</span>
       {right}
     </footer>

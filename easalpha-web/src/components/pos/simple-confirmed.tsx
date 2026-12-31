@@ -14,6 +14,7 @@ import { printJob, receiptLines, orderSlipLines, type SlipItem, type SlipOrder, 
 import { clearUnprinted } from "@/lib/held-slips";
 import { useModalFocus } from "@/components/ui/modal-focus";
 import { SimplePill, typeBadgeClass, typeLabel } from "./simple-chrome";
+import { tillKey } from "@/lib/till-keys";
 import { cn } from "@/lib/utils";
 
 export interface ConfirmedInfo {
@@ -80,7 +81,7 @@ export function SimpleConfirmed({ info, onNew }: { info: ConfirmedInfo; onNew: (
   useEffect(() => {
     // A dialog open over the page (the customer receipt) takes its Escape first (escape-layer.ts). F1 always counts: the
     // till's own F1 handler may have marked the key already.
-    const onKey = (e: KeyboardEvent) => { if (e.key === "F1" || (e.key === "Escape" && !e.defaultPrevented)) { e.preventDefault(); onNew(); } };
+    const onKey = (e: KeyboardEvent) => { if (tillKey(e) === "F1" || (e.key === "Escape" && !e.defaultPrevented)) { e.preventDefault(); onNew(); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });

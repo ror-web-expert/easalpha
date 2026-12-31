@@ -11,7 +11,7 @@ import { api, ApiError, errorMessage } from "@/lib/api";
 import { buildLocalReceipt, completeOrder, fetchReceipt, localToCart, refundOrder, reopenOrder, saveOrder, voidOrder } from "@/lib/pos-actions";
 import { repriceLines, lineExtras } from "@/lib/pricing";
 import { OPEN_STATUSES } from "@/lib/order-views";
-import { ORDER_TYPE_LABELS } from "@/lib/pos-rules";
+import { ORDER_TYPE_LABELS, printsFor } from "@/lib/pos-rules";
 import { defaultRefundMethod } from "@/lib/refund-method";
 import { overpaidMinor, refundCanRestock, refundDoneNote, refundOffer, RESTOCK_HINT, RESTOCK_OFF_LABEL, RESTOCK_ON_LABEL } from "@/lib/refunds";
 import { hasPrinter, orderSlipLines, paymentSlipLines, printJob, receiptLines, toastPrintFailed, type SlipItem, type SlipOrder } from "@/lib/print";
@@ -38,6 +38,12 @@ const slipItems = (o: LocalOrder): SlipItem[] => activeLines(o).map((l) => ({ qu
 /** The first kitchen batch's time: every line sent noticeably later is an add-on. */
 const firstSentAt = (o: LocalOrder) => activeLines(o).map((l) => l.sent_at).filter((x): x is string => !!x).sort()[0] ?? null;
 export const isAddon = (o: LocalOrder, l: LocalOrder["lines"][number]) => { const f = firstSentAt(o); return !!(f && l.sent_at && new Date(l.sent_at).getTime() - new Date(f).getTime() > 60_000); };
+
+/** Tells the server what left the printer, for the order's history. Never in the way: offline or refused, the paper is out. */
+export function notePrinted(o: LocalOrder, paper: "bill" | "receipt" | "token" | "update") {
+  if (o.local_only || !isOnline()) return;
+  void Promise.resolve(api(`/orders/${o.id}/receipt/printed`, { method: "POST", auth: "pos", body: { paper } })).catch(() => {});
+}
 
 /** The people whose accounts a bill was split on, each with what went on their account. */
 type Payer = { id: string; name: string; amount_minor: number };
@@ -112,7 +118,7 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
       const receipt = settled ? await run((pin) => fetchReceipt(o.id, !!o2.reprint).then((x) => { void pin; return x; }), "Reprint receipt") : buildLocalReceipt(o);
       if (hasPrinter(settings)) {
         const res = await printJob({ role: "receipt", lines: receiptLines(receipt, { settings }) }, { settings });
-        if (!res.ok) toastPrintFailed("Could not print", res); else toast.success(settled ? (o2.reprint ? "Receipt reprinted" : "Receipt printed") : "Bill printed");
+        if (!res.ok) toastPrintFailed("Could not print", res); else { notePrinted(o, settled ? "receipt" : "bill"); toast.success(settled ? (o2.reprint ? "Receipt reprinted" : "Receipt printed") : "Bill printed"); }
       } else opts.onReceipt?.(receipt);
     } catch (e) { if (!(e instanceof ApiError && e.code === "approval.cancelled")) toast.error("Could not print the bill", errorMessage(e)); }
   }), [guard, withLines, settings, businessName, run, opts]);
@@ -146,7 +152,7 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
     if (!items.length) { clearUnprinted(o.id); toast.info("Nothing new for the kitchen", "The kitchen has these items on paper already."); return; }
     const changed = items.some((it) => it.instead?.length);
     const r = await printJob({ role: "kitchen", lines: orderSlipLines(slipOrder(o), items, { settings, businessName, title: "TOKEN", addon: !o2.reprint && (addons.length > 0 || changed), totalItems: lines.reduce((s2, l) => s2 + l.quantity, 0) }) }, { settings });
-    if (r.ok) { clearUnprinted(o.id); toast.success(o2.reprint ? "Token reprinted" : "Token printed"); }
+    if (r.ok) { clearUnprinted(o.id); notePrinted(o, !o2.reprint && (addons.length > 0 || changed) ? "update" : "token"); toast.success(o2.reprint ? "Token reprinted" : "Token printed"); }
     else toastPrintFailed("Could not print the token", r);
   }), [guard, withLines, settings, businessName, stations]);
 
@@ -200,7 +206,7 @@ export function useOrderActions(opts: OrderActionsOpts = {}) {
       // Discounts above the limit that nobody approved need a manager's PIN here: the dialog asks, as for a refund.
       const r = await run((pin) => (pin ? completeOrder(o.id, pin) : completeOrder(o.id)), `Complete ${orderName(o)}`);
       toast.success(`${orderName(r.local)} completed`);
-      if (opts.simple && hasPrinter(settings)) void printJob({ role: "receipt", lines: paymentSlipLines(r.receipt, { settings }) }, { settings }).then((res) => { if (!res.ok) toastPrintFailed("Could not print the payment slip", res); });
+      if (opts.simple && hasPrinter(settings) && printsFor(settings, "receipt", o.order_type)) void printJob({ role: "receipt", lines: paymentSlipLines(r.receipt, { settings }) }, { settings }).then((res) => { if (!res.ok) toastPrintFailed("Could not print the payment slip", res); });
       else opts.onReceipt?.(r.receipt);
       opts.onChanged?.();
       opts.onCleared?.(o);

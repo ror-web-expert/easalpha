@@ -1,4 +1,5 @@
 "use client";
+import { playOn, type Tone } from "@/lib/tones";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
@@ -95,9 +96,10 @@ export function useBeep(volume = 60) {
     window.addEventListener("pointerdown", unlock, { once: true });
     return () => window.removeEventListener("pointerdown", unlock);
   }, []);
-  return useCallback((pattern: number[] = [880, 1100]) => {
+  return useCallback((pattern: number[] | Tone = [880, 1100], repeat = 1) => {
     if (!ctx) return;
     try {
+      if (!Array.isArray(pattern)) { playOn(ctx, pattern, { volume, repeat }); return; }
       pattern.forEach((f, i) => {
         const o = ctx.createOscillator(); const g = ctx.createGain();
         o.type = "sine"; o.frequency.value = f; g.gain.value = 0.25 * (volume / 100);

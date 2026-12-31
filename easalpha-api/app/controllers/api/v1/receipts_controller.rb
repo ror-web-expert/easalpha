@@ -16,12 +16,18 @@ module Api
         order = find_order!(params[:id], Order.includes(items: :modifiers))
         ReceiptEvent.create!(order: order, kind: "reprint", membership_id: current_membership.id, device_id: current_device&.id, channel: "print")
         audit!("update", record: order, after: { reprint: true })
+        Orders::Story.record!(order, "printed", actor: current_membership, device: current_device, note: "Receipt reprinted")
         render json: Receipts::Builder.build(order, duplicate: true)
       end
 
+      PAPERS = { "bill" => "Bill printed", "token" => "Kitchen token printed", "update" => "Kitchen update printed", "receipt" => "Receipt printed" }.freeze
+
+      # POST /orders/:id/receipt/printed  paper?: bill, token, update or receipt (the default); a till says what left its printer
       def printed
         order = find_order!(params[:id])
-        ReceiptEvent.create!(order: order, kind: "print", membership_id: current_membership.id, device_id: current_device&.id, channel: "print")
+        paper = PAPERS.key?(params[:paper].to_s) ? params[:paper].to_s : "receipt"
+        ReceiptEvent.create!(order: order, kind: "print", membership_id: current_membership.id, device_id: current_device&.id, channel: "print") if paper == "receipt"
+        Orders::Story.record!(order, "printed", actor: current_membership, device: current_device, note: PAPERS[paper])
         head :no_content
       end
 
