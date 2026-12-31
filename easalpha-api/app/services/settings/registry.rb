@@ -75,6 +75,7 @@ module Settings
       [ "pos.order_taker.required.delivery", "point_of_sale", "Order Taker", "boolean", false, "A waiter (order taker) must be picked on delivery orders" ],
       [ "pos.order_taker.print_through_desktop", "point_of_sale", "Print Server", "boolean", true, "Mobile App Print Server: order-taker tablets print through the desktop computer below" ],
       [ "pos.customer_required.walk_in", "point_of_sale", "Customer Required", "boolean", false, "A customer must be selected on walk-in orders" ],
+      [ "pos.customer_required.dine_in", "point_of_sale", "Customer Required", "boolean", false, "A customer must be selected on dine-in orders" ],
       [ "pos.customer_required.takeaway", "point_of_sale", "Customer Required", "boolean", false, "A customer must be selected on takeaway orders" ],
       [ "pos.customer_required.delivery", "point_of_sale", "Customer Required", "boolean", true, "A customer must be selected on delivery orders" ],
       [ "pos.customer_fields", "point_of_sale", "Customer Fields", "json", %w[name phone address], "Details asked for when a customer is added" ],

@@ -5,7 +5,9 @@ import type { Session } from "@/lib/types";
 
 /** A page of the admin opened from the till's dashboard (EASALPHA_POS_SPEC 1.8), and when its PIN runs out. */
 export type TillArea = "expenses" | "reports" | "customers" | "attendance" | "settings";
-export interface TillPage { area: TillArea; /** null: the cashier's own till sign-in, which renews itself. */ expiresAt: number | null }
+export interface TillPage { area: TillArea; /** null: the cashier's own till sign-in, which renews itself. */ expiresAt: number | null;
+  /** Where the bar's Back button goes when not the dashboard: the Settings tab the page was opened from. */
+  back?: string }
 
 // While a till has an admin page open, the session here is the PIN's and nothing is written to the browser's storage:
 // the admin login saved there (this tab's or another's) is never replaced, and a reload cannot bring the PIN's back.
@@ -15,7 +17,17 @@ const AREA_KEY = "easalpha.till-page";
 export function lastTillArea(): TillArea | null {
   try { return sessionStorage.getItem(AREA_KEY) as TillArea | null; } catch { return null; }
 }
-const noteArea = (area: TillArea | null) => { try { if (area) sessionStorage.setItem(AREA_KEY, area); else sessionStorage.removeItem(AREA_KEY); } catch {} };
+const BACK_KEY = "easalpha.till-page-back";
+/** The Settings tab that page was opened from, if it was. */
+export function lastTillBack(): string | null {
+  try { return sessionStorage.getItem(BACK_KEY); } catch { return null; }
+}
+const noteArea = (area: TillArea | null, back?: string) => {
+  try {
+    if (area) sessionStorage.setItem(AREA_KEY, area); else sessionStorage.removeItem(AREA_KEY);
+    if (area && back) sessionStorage.setItem(BACK_KEY, back); else sessionStorage.removeItem(BACK_KEY);
+  } catch {}
+};
 const adminStorage = {
   getItem: (k: string) => localStorage.getItem(k),
   setItem: (k: string, v: string) => { if (!onTill) localStorage.setItem(k, v); },
@@ -45,7 +57,7 @@ export const useAuthStore = create<AuthState>()(
       branchId: null,
       hydrated: false,
       till: null,
-      enterFromTill: (session, till) => { onTill = true; noteArea(till.area); set({ session, branchId: session.branch?.id ?? null, till }); },
+      enterFromTill: (session, till) => { onTill = true; noteArea(till.area, till.back); set({ session, branchId: session.branch?.id ?? null, till }); },
       leaveTill: () => {
         noteArea(null);
         if (!onTill) return;

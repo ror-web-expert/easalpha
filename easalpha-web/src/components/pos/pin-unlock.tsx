@@ -13,10 +13,10 @@ import { Dialog, PinDots } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { TILL_AREAS } from "./till-frame";
 
-export type PinArea = "expenses" | "reports";
+export type PinArea = "expenses" | "reports" | "settings";
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "Clear", "0", "⌫"];
 
-export function PinUnlock({ area, onClose }: { area: PinArea | null; onClose: () => void }) {
+export function PinUnlock({ area, onClose, onUnlocked }: { area: PinArea | null; onClose: () => void; /** Takes the short session instead of opening the area's first page (Settings). */ onUnlocked?: (s: Session, expiresAt: number) => void }) {
   const router = useRouter();
   const qc = useQueryClient();
   const offline = useSyncStore((s) => s.status === "offline");
@@ -24,6 +24,8 @@ export function PinUnlock({ area, onClose }: { area: PinArea | null; onClose: ()
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
+  const taken = useRef(onUnlocked);
+  taken.current = onUnlocked;
   useEffect(() => { setPin(""); setError(null); }, [area]);
 
   const press = useCallback((k: string) => {
@@ -38,7 +40,9 @@ export function PinUnlock({ area, onClose }: { area: PinArea | null; onClose: ()
       .then((s) => {
         qc.removeQueries({ type: "inactive" }); // nothing an earlier login read shows under this one
         // Half a minute early, so the page closes by itself and never on a refused save.
-        useAuthStore.getState().enterFromTill(s, { area, expiresAt: Date.now() + (s.expires_in - 30) * 1000 });
+        const expiresAt = Date.now() + (s.expires_in - 30) * 1000;
+        if (taken.current) { taken.current(s, expiresAt); return; }
+        useAuthStore.getState().enterFromTill(s, { area, expiresAt });
         router.push(TILL_AREAS[area].home);
       })
       .catch((e) => setError(errorMessage(e)))
@@ -58,7 +62,7 @@ export function PinUnlock({ area, onClose }: { area: PinArea | null; onClose: ()
 
   return (
     <Dialog open={!!area} onClose={onClose} title="Enter PIN" icon={<ShieldCheck className="h-6 w-6" />} size="sm"
-      description={area ? `4-digit PIN required to open ${TILL_AREAS[area].title}` : undefined}>
+      description={area ? area === "settings" ? "4-digit PIN of the owner, or of anyone who may change settings" : `4-digit PIN required to open ${TILL_AREAS[area].title}` : undefined}>
       {offline ? <p role="alert" className="py-8 text-center text-sm text-fg-secondary">The till is offline. {area ? TILL_AREAS[area].title : "This page"} needs the internet.</p> : (
         <div className="space-y-4 pb-4 pt-1">
           <div aria-live="polite" aria-label={`${pin.length} of 4 digits entered`}><PinDots length={4} filled={busy ? 4 : pin.length} /></div>

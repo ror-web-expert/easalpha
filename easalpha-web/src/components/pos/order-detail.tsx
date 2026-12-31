@@ -17,6 +17,7 @@ import { cn, titleCase } from "@/lib/utils";
 import { unprintedFor } from "@/lib/held-slips";
 import { EVENT_TITLES, storyLines } from "@/components/admin/order-helpers";
 import { BackArrow, SimplePill, statusBadge, typeBadgeClass, typeLabel } from "./simple-chrome";
+import { useWaitingWebOrder, WebOrderAnswer } from "./web-order-answer";
 import { ActionButton } from "./action-button";
 import { activeLines, isAddon, isRejected, type OrderActions } from "./use-order-actions";
 import { orderName } from "./orders-list";
@@ -27,6 +28,8 @@ export interface OrderDetailProps {
   /** The "Menu" back button (Esc) inside New order; the Orders page has none. */
   onBack?: () => void;
   onAddItems: (o: LocalOrder) => void;
+  /** A waiting web order was approved or rejected here. */
+  onAnswered?: (o: LocalOrder) => void;
   /** Take payment (F8), and Complete on an order that still owes money (the owner's rule: Complete pays and marks paid). */
   onTakePayment: (o: LocalOrder, complete: boolean) => void;
   can: (...codes: string[]) => boolean;
@@ -119,8 +122,9 @@ function localHistory(o: LocalOrder): HistoryLine[] {
   return events;
 }
 
-export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayment, can, currency, day, thresholds = DEFAULT_AGE, now = Date.now(), loadingLines, className, palette = "arfa", dense = false }: OrderDetailProps) {
+export function OrderDetail({ order: o, onAnswered, actions, onBack, onAddItems, onTakePayment, can, currency, day, thresholds = DEFAULT_AGE, now = Date.now(), loadingLines, className, palette = "arfa", dense = false }: OrderDetailProps) {
   const P = PALETTES[palette];
+  const waiting = !!useWaitingWebOrder(o.id);
   const open = OPEN_STATUSES.includes(o.status);
   const sent = open && !["draft", "held"].includes(o.status);
   const rejected = isRejected(o);
@@ -131,7 +135,9 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
   // Above its total by what it still holds, not by money a part refund already gave back (29 Dec 2026 review).
   const overpaid = overpaidMinor(o) > 0;
   const paidFull = o.paid_minor > 0 && o.paid_minor >= o.total_minor && !overpaid;
-  const st = rejected ? { label: "Rejected", className: "bg-red-100 text-red-800" } : statusBadge(o.status, o.payment_status);
+  // Nothing but Approve and Reject applies to a guest's order the kitchen has never had; a table's next round keeps the rest.
+  const answerOnly = waiting && o.status === "draft";
+  const st = rejected ? { label: "Rejected", className: "bg-red-100 text-red-800" } : waiting ? { label: "Waiting for approval", className: "bg-orange-100 text-orange-900" } : statusBadge(o.status, o.payment_status);
   const pay = rejected ? { label: "Rejected", cls: "bg-red-100 text-red-800" } : o.payment_status === "paid" || (!owes && o.paid_minor > 0) ? { label: "Paid", cls: "bg-green-100 text-green-800" } : o.payment_status === "partial" || (owes && o.paid_minor > 0) ? { label: "Part paid", cls: "bg-amber-100 text-amber-800" } : o.payment_status === "refunded" ? { label: "Refunded", cls: "bg-rose-100 text-rose-800" } : o.is_staff_meal ? { label: "Staff meal", cls: "bg-green-100 text-green-800" } : { label: "Unpaid", cls: "bg-amber-100 text-amber-800" };
   const itemCount = lines.length ? lines.reduce((s, l) => s + l.quantity, 0) : o.item_count;
   const stationsOnLines = new Set(lines.map((l) => l.station_id).filter(Boolean)).size;
@@ -156,10 +162,12 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
           <span className="text-xs text-fg-secondary">{o.day_number ? <><span className="tabular" data-testid="order-day-number" title="Order number with its day">{o.day_number}</span> · </> : null}{formatDateTime(o.client_created_at ?? o.created_at)}{open ? <> · <span className={age.className}>{age.label}</span></> : null}</span>
           <SimplePill className={cn("py-0.5 text-xs", typeBadgeClass(o.order_type))}>{typeLabel(o.order_type)}{o.table_code ? ` · ${o.table_code}` : ""}</SimplePill>
           <SimplePill className={cn("py-0.5 text-xs", st.className)}>{st.label}</SimplePill>
+          {o.source === "online" ? <SimplePill className="bg-violet-100 py-0.5 text-xs text-violet-800">Web order</SimplePill> : null}
           {o.local_only ? <SimplePill className="bg-amber-100 py-0.5 text-xs text-amber-800">Not synced</SimplePill> : null}
           {carriedOver(o, day) ? <SimplePill className="bg-red-100 py-0.5 text-xs text-red-800">{carriedOverLabel(o, day)}</SimplePill> : null}
         </div>
-        <div className="flex flex-wrap gap-1.5" role="toolbar" aria-label="Order actions" data-testid="seven-buttons">
+        <WebOrderAnswer orderId={o.id} onAnswered={onAnswered} />
+        <div className={cn("flex flex-wrap gap-1.5", answerOnly && "hidden")} role="toolbar" aria-label="Order actions" data-testid="seven-buttons">
           <SplitButton dense testId="btn-print" icon={Printer} label={busy === "print" ? "Printing..." : "Print bill"} tone={DENSE_FILL.print} busy={busy === "print"} disabled={!canPrint || dead} hint={dead ? DEAD_HINT : "Nothing to print yet"} onMain={() => actions.printBill(o)} items={[
             { label: "Reprint", onSelect: () => void actions.printBill(o, { reprint: true }), disabled: !settled, hint: "A reprint needs a paid receipt" },
             { label: "Print without prices", onSelect: () => void actions.printBill(o, { prices: false }), disabled: !lines.length, hint: "No items on this till" },
@@ -259,12 +267,14 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
         <SimplePill className={st.className}>{st.label}</SimplePill>
         <SimplePill className={typeBadgeClass(o.order_type)}>{typeLabel(o.order_type)}</SimplePill>
         {o.table_code ? <SimplePill className="bg-blue-100 text-blue-900">Table {o.table_code}</SimplePill> : null}
+        {o.source === "online" ? <SimplePill className="bg-violet-100 text-violet-800">Web order</SimplePill> : null}
         {o.local_only ? <SimplePill className="bg-amber-100 text-amber-800">Not synced</SimplePill> : null}
         {carriedOver(o, day) ? <SimplePill className="bg-red-100 text-red-800">{carriedOverLabel(o, day)}</SimplePill> : null}
         <span className="ml-auto text-sm text-fg-secondary">{formatDateTime(o.client_created_at ?? o.created_at)}{open ? <> · <span className={age.className}>{age.label}</span></> : null}</span>
       </div>
       {/* The seven buttons: one row, always, in this order and colour. */}
-      <div className="grid grid-cols-7 gap-1 xl:gap-1.5" role="toolbar" aria-label="Order actions" data-testid="seven-buttons">
+      <WebOrderAnswer orderId={o.id} onAnswered={onAnswered} />
+      <div className={cn("grid grid-cols-7 gap-1 xl:gap-1.5", answerOnly && "hidden")} role="toolbar" aria-label="Order actions" data-testid="seven-buttons">
         <SplitButton testId="btn-print" icon={Printer} label="Print" tone={P.print} iconClass={P.icon.print} busy={busy === "print"} disabled={!canPrint} hint="Nothing to print yet"
           onMain={() => actions.printBill(o)} items={[
             { label: "Reprint", onSelect: () => void actions.printBill(o, { reprint: true }), disabled: !settled, hint: "A reprint needs a paid receipt" },
@@ -281,7 +291,7 @@ export function OrderDetail({ order: o, actions, onBack, onAddItems, onTakePayme
         <ActionButton data-testid="btn-cancel" onClick={() => actions.cancel(o)} loading={busy === "cancel"} disabled={!open} hint="Only an open order can be cancelled" className={cn(btn, P.cancel)}><Ban className="h-4.5 w-4.5 shrink-0" /><span className="truncate">Cancel</span></ActionButton>
         <ActionButton data-testid="btn-complete" onClick={() => (paidFull || o.is_staff_meal ? actions.complete(o) : onTakePayment(o, true))} loading={busy === "complete"} disabled={!sent || rejected || o.local_only || overpaid} hint={!open ? "Already completed" : o.local_only ? "Waits for the order to sync" : overpaid ? "Refund what was paid above the total first" : "Send the order first"} title={owes ? "Take the payment and complete the order" : "Mark the order complete"} className={cn(btn, P.complete)}><CheckCircle2 className="h-4.5 w-4.5 shrink-0" /><span className="truncate">Complete</span></ActionButton>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className={cn("grid grid-cols-2 gap-2", answerOnly && "hidden")}>
         <ActionButton data-testid="btn-add-items" onClick={() => onAddItems(o)} disabled={!open || rejected} hint="Only an open order takes more items" className={cn("min-h-[52px] text-[15px]", P.addItems)}><Plus className="h-5 w-5" /> {o.status === "held" ? "Recall" : "Add items"}</ActionButton>
         <ActionButton data-testid="btn-take-payment" onClick={() => onTakePayment(o, false)} disabled={!sent || !owes} hint={!open ? "Already completed" : !owes ? "Nothing left to pay" : "Send the order first"} className={cn("min-h-[52px] text-[15px]", P.takePayment)}>Take payment<span className="ml-1 rounded border border-white/40 px-1 font-mono text-[10px] leading-4 opacity-80">F8</span></ActionButton>
       </div>

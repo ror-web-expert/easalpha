@@ -822,7 +822,7 @@ function SellScreen() {
     try { setOrderPin(undefined); loadCart(await loadOrderForEdit(o.id)); setSelOrder(null); setPayOpen(true); }
     catch (e) { toast.error("Could not open order", errorMessage(e)); }
   };
-  const openQuickPay = (o: LocalOrder) => { if (o.paid_minor >= o.total_minor && !o.is_staff_meal) { void orderActions.complete(o); return; } setQuickPay(o); };
+  const openQuickPay = (o: LocalOrder) => { if (o.status === "draft") return; if (o.paid_minor >= o.total_minor && !o.is_staff_meal) { void orderActions.complete(o); return; } setQuickPay(o); };
   /** The classic till's F10: the order is placed, paid with exact cash and printed in one tap. */
   const exactCash = async () => {
     if (!cart.lines.length || busy || !ensureCustomer() || !ensureOrderTaker()) return;
@@ -931,7 +931,7 @@ function SellScreen() {
       extraFilters={<PanelFilters dense={simple} view={ordersView} onView={(v) => { setOrdersView(v); setSelOrder(null); }} waiter={ordersWaiter} onWaiter={(id) => { setOrdersWaiter(id); setSelOrder(null); }} waiters={panelWaiters} />} />
   );
   const detailPane = selOrder ? (
-    <OrderDetail order={selOrder} actions={orderActions} onBack={() => setSelOrder(null)} onAddItems={(o) => void addItemsTo(o)} onTakePayment={openQuickPay} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} palette={palette} dense={simple} />
+    <OrderDetail order={selOrder} onAnswered={(x) => { setSelOrder(x); void feed.refresh(); }} actions={orderActions} onBack={() => setSelOrder(null)} onAddItems={(o) => void addItemsTo(o)} onTakePayment={openQuickPay} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} palette={palette} dense={simple} />
   ) : null;
   // Simple mode (docs/FLOWS.md/02..05): the New-order page with the big photo menu, and over it the
   // choose-size page, the payment page and the ORDER CONFIRMED page - full screens, never popups.

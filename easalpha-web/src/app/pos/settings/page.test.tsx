@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import TillSettingsPage from "./page";
+import { useAuthStore } from "@/store/auth";
+import { useSettingsPin } from "@/store/settings-pin";
 
 // EASALPHA_POS_SPEC 1.12: the till's Settings screen.
 const h = vi.hoisted(() => ({ api: vi.fn(), push: vi.fn(), perms: ["settings.manage"] as string[], status: "online", pull: vi.fn() }));
@@ -15,6 +17,7 @@ vi.mock("@/store/device", () => {
 vi.mock("@/store/sync", () => ({ useSyncStore: Object.assign((sel: (s: unknown) => unknown) => sel({ status: h.status, pending: 0 }), { getState: () => ({ status: h.status }) }) }));
 const key = (k: string, type: string, value: unknown) => ({ key: k, type, value, default: value, group: "point_of_sale", screen: "x", label: k });
 beforeEach(() => {
+  useSettingsPin.getState().clear(); useAuthStore.getState().leaveTill();
   h.perms = ["settings.manage"]; h.status = "online"; h.push.mockReset(); h.pull.mockReset().mockResolvedValue(undefined);
   h.api.mockReset().mockImplementation(async (_p: string, o?: { method?: string }) => (o?.method === "PATCH" ? { version: 2 } : { version: 1, groups: { point_of_sale: { name: "", screens: { x: [
     key("pos.order_behavior.confirmation_popup", "boolean", true), key("pos.lock_minutes", "integer", 5),
@@ -60,5 +63,38 @@ describe("the till's settings", () => {
     fireEvent.click(within(nav).getByRole("button", { name: "Keyboard shortcuts" }));
     fireEvent.change(await screen.findByLabelText("New order"), { target: { value: "F5" } });
     expect(JSON.parse(localStorage.getItem("easalpha.keys.m1")!).F1).toBe("F5");
+  });
+  it("shows a manager every tab, read-only until the owner's PIN", async () => {
+    h.perms = ["app.admin", "customers.manage", "staff.manage"];
+    const base = h.api.getMockImplementation()!;
+    h.api.mockImplementation(async (p: string, o?: { method?: string }) => (p === "/devices/pin_unlock" ? { access_token: "pin-token", expires_in: 900, membership: { id: "boss" } } : base(p, o)));
+    draw();
+    const nav = screen.getByRole("navigation", { name: "Categories" });
+    expect(within(nav).getAllByRole("button")).toHaveLength(16);
+    const popup = () => within(screen.getByRole("group", { name: "Order confirmation popup" })).getByRole("switch");
+    await screen.findByRole("group", { name: "Order confirmation popup" });
+    expect(popup()).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Enter PIN" }));
+    for (const k of "3333") fireEvent.keyDown(window, { key: k });
+    await waitFor(() => expect(popup()).toBeEnabled());
+    fireEvent.click(popup());
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(patched()).toEqual([{ "pos.order_behavior.confirmation_popup": false }]));
+    expect(h.api.mock.calls.find(([, o]) => o?.method === "PATCH")![1].bearer).toBe("pin-token");
+  });
+  it("asks for the PIN before a store page, and gives the page a way back to its tab", async () => {
+    h.perms = ["app.admin", "customers.manage"];
+    h.api.mockImplementation(async (p: string) => (p === "/devices/pin_unlock" ? { access_token: "pin-token", expires_in: 900, membership: { id: "boss" } } : { version: 1, groups: {} }));
+    draw();
+    const nav = screen.getByRole("navigation", { name: "Categories" });
+    fireEvent.click(within(nav).getByRole("button", { name: "Store profile" }));
+    expect(h.push).not.toHaveBeenCalled();
+    for (const k of "3333") fireEvent.keyDown(window, { key: k });
+    await waitFor(() => expect(h.push).toHaveBeenCalledWith("/admin/settings/store"));
+    expect(useAuthStore.getState().till).toMatchObject({ area: "settings", back: "/pos/settings?tab=pos.order-behavior" });
+    fireEvent.click(within(nav).getByRole("button", { name: "Customer groups" }));
+    expect(h.push).toHaveBeenLastCalledWith("/admin/customers/groups");
+    fireEvent.click(within(nav).getByRole("button", { name: "Customers" }));
+    expect(h.push).toHaveBeenLastCalledWith("/pos/customers?from=settings");
   });
 });

@@ -102,7 +102,7 @@ export function OfflineNote() {
  * The short top bar of every till screen but the dashboard (EASALPHA_POS_SPEC 1.3): back to the dashboard, the screen's
  * name with one line under it, the screen's own buttons, Online, who is signed in, and Lock.
  */
-export function TillTopBar({ title, subtitle, action }: { title: string; subtitle?: React.ReactNode; action?: React.ReactNode }) {
+export function TillTopBar({ title, subtitle, action, back }: { title: string; subtitle?: React.ReactNode; action?: React.ReactNode; /** A page opened from Settings goes back there; every other one to the dashboard. */ back?: string }) {
   const router = useRouter();
   const session = useDeviceStore((s) => s.session);
   const lock = useDeviceStore((s) => s.lock);
@@ -110,7 +110,7 @@ export function TillTopBar({ title, subtitle, action }: { title: string; subtitl
   return (
     <>
       <header className="no-print flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 bg-pos-bar px-4 py-1.5 text-white">
-        <Link href="/pos/home" className="flex h-11 shrink-0 items-center gap-2 rounded-[10px] bg-white/16 px-3 text-sm font-bold text-white hover:bg-white/25"><ArrowLeft className="h-[18px] w-[18px]" />Dashboard</Link>
+        <Link href={back ?? "/pos/home"} className="flex h-11 shrink-0 items-center gap-2 rounded-[10px] bg-white/16 px-3 text-sm font-bold text-white hover:bg-white/25"><ArrowLeft className="h-[18px] w-[18px]" />{back ? "Settings" : "Dashboard"}</Link>
         <div className="min-w-0 flex-1 leading-tight">
           <h1 className="truncate text-lg font-bold text-white">{title}</h1>
           {subtitle ? <div className="truncate text-xs text-white/80">{subtitle}</div> : null}

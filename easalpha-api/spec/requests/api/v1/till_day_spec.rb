@@ -99,9 +99,23 @@ RSpec.describe "The till's day and PIN pages", type: :request do
       expect(response).to have_http_status(:forbidden)
     end
 
+    it "changes settings on the owner's PIN, not on a manager's" do
+      within(biz) { Membership.find(owner.id).set_pin!("3333") }
+      unlock("2222", "settings")
+      expect(response).to have_http_status(:forbidden)
+      expect(json[:error][:message]).to include("Ask the owner")
+      unlock("3333", "settings")
+      expect(response).to have_http_status(:ok), response.body
+      bearer = { "Authorization" => "Bearer #{json[:access_token]}" }
+      api_patch "/api/v1/settings", { values: { "pos.customer_required.dine_in" => true } }, headers: till
+      expect(response).to have_http_status(:forbidden)
+      api_patch "/api/v1/settings", { values: { "pos.customer_required.dine_in" => true } }, headers: bearer
+      expect(response).to have_http_status(:ok), response.body
+    end
+
     it "locks after five wrong PINs, and knows no other page" do
       allow(Rails).to receive(:cache).and_return(ActiveSupport::Cache::MemoryStore.new) # the test store keeps nothing
-      unlock("2222", "settings")
+      unlock("2222", "payroll")
       expect(response).to have_http_status(:bad_request)
       5.times { unlock("9876", "reports"); expect(response).to have_http_status(:unauthorized) }
       unlock("2222", "reports")

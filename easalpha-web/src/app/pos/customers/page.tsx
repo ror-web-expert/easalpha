@@ -57,6 +57,8 @@ export default function TillCustomersPage() {
   const [importing, setImporting] = useState(false);
   const [switching, setSwitching] = useState<TillCustomer | null>(null);
   const [busy, setBusy] = useState(false);
+  const [fromSettings, setFromSettings] = useState(false);
+  useEffect(() => setFromSettings(new URLSearchParams(window.location.search).get("from") === "settings"), []);
   const searchRef = useRef<HTMLInputElement>(null);
   const { run, dialog } = useApproval();
   const list = usePagedList<TillCustomer>([KEY], "/customers", { q: dq, status, limit: 50 }, { enabled: sees && !offline, auth: "pos" });
@@ -93,7 +95,7 @@ export default function TillCustomersPage() {
 
   return (
     <div className="flex h-dvh flex-col bg-page text-sm text-fg">
-      <TillTopBar title="Customers" subtitle="View and manage all customer profiles" action={<NewOrderButton />} />
+      <TillTopBar back={fromSettings ? "/pos/settings?tab=pos" : undefined} title="Customers" subtitle="View and manage all customer profiles" action={<NewOrderButton />} />
       <main className="scrollbar-visible min-h-0 flex-1 overflow-y-auto">
         {!sees ? <TillEmpty icon={Users} title="Your role cannot see customers" hint="Ask a manager to open this screen." /> : offline ? (
           <TillEmpty icon={WifiOff} title="Customers need the internet" hint="In a new order, F3 still finds the customers saved on this till, and payments can be received there." />

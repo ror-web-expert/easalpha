@@ -12,6 +12,7 @@ import { type AgeThresholds, carriedOver, carriedOverLabel, DEFAULT_AGE, isPrepa
 import { formatTime } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { SimplePill, statusBadge, typeBadgeClass, typeLabel } from "./simple-chrome";
+import { useLiveStore } from "./live";
 
 export const ORDER_TYPES = TILL_ORDER_TYPES;
 
@@ -97,6 +98,8 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
   const d = p.dense;
   const thresholds = p.thresholds ?? DEFAULT_AGE;
   const now = p.now ?? Date.now();
+  const queue = useLiveStore((s) => s.pending);
+  const answers = new Set(queue.map((o) => o.id)); // web and table orders waiting for Approve or Reject
   const bySearch = filterOrders(p.rows, { q: p.q });
   const shown = filterOrders(bySearch, { type: p.type });
   const counts = Object.fromEntries(ORDER_TYPES.map((t) => [t, bySearch.filter((o) => startingOrderType(o.order_type) === t).length])) as Record<string, number>;
@@ -148,7 +151,8 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
           const age = orderAge(o, thresholds, now);
           const st = rejected ? { label: "Rejected", className: "bg-red-100 text-red-800" } : statusBadge(o.status, o.payment_status);
           const owes = !rejected && owesMoney(o);
-          const pending = open && !rejected && isPreparing(o);
+          const waiting = answers.has(o.id);
+          const pending = open && !rejected && !waiting && isPreparing(o);
           return (
             <div key={o.id} className={cn("flex shrink-0 flex-col gap-1.5 text-left transition", d ? cn("rounded-[10px] border-2 px-2.5 py-2 shadow-sm", current ? "border-teal-700 bg-teal-50 dark:bg-teal-950" : "border-border-strong bg-page hover:border-fg-muted") : cn("rounded-2xl p-2.5", current ? "border-2 border-pos-bar bg-primary-soft" : "border border-border bg-high hover:border-border-strong"))}>
               <button type="button" aria-current={current || undefined} onClick={() => p.onSelect(o)} className="flex flex-col gap-1 text-left">
@@ -163,8 +167,10 @@ export const OrdersList = forwardRef<HTMLInputElement, OrdersListProps>(function
                   {open ? <span className={cn("ml-auto shrink-0 text-xs", age.className)} data-age={age.tone}>{age.label}</span> : <span className="ml-auto shrink-0 text-xs text-fg-muted">{formatTime(o.created_at)}</span>}
                 </span>
                 <span className="flex flex-wrap items-center gap-1.5">
+                  {o.source === "online" ? <SimplePill className="bg-violet-100 px-2 py-0.5 text-xs text-violet-800">Web</SimplePill> : null}
+                  {waiting ? <SimplePill className="bg-orange-100 px-2 py-0.5 text-xs text-orange-900">Approve or reject</SimplePill> : null}
                   {pending ? <SimplePill className="bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Preparing</SimplePill> : null}
-                  {!open || ["ready", "served", "dispatched", "held", "draft"].includes(o.status) ? <SimplePill className={cn("px-2 py-0.5 text-xs", st.className)}>{st.label}</SimplePill> : null}
+                  {waiting && o.status === "draft" ? null : !open || ["ready", "served", "dispatched", "held", "draft"].includes(o.status) ? <SimplePill className={cn("px-2 py-0.5 text-xs", st.className)}>{st.label}</SimplePill> : null}
                   {open && !["held", "draft"].includes(o.status) ? (owes ? <SimplePill className="bg-rose-100 px-2 py-0.5 text-xs text-rose-800">{o.paid_minor > 0 ? "Part paid" : "Unpaid"}</SimplePill> : o.paid_minor > 0 || o.is_staff_meal ? <SimplePill className="bg-green-100 px-2 py-0.5 text-xs text-green-800">Paid</SimplePill> : null) : null}
                   {o.local_only ? <SimplePill className="bg-amber-100 px-2 py-0.5 text-xs text-amber-800">Not synced</SimplePill> : null}
                   {carriedOver(o, p.day) ? <SimplePill className="bg-red-100 px-2 py-0.5 text-xs text-red-800">{d ? carriedOverLabel(o, p.day).replace("Carried over from", "From") : carriedOverLabel(o, p.day)}</SimplePill> : null}

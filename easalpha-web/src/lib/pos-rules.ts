@@ -25,9 +25,8 @@ function settingInt(settings: Settings, key: string, fallback: number | null): n
   return Number.isFinite(n) ? Math.round(n) : fallback;
 }
 
-/** SPEC "Customer Required": per order type; dine-in has no key and never requires one. */
+/** SPEC "Customer Required": per order type. Dine-in has its own switch since 1 Jan 2027, off until someone sets it. */
 export function customerRequired(settings: Settings, orderType: OrderType): boolean {
-  if (orderType === "dine_in") return false;
   return settingBool(settings, `pos.customer_required.${orderType}`, false);
 }
 

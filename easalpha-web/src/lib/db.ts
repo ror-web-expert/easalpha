@@ -9,6 +9,8 @@ export interface LocalPayment { id: string; method_code: string; amount_minor: n
 
 /** An order as the till knows it. Server fields are a snapshot; local_only means the server has not accepted it yet. */
 export interface LocalOrder {
+  /** Where it came from: "online" is the website, "qr" a table card, "till" a cashier or waiter. */
+  source?: string | null;
   id: string;
   serial: number | null;
   till_serial: string | null;

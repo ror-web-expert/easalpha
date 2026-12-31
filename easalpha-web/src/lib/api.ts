@@ -31,6 +31,8 @@ export interface RequestOptions {
   query?: Record<string, string | number | boolean | null | undefined>;
   /** Which token to send. "auto" picks by the current route. */
   auth?: AuthArea | "auto";
+  /** A short session's own token (the PIN on the till's Settings), sent in place of the signed-in one. */
+  bearer?: string;
   headers?: Record<string, string>;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -177,7 +179,7 @@ function buildQuery(q?: RequestOptions["query"]) {
 export async function api<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
   const area: AuthArea = !opts.auth || opts.auth === "auto" ? areaFromPath() : opts.auth;
   const attempt = async (retry: boolean): Promise<T> => {
-    const p = principalFor(area);
+    const p: Principal = opts.bearer ? { token: opts.bearer, refresh: null, branchId: null, kind: "none" } : principalFor(area);
     const headers: Record<string, string> = { Accept: "application/json", ...(opts.headers ?? {}) };
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     if (p.token) headers.Authorization = `Bearer ${p.token}`;

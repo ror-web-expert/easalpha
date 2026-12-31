@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import type { LocalOrder } from "@/lib/db";
 import { OrderDetail } from "./order-detail";
 import type { OrderActions } from "./use-order-actions";
+import { useLiveStore } from "./live";
+import type { QrOrder } from "@/lib/types";
+
+const answer = vi.hoisted(() => ({ accept: vi.fn(), reject: vi.fn() }));
+vi.mock("@/lib/till-extras", async (orig) => ({ ...(await orig<typeof import("@/lib/till-extras")>()), acceptQrOrder: answer.accept, rejectQrOrder: answer.reject }));
 
 // The order detail's row of seven buttons (D2, D6 of the canteen speed work, 22 Dec 2026): always the same seven, in
 // order, the ones that do not apply disabled with a reason rather than hidden.
@@ -142,5 +147,38 @@ describe("the compact detail", () => {
     const h = screen.getByRole("region", { name: "History and changes" });
     expect(h).toHaveTextContent("2 events"); expect(h).toHaveTextContent("Bilal"); expect(h).toHaveTextContent("+ Naan × 1"); expect(h).toHaveTextContent("Rs 1,430 → Rs 1,500");
     expect(h.textContent!.indexOf("Edited")).toBeLessThan(h.textContent!.indexOf("Punched"));
+  });
+});
+
+// Owner, 1 Jan 2027: a website order that waits is approved or rejected on the order page itself.
+describe("a web order", () => {
+  const web = { ...base, id: "w-1", status: "draft", order_type: "delivery", source: "online" } as LocalOrder;
+  const wait = (...ids: string[]) => useLiveStore.setState({ pending: ids.map((id) => ({ id, label: "#7", source: "online", order_type: "delivery" }) as unknown as QrOrder) });
+  it("shows Approve and Reject in place of the other buttons while it waits, and approves", async () => {
+    wait("w-1");
+    answer.accept.mockResolvedValue({ ...web, items: [], status: "placed" });
+    const onAnswered = vi.fn();
+    draw(web, actions(), { dense: true, onAnswered });
+    expect(screen.getByTestId("seven-buttons")).toHaveClass("hidden");
+    expect(screen.getByText("Waiting for approval")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    await vi.waitFor(() => expect(onAnswered).toHaveBeenCalled());
+    expect(answer.accept).toHaveBeenCalledWith("w-1");
+  });
+  it("asks for a reason before it rejects", async () => {
+    wait("w-1");
+    answer.reject.mockResolvedValue({ ...web, items: [], status: "voided" });
+    draw(web, actions(), { dense: true });
+    fireEvent.click(screen.getByRole("button", { name: "Reject" }));
+    fireEvent.click(screen.getByRole("button", { name: "Outside delivery area" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject order" }));
+    await vi.waitFor(() => expect(answer.reject).toHaveBeenCalledWith("w-1", "Outside delivery area"));
+  });
+  it("once answered is marked as a web order and has its usual buttons; a till's own delivery has neither", () => {
+    wait();
+    draw({ ...web, status: "ready" } as LocalOrder, actions(), { dense: true });
+    expect(screen.getByText("Web order")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
+    expect(screen.getByTestId("seven-buttons")).not.toHaveClass("hidden");
   });
 });

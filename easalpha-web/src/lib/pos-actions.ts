@@ -188,6 +188,7 @@ export function serverToLocal(o: Order, prev?: LocalOrder | null): LocalOrder {
     sent_quantity: i.sent_at ? Number(i.quantity) : null,
   })) : prev?.lines ?? [];
   return {
+    source: o.source ?? prev?.source ?? null,
     id: o.id, serial: o.serial, till_serial: o.till_serial, label: o.label, day_number: o.day_number ?? prev?.day_number ?? null, status: o.status, payment_status: o.payment_status, order_type: o.order_type, table_id: o.table_id, table_code: o.table_code,
     guest_name: o.guest_name, covers: o.covers, customer_id: o.customer_id, customer_name: o.customer_name ?? prev?.customer_name ?? null, customer_phone: o.customer_phone ?? prev?.customer_phone ?? null, notes: o.notes,
     is_staff_meal: o.is_staff_meal, staff_meal_reason: (full ? o.staff_meal_reason : o.is_staff_meal ? prev?.staff_meal_reason : null) ?? null, lines, subtotal_minor: o.subtotal_minor, discount_minor: o.discount_minor, service_charge_minor: o.service_charge_minor,

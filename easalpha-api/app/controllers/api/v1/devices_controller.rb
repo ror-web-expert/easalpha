@@ -100,7 +100,8 @@ module Api
       # Expenses and Reports on the till's dashboard ask for a PIN again (EASALPHA_POS_SPEC 1.8). The PIN may be the
       # cashier's own or a manager's; whoever holds it must have the area's permission. The answer is an access token
       # alone, with no refresh token: the pages close by themselves when it ends and the PIN is asked again.
-      UNLOCK_AREAS = { "expenses" => %w[expenses.manage EXPENSES finance.view reports.view_all], "reports" => %w[reports.view_all reports.view_branch] }.freeze
+      UNLOCK_AREAS = { "expenses" => %w[expenses.manage EXPENSES finance.view reports.view_all], "reports" => %w[reports.view_all reports.view_branch],
+                       "settings" => %w[settings.manage] }.freeze # Settings: a Manager reads them, this PIN changes them (owner, 1 Jan 2027)
       def pin_unlock
         authenticate!
         raise Api::Errors::Forbidden.new("app.denied", "Open this from a till") unless current_device&.app == "pos"
@@ -116,7 +117,7 @@ module Api
           AuditLog.record(action: "pin_failed", after: { device: current_device.code, area: area })
           raise Api::Errors::Unauthorized.new("pin.invalid", "Wrong PIN")
         end
-        member = found.find(&allowed) or raise Api::Errors::Forbidden.new("permission.denied", "This PIN may not open #{area}. Ask a manager to enter theirs.")
+        member = found.find(&allowed) or raise Api::Errors::Forbidden.new("permission.denied", area == "settings" ? "This PIN may not change settings. Ask the owner to enter theirs." : "This PIN may not open #{area}. Ask a manager to enter theirs.")
         Auth::PinThrottle.clear!(throttle)
         AuditLog.record(action: "pin_unlock", after: { device: current_device.code, area: area, opened_by: member.user.name })
         render json: Auth::SessionIssuer.unlock(membership: member, device: current_device)

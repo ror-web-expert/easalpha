@@ -1,11 +1,12 @@
 "use client";
 // Settings on the till (EASALPHA_POS_SPEC 1.12): the categories on the left, the 13 "POS & orders" pages beside them,
-// one card of rows. What each page holds is in lib/till-settings.ts. The store's settings need settings.manage (the
-// server checks it too); a cashier sees what is theirs or this computer's.
+// one card of rows. What each page holds is in lib/till-settings.ts. Whoever runs the store sees every tab; changing the
+// store's settings needs settings.manage, or the PIN of someone who has it (the server checks both). A cashier sees
+// what is theirs or this computer's. A page opened from here comes back to its tab (?tab=).
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, ExternalLink, FolderOpen, Moon, Play, Printer, RefreshCw, RotateCcw, Save, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
+import { ChevronRight, ExternalLink, FolderOpen, Moon, Play, Printer, RefreshCw, RotateCcw, Save, ShieldCheck, Settings as SettingsIcon, Sun, WifiOff } from "lucide-react";
 import { api, errorMessage } from "@/lib/api";
 import type { PaymentMethod, SettingKey, SettingsResponse } from "@/lib/types";
 import { db } from "@/lib/db";
@@ -15,10 +16,12 @@ import { desktopApp, printJob, toastPrintFailed } from "@/lib/print";
 import { pullChanges } from "@/lib/sync";
 import { playTone, TONES } from "@/lib/tones";
 import { assignKey, cleanKeys, KEY_CHOICES, TILL_KEYS, useKeyStore } from "@/lib/till-keys";
-import { CATEGORIES, numberProblem, POS_PAGES, SCOPES, shownValue, type Category, type Scope, type SettingRow, type SettingsPage } from "@/lib/till-settings";
+import { categoriesFor, needsPin, numberProblem, POS_PAGES, SCOPES, shownValue, type Category, type Scope, type SettingRow, type SettingsPage } from "@/lib/till-settings";
 import { cn } from "@/lib/utils";
 import { changedValues, controlFor, paymentMethodOptions } from "@/components/admin/settings-screen";
 import { TillBottomBar, TillEmpty, TillTopBar, useNewOrderKey } from "@/components/pos/simple-chrome";
+import { PinUnlock } from "@/components/pos/pin-unlock";
+import { livePin, useSettingsPin } from "@/store/settings-pin";
 import { ConfirmDialog, Input, Select, Switch } from "@/components/ui";
 import { useAuthStore, type TillArea } from "@/store/auth";
 import { useCatalogStore } from "@/store/catalog";
@@ -175,14 +178,34 @@ export default function TillSettingsPage() {
   const settings = useCatalogStore((s) => s.catalog?.business.settings);
   const offline = useSyncStore((s) => s.status === "offline");
   const manages = can("settings.manage");
-  const list = CATEGORIES.filter((c) => (!c.module || moduleOn(settings, c.module as Parameters<typeof moduleOn>[1])) && (c.perms ? can(...c.perms) : c.everyone || manages));
+  const list = categoriesFor(can);
+  const seesStore = can("settings.manage", "app.admin");
+  const pin = livePin(useSettingsPin());
+  const [asking, setAsking] = useState<null | (() => void)>(null); // what to do once the PIN is right
+  const mayChange = manages || !!pin;
   const [cat, setCat] = useState<string | null>(null);
   const [page, setPage] = useState(POS_PAGES[0].id);
   const category = list.find((c) => c.id === cat) ?? list.find((c) => c.id === "pos") ?? list.find((c) => !c.href);
   const inPos = category?.id === "pos";
+  // Back from a page this screen opened: its tab again, and the PIN still good. From anywhere else, both start afresh.
+  useEffect(() => {
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (!tab) { useSettingsPin.getState().clear(); return; }
+    const [c, p] = tab.split(".");
+    setCat(c);
+    if (p && POS_PAGES.some((x) => x.id === p)) setPage(p);
+  }, []);
+  // The PIN ends by itself: the switches close again in front of the person.
+  const [, tick] = useState(0);
+  const endsAt = useSettingsPin((s) => s.expiresAt);
+  useEffect(() => {
+    if (!endsAt) return;
+    const t = setTimeout(() => tick((n) => n + 1), Math.max(0, endsAt - Date.now()) + 50);
+    return () => clearTimeout(t);
+  }, [endsAt]);
   const view: SettingsPage | Category | undefined = inPos ? POS_PAGES.find((p) => p.id === page) : category;
   const stored = !!view?.rows?.length;
-  const q = useQuery({ queryKey: ["till_settings"], enabled: manages && !offline, queryFn: () => api<SettingsResponse>("/settings", { auth: "pos" }) });
+  const q = useQuery({ queryKey: ["till_settings"], enabled: seesStore && !offline, queryFn: () => api<SettingsResponse>("/settings", { auth: "pos" }) });
   const keys = useMemo(() => flat(q.data), [q.data]);
   const saved = useMemo(() => {
     const raw = Object.fromEntries([...keys].map(([k, v]) => [k, v.value]));
@@ -201,26 +224,33 @@ export default function TillSettingsPage() {
   const go = (fn: () => void) => { if (count) setLeaving(() => fn); else fn(); };
 
   const save = useCallback(async () => {
-    if (!count || busy || problem) return;
+    if (!count || busy || problem || !mayChange) return;
     setBusy(true);
     try {
-      await api("/settings", { method: "PATCH", auth: "pos", body: { values: changes } });
+      await api("/settings", { method: "PATCH", auth: "pos", bearer: manages ? undefined : pin?.access_token, body: { values: changes } });
       await qc.invalidateQueries({ queryKey: ["till_settings"] });
       setEdited({});
       toast.success("Settings saved");
       void pullChanges().catch(() => undefined); // this till uses them at once; the others at their next sync
     } catch (e) { toast.error("Could not save the settings", errorMessage(e)); }
     finally { setBusy(false); }
-  }, [count, busy, problem, changes, qc]);
+  }, [count, busy, problem, changes, qc, mayChange, manages, pin]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); void save(); } };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [save]);
 
+  const here = `/pos/settings?tab=${inPos ? `pos.${page}` : category?.id ?? "pos"}`;
   const openPage = (href: string, area?: TillArea) => {
-    if (area && session) useAuthStore.getState().enterFromTill(session, { area, expiresAt: null });
-    router.push(href);
+    if (!area) { router.push(`${href}?from=settings`); return; }
+    const enter = () => {
+      const p = livePin(useSettingsPin.getState());
+      if (needsPin({ area }, can) && p) useAuthStore.getState().enterFromTill(p, { area, expiresAt: useSettingsPin.getState().expiresAt, back: here });
+      else if (session) useAuthStore.getState().enterFromTill(session, { area, expiresAt: null, back: here });
+      router.push(href);
+    };
+    if (needsPin({ area }, can) && !livePin(useSettingsPin.getState())) setAsking(() => enter); else enter();
   };
   const pick = (c: Category) => go(() => { setEdited({}); if (c.href) openPage(c.href, c.area); else setCat(c.id); });
   const testPrint = async () => {
@@ -228,6 +258,7 @@ export default function TillSettingsPage() {
     const res = await printJob({ role: "receipt", lines: [{ text: "TEST PRINT", align: "center", bold: true }, { text: String(receipt ?? ""), align: "center" }, { feed: 3 }, { cut: true }] }, { settings });
     if (res.ok) toast.success("Test sent to the printer"); else toastPrintFailed("Could not print the test", res);
   };
+  const off = !!category?.module && !moduleOn(settings, category.module as Parameters<typeof moduleOn>[1]);
   const scope: Scope = category?.scope ?? "store";
   const link = inPos ? (view as SettingsPage | undefined)?.link : undefined;
   const panel = inPos ? (view as SettingsPage | undefined)?.panel : undefined;
@@ -271,7 +302,15 @@ export default function TillSettingsPage() {
               {stored && offline ? <div className={CARD}><TillEmpty icon={WifiOff} title="These settings need the internet" hint="The till keeps working with the settings it has." /></div>
                 : stored && q.isError ? <div className={CARD}><TillEmpty icon={SettingsIcon} title="Could not load the settings" hint={errorMessage(q.error)} /></div>
                 : stored && !q.data ? <p className="py-10 text-center text-fg-secondary">Loading settings…</p> : (
+                <>
+                {stored && !mayChange ? (
+                  <div role="note" className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-950">
+                    <ShieldCheck className="h-5 w-5 shrink-0" /><span className="min-w-0 flex-1">You can see these settings. Changing them takes the owner&apos;s PIN.</span>
+                    <button type="button" className={TEAL} onClick={() => setAsking(() => () => undefined)}>Enter PIN</button>
+                  </div>
+                ) : null}
                 <section aria-label={view.label} className={cn(CARD, "overflow-hidden")}>
+                <fieldset disabled={stored && !mayChange} className={cn("min-w-0", stored && !mayChange && "[&_button]:cursor-not-allowed [&_button]:opacity-60 [&_select]:opacity-60 [&_input]:opacity-60")}>
                   {category?.id === "appearance" ? <Appearance /> : category?.id === "keys" ? <Keys /> : category?.id === "updates" ? <Updates /> : category?.id === "backup" ? <Backup />
                     : panel === "auto-print" ? <div className="overflow-x-auto"><AutoPrint rows={view.rows ?? []} values={values} set={set} /></div>
                     : (view.rows ?? []).map((r) => {
@@ -279,6 +318,8 @@ export default function TillSettingsPage() {
                       return k ? <Row key={r.key} label={r.label} help={r.help} scope="store" htmlFor={controlFor(k).control === "switch" ? undefined : `set-${r.key}`} problem={r.key in changes && k.type !== "string" ? numberProblem(r.key, values[r.key]) : null}><Control row={r} setting={k} value={values[r.key]} onChange={(v) => set(r.key, v)} volume={volume} /></Row> : null;
                     })}
                   {category?.id === "mobile" ? <Row label="Set up a waiter's tablet" help={`Open ${typeof window === "undefined" ? "" : window.location.host}/pos/pair in the tablet's browser, type the pairing code from Settings, Devices, then add it to the home screen.`} scope="store"><button type="button" className={PLAIN} onClick={() => void navigator.clipboard?.writeText(`${window.location.origin}/pos/pair`).then(() => toast.success("Link copied"))}>Copy link</button></Row> : null}
+                  {off ? <p className="border-t border-border/70 px-4 py-3 font-semibold text-fg-secondary">Customer accounts are switched off for this store (Settings, Modules), so these do nothing yet.</p> : null}
+                </fieldset>
                   {note ? <p className="px-4 py-4 text-fg-secondary">{note}</p> : null}
                   {link || panel === "test-print" ? (
                     <div className="flex flex-wrap gap-2 border-t border-border/70 px-4 py-3 first:border-t-0">
@@ -290,16 +331,19 @@ export default function TillSettingsPage() {
                     <footer className="flex flex-wrap items-center gap-3 border-t border-border bg-muted px-4 py-3">
                       <span role="status" className="flex-1 text-fg-secondary">{count ? `${count} ${count === 1 ? "change" : "changes"} not saved` : "All changes saved"}</span>
                       {count ? <button type="button" className={PLAIN} onClick={() => setEdited({})}>Undo changes</button> : null}
-                      <button type="button" className={TEAL} disabled={!count || busy || problem} onClick={() => void save()}><Save className="h-4 w-4" />{busy ? "Saving…" : "Save changes"}</button>
+                      <button type="button" className={TEAL} disabled={!count || busy || problem || !mayChange} onClick={() => void save()}><Save className="h-4 w-4" />{busy ? "Saving…" : "Save changes"}</button>
                     </footer>
                   ) : null}
                 </section>
+                </>
               )}
             </div>
           )}
         </main>
       </div>
       <TillBottomBar keys={[["F1", "New order"], ["Ctrl+S", "Save changes"]]} />
+      <PinUnlock area={asking ? "settings" : null} onClose={() => setAsking(null)}
+        onUnlocked={(s, expiresAt) => { useSettingsPin.getState().open(s, expiresAt); const next = asking; setAsking(null); next?.(); }} />
       <ConfirmDialog open={!!leaving} onClose={() => setLeaving(null)} title="Leave without saving?" description={`${count} ${count === 1 ? "change is" : "changes are"} not saved.`} confirmLabel="Leave" onConfirm={() => { const fn = leaving; setLeaving(null); setEdited({}); fn?.(); }} />
     </div>
   );

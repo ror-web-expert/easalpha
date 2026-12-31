@@ -45,7 +45,8 @@ describe("customerRequired", () => {
     expect(customerRequired(s, "delivery")).toBe(true);
     expect(customerRequired(s, "walk_in")).toBe(false);
     expect(customerRequired(s, "takeaway")).toBe(false);
-    expect(customerRequired({ "pos.customer_required.dine_in": true }, "dine_in")).toBe(false);
+    expect(customerRequired({ "pos.customer_required.dine_in": true }, "dine_in")).toBe(true);
+    expect(customerRequired({}, "dine_in")).toBe(false);
   });
   it("accepts a string boolean from an older cache", () => {
     expect(customerRequired({ "pos.customer_required.takeaway": "true" }, "takeaway")).toBe(true);

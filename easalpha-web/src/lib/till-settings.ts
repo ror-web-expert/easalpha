@@ -40,6 +40,7 @@ export const POS_PAGES: SettingsPage[] = [
     r("pos.auto_print.receipt_order_types", "Receipt", "The receipt, when the order is paid."),
   ] },
   { id: "order-rules", label: "Order rules", icon: ShieldCheck, help: "What an order needs before it is placed", rows: [
+    r("pos.customer_required.dine_in", "Customer on dine-in", "A customer must be picked."),
     r("pos.customer_required.takeaway", "Customer on takeaway", "A customer must be picked."),
     r("pos.customer_required.delivery", "Customer on delivery", "A customer must be picked."),
     r("pos.order_taker.required.dine_in", "Waiter on dine-in", "The waiter who took the order must be picked."),
@@ -127,6 +128,7 @@ export const CATEGORIES: Category[] = [
   { id: "insights", label: "Customer insights", help: "Spending and purchase history", icon: Lightbulb, href: "/admin/customers/insights", area: "customers", perms: ["customers.manage"] },
   { id: "whatsapp", label: "WhatsApp", help: "Messages and automation", icon: MessageCircle, href: "/admin/settings/whatsapp", area: "settings" },
   { id: "account", label: "Customer account", help: "Account alerts and monthly bills", icon: Wallet2, scope: "store", module: "customer_accounts", rows: [
+    r("whatsapp.account.master_enabled", "Account messages on WhatsApp", "Off stops every message of the ones below, and every WhatsApp send button."),
     r("khata.notify_each_sale", "WhatsApp on each sale", "When an order goes on a customer's account."),
     r("khata.notify_adjustments", "WhatsApp on an adjustment", "When a balance is changed by hand."),
     r("whatsapp.account.auto_send_on_payment", "WhatsApp on a payment", "The statement, when a customer pays."),
@@ -149,6 +151,17 @@ export const CATEGORIES: Category[] = [
   // EasAlpha's own, after the spec's fifteen: each person's keys.
   { id: "keys", label: "Keyboard shortcuts", help: "Choose your own keys", icon: Keyboard, scope: "me", everyone: true },
 ];
+
+/** The tabs a person sees: all of them for whoever runs the store (the approved design shows a Manager all fifteen; the
+ *  owner, 1 Jan 2027), what is theirs or this computer's for a cashier. Seeing a tab is not changing it: see needsPin. */
+export function categoriesFor(can: (...codes: string[]) => boolean): Category[] {
+  if (can("settings.manage", "app.admin")) return CATEGORIES;
+  return CATEGORIES.filter((c) => c.everyone && (!c.perms || can(...c.perms)));
+}
+/** Whether opening this page takes the PIN of someone who may change settings. */
+export function needsPin(target: { area?: TillArea }, can: (...codes: string[]) => boolean): boolean {
+  return target.area === "settings" && !can("settings.manage");
+}
 
 /** A row's value as the control edits it: a switch never set follows its fallback. */
 export function shownValue(row: SettingRow, values: Record<string, unknown>): unknown {

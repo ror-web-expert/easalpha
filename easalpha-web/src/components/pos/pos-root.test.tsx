@@ -23,6 +23,8 @@ vi.mock("@/store/catalog", () => {
 vi.mock("@/store/customers", () => ({ useCustomerStore: { getState: () => ({ load: async () => {}, downloadIfStale: h.downloadIfStale }) } }));
 // The waiter list too: left real, it asked the API on localhost, and a 401 there signed the test session out mid-test.
 vi.mock("@/store/staff", () => ({ useStaffStore: { getState: () => ({ load: async () => {}, refresh: async () => {} }) } }));
+// And the web order alert, whose queue is polled as soon as someone signs in: the same 401 (1 Jan 2027).
+vi.mock("./web-order-alert", () => ({ WebOrderAlert: () => null }));
 
 import { PosRoot } from "./pos-root";
 import { useDeviceStore } from "@/store/device";

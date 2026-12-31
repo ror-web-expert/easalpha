@@ -61,7 +61,7 @@ export function TillFrame({ page, children }: { page: TillPage; children: React.
   // Locked, here or by the idle timer: the PIN screen, and nothing of these pages behind it.
   useEffect(() => { if (!cashier) router.replace("/pos/pin"); }, [cashier, router]);
   // The PIN lasts as long as its token: then the dashboard, which asks for it again.
-  const again = useCallback(() => router.replace(`/pos/home?unlock=${page.area}`), [router, page.area]);
+  const again = useCallback(() => router.replace(page.back ?? `/pos/home?unlock=${page.area}`), [router, page.area, page.back]);
   useEffect(() => {
     if (page.expiresAt === null) return;
     const t = setTimeout(again, Math.max(0, page.expiresAt - Date.now()));
@@ -76,7 +76,7 @@ export function TillFrame({ page, children }: { page: TillPage; children: React.
   if (!cashier) return null;
   return (
     <div className="flex h-dvh flex-col bg-page text-fg">
-      <TillTopBar title={area.title} subtitle={opened && opened.membership?.id !== cashier.membership?.id ? `Opened by ${opened.user.name}` : undefined}
+      <TillTopBar back={page.back} title={area.title} subtitle={opened && opened.membership?.id !== cashier.membership?.id ? `Opened by ${opened.user.name}` : undefined}
         action={pages.length > 1 ? <button type="button" onClick={() => setList(true)} className="flex h-11 items-center gap-2 rounded-[10px] bg-white/16 px-3 text-sm font-bold text-white hover:bg-white/25"><LayoutGrid className="h-[18px] w-[18px]" />All {area.title.toLowerCase()} pages</button> : undefined} />
       <main className="scrollbar-visible min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[1800px] px-4 pb-8 pt-4">

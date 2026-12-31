@@ -181,7 +181,7 @@ function OrdersScreen() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const key = tillKey(e);
-      if (key === "F8" || (simple && key === "F10")) { e.preventDefault(); if (sel && OPEN.includes(sel.status) && sel.paid_minor < sel.total_minor && !quickPay) setQuickPay(sel); }
+      if (key === "F8" || (simple && key === "F10")) { e.preventDefault(); if (sel && sel.status !== "draft" && OPEN.includes(sel.status) && sel.paid_minor < sel.total_minor && !quickPay) setQuickPay(sel); }
       if (key === "F1") { e.preventDefault(); router.push("/pos"); }
     };
     window.addEventListener("keydown", onKey);
@@ -196,7 +196,7 @@ function OrdersScreen() {
     </>
   );
   const detail = (o: LocalOrder, onBack?: () => void) => (
-    <OrderDetail order={o} actions={actions} onBack={onBack} onAddItems={(x) => void openInSell(x)} onTakePayment={(x) => takePayment(x)} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} dense={simple} />
+    <OrderDetail order={o} onAnswered={(x) => { setSel(x); void reload(); }} actions={actions} onBack={onBack} onAddItems={(x) => void openInSell(x)} onTakePayment={(x) => takePayment(x)} can={can} currency={currency} day={today} thresholds={thresholds} now={now} loadingLines={loadingLines} dense={simple} />
   );
   const filterBtn = "h-[var(--t-btn)] min-w-0 rounded-lg border border-border-strong bg-high px-2 text-xs font-semibold text-fg";
 
