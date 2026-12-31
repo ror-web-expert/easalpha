@@ -15,7 +15,7 @@ module Purchasing
       SupplierPayment.transaction do
         account = method.cash? && shift&.drawer_account ? shift.drawer_account : method.payment_account
         sp = SupplierPayment.create!(supplier: supplier, branch_id: branch.id, number: DocumentCounter.next!("supplier_payment"), direction: direction, amount_minor: amount_minor, payment_method: method,
-                                     payment_account: account, reference: reference, note: note, goods_receipt_id: goods_receipt_id, purchase_order_id: po&.id, paid_on: paid_on || Date.current, business_day: day,
+                                     payment_account: account, reference: reference, note: note, goods_receipt_id: goods_receipt_id, purchase_order_id: po&.id, paid_on: paid_on || day, business_day: day,
                                      by_membership_id: actor&.id, shift_id: shift&.id)
         supplier.move_balance!(direction == "paid" ? -amount_minor : amount_minor)
         PurchaseOrder.where(id: po.id).update_all([ "paid_minor = paid_minor + ?", direction == "paid" ? amount_minor : -amount_minor ]) if po

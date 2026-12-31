@@ -15,6 +15,20 @@ RSpec.describe "ARFAPOS purchasing and supplier totals", type: :request do
     within(biz) { StockItem.create!(name: "Bun", sku: "BUN-1", base_unit: pcs) }
   end
 
+  # 02:30 on 1 January in Karachi is still 31 December in UTC: the payment belongs to the branch's day, not the server's.
+  describe "a payment after midnight" do
+    around { |ex| travel_to(Time.utc(2026, 12, 31, 21, 30)) { ex.run } }
+
+    it "is dated on the branch's business day and counts in this month" do
+      setup_stock
+      api_post "/api/v1/suppliers", { name: "Metro", opening_balance_minor: 5_000 }, headers: headers
+      api_post "/api/v1/suppliers/#{json[:id]}/payments", { amount_minor: 4_000, method_code: "cash" }, headers: headers
+      get "/api/v1/supplier_payments", headers: headers
+      expect(json[:totals]).to include(paid_minor: 4_000, this_month_minor: 4_000)
+      expect(within(biz) { SupplierPayment.pluck(:paid_on, :business_day) }).to eq([ [ Date.new(2027, 1, 1), Date.new(2027, 1, 1) ] ])
+    end
+  end
+
   it "sums purchase returns by settlement and finds orders by product or SKU" do
     bun = setup_stock
     api_post "/api/v1/suppliers", { name: "Metro", opening_balance_minor: 5_000 }, headers: headers
